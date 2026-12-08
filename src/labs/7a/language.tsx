@@ -330,6 +330,37 @@ export default function LanguageLab() {
     () => path(geoGraticule10() as unknown as GeoPermissibleObjects) ?? '',
     [path],
   );
+  const halfSpan = useMemo(() => {
+    const west = projection([-180, 0]);
+    const east = projection([180, 0]);
+    return west && east ? Math.abs(east[0] - west[0]) / 2 : MAP_W / 2;
+  }, [projection]);
+
+  const arcPath = (x0: number, y0: number, x1: number, y1: number, mode: 'rel' | 'lang'): string => {
+    const mx = (x0 + x1) / 2;
+    const my =
+      mode === 'rel'
+        ? (y0 + y1) / 2 - Math.abs(x1 - x0) * 0.18 - 16
+        : Math.min(y0, y1) - 18 - Math.abs(x1 - x0) * 0.12;
+    return `M${x0},${y0} Q${mx},${my} ${x1},${y1}`;
+  };
+
+  const wrappedArcs = (
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    mode: 'rel' | 'lang',
+  ): Array<{ d: string; shift: number }> => {
+    const dx = x1 - x0;
+    if (Math.abs(dx) <= halfSpan + 4) return [{ d: arcPath(x0, y0, x1, y1, mode), shift: 0 }];
+    const wrap = dx < 0 ? MAP_W : -MAP_W;
+    const d = arcPath(x0, y0, x1 + wrap, y1, mode);
+    return [
+      { d, shift: 0 },
+      { d, shift: -wrap },
+    ];
+  };
 
   const speak = (item: LangDef) => {
     patch({ selectedLang: item.key, audioPhrase: item.phrase, religion: '', buildingKey: '' });
@@ -389,7 +420,7 @@ export default function LanguageLab() {
   const maxLang = [...LANGS].sort((a, b) => metricValue(b) - metricValue(a))[0];
 
   const stage = (
-    <div className={`lv-stage lg-stage${runtime.paused2d ? ' paused' : ''}`}>
+    <div className={`lv-stage lang-stage${runtime.paused2d ? ' paused' : ''}`}>
       <div className="lv-legend">
         {step === 2 ? (
           RELIGIONS.map((item) => (
@@ -421,6 +452,9 @@ export default function LanguageLab() {
             <feTurbulence baseFrequency="0.012" numOctaves="2" seed="7" result="noise" />
             <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.1" />
           </filter>
+          <clipPath id="lg-map-clip">
+            <rect x="10" y="10" width={MAP_W - 20} height={MAP_H - 20} rx="12" />
+          </clipPath>
         </defs>
         <rect x="10" y="10" width={MAP_W - 20} height={MAP_H - 20} rx="12" fill="url(#lg-sea)" stroke="#b7a98f" />
         <path d={graticulePath} fill="none" stroke="#8aa2a6" strokeOpacity="0.28" strokeWidth="0.6" />
@@ -433,27 +467,26 @@ export default function LanguageLab() {
               if (!origin) return null;
               return (
                 <g key={item.key} className={active ? 'lg-rel on' : 'lg-rel'}>
-                  {item.spread.map((point, index) => {
-                    if (timelineYear < point.y0) return null;
-                    const target = projection([point.lon, point.lat]);
-                    if (!target) return null;
-                    const [x0, y0] = origin;
-                    const [x1, y1] = target;
-                    const mx = (x0 + x1) / 2;
-                    const my = (y0 + y1) / 2 - Math.abs(x1 - x0) * 0.18 - 16;
-                    const grown = Math.min(1, (timelineYear - point.y0) / Math.max(60, point.y1 - point.y0));
-                    return (
-                      <path
-                        key={`${item.key}-${index}`}
-                        d={`M${x0},${y0} Q${mx},${my} ${x1},${y1}`}
-                        fill="none"
-                        stroke={item.color}
-                        strokeWidth={active ? 2 : 1}
-                        strokeOpacity={active ? 0.35 + grown * 0.55 : 0.12}
-                        strokeDasharray="5 4"
-                      />
-                    );
-                  })}
+                  <g clipPath="url(#lg-map-clip)">
+                    {item.spread.map((point, index) => {
+                      if (timelineYear < point.y0) return null;
+                      const target = projection([point.lon, point.lat]);
+                      if (!target) return null;
+                      const grown = Math.min(1, (timelineYear - point.y0) / Math.max(60, point.y1 - point.y0));
+                      return wrappedArcs(origin[0], origin[1], target[0], target[1], 'rel').map((arc, arcIndex) => (
+                        <path
+                          key={`${item.key}-${index}-${arcIndex}`}
+                          d={arc.d}
+                          transform={arc.shift ? `translate(${arc.shift} 0)` : undefined}
+                          fill="none"
+                          stroke={item.color}
+                          strokeWidth={active ? 2 : 1}
+                          strokeOpacity={active ? 0.35 + grown * 0.55 : 0.12}
+                          strokeDasharray="5 4"
+                        />
+                      ));
+                    })}
+                  </g>
                   <circle cx={origin[0]} cy={origin[1]} r={active ? 7 : 4} fill={item.color} stroke="#fff8ec" strokeWidth="1.5" />
                   {showLabels ? (
                     <text x={origin[0] + 8} y={origin[1] - 7} fontSize="10" fill={item.color}>
@@ -474,27 +507,26 @@ export default function LanguageLab() {
                   onClick={() => speak(item)}
                   style={{ cursor: 'pointer' }}
                 >
-                  {active
-                    ? item.spread.map((point, index) => {
+                  {active ? (
+                    <g clipPath="url(#lg-map-clip)">
+                      {item.spread.map((point, index) => {
                         const target = projection([point[0], point[1]]);
                         if (!target) return null;
-                        const [x0, y0] = origin;
-                        const [x1, y1] = target;
-                        const mx = (x0 + x1) / 2;
-                        const my = Math.min(y0, y1) - 18 - Math.abs(x1 - x0) * 0.12;
-                        return (
+                        return wrappedArcs(origin[0], origin[1], target[0], target[1], 'lang').map((arc, arcIndex) => (
                           <path
-                            key={index}
-                            d={`M${x0},${y0} Q${mx},${my} ${x1},${y1}`}
+                            key={`${index}-${arcIndex}`}
+                            d={arc.d}
+                            transform={arc.shift ? `translate(${arc.shift} 0)` : undefined}
                             fill="none"
                             stroke={item.color}
                             strokeWidth="1.8"
                             strokeOpacity="0.62"
                             strokeDasharray="4 3"
                           />
-                        );
-                      })
-                    : null}
+                        ));
+                      })}
+                    </g>
+                  ) : null}
                   <circle cx={origin[0]} cy={origin[1]} r={active ? 7 : 3.6} fill={item.color} stroke="#fff8ec" strokeWidth="1.4" />
                   <text
                     x={origin[0] + 8}

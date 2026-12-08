@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { geoEquirectangular, geoPath, type GeoPermissibleObjects } from 'd3-geo';
+import { geoContains, geoEquirectangular, geoPath, type GeoPermissibleObjects } from 'd3-geo';
 import { feature } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
 import land110m from 'world-atlas/land-110m.json';
@@ -40,7 +40,8 @@ const BLUE = '#2b67a3';
 const GREEN = '#3d7a4f';
 
 const topology = land110m as unknown as Topology<{ land: GeometryCollection }>;
-const landFeature = feature(topology, topology.objects.land) as unknown as GeoPermissibleObjects;
+const landGeo = feature(topology, topology.objects.land) as unknown as Parameters<typeof geoContains>[0];
+const landFeature = landGeo as unknown as GeoPermissibleObjects;
 const projection = geoEquirectangular().fitExtent(
   [
     [34, 26],
@@ -142,7 +143,11 @@ const worldTemp = (lat: number, month: number, land = false): number => {
   return base + season * hemiSign * (Math.abs(lat) / 90) * 14 + (land ? 1.5 : 0);
 };
 
-const dailyTemp = (hour: number): number => 22 - 5 * Math.cos(((hour - 5) * Math.PI * 2) / 24);
+const dailyTemp = (hour: number): number => {
+  const h = ((hour % 24) + 24) % 24;
+  if (h >= 5 && h <= 14) return 17 + 5 * (1 - Math.cos(((h - 5) / 9) * Math.PI));
+  return 17 + 5 * (1 + Math.cos((((h - 14 + 24) % 24) / 15) * Math.PI));
+};
 
 function HourStage({ extra, patch }: { extra: AltitudeExtra; patch: (p: Record<string, unknown>) => void }) {
   const hour = ((Math.round(extra.hour) % 24) + 24) % 24;
@@ -357,20 +362,33 @@ function AnnualStage({ extra, patch }: { extra: AltitudeExtra; patch: (p: Record
   );
 }
 
-function WorldStage({ extra, patch }: { extra: AltitudeExtra; patch: (p: Record<string, unknown>) => void }) {
+function WorldStage({
+  extra,
+  patch,
+  resetSeq,
+}: {
+  extra: AltitudeExtra;
+  patch: (p: Record<string, unknown>) => void;
+  resetSeq: number;
+}) {
   const month = Math.max(1, Math.min(12, Math.round(extra.month)));
   const [probe, setProbe] = useState<{ lon: number; lat: number } | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    setProbe(null);
+  }, [resetSeq]);
   const cells: { x: number; y: number; w: number; h: number; temp: number }[] = [];
   for (let lon = -180; lon < 180; lon += 30) {
     for (let lat = -90; lat < 90; lat += 22.5) {
       const [x, y] = project(lon, lat + 22.5);
       const [x2, y2] = project(lon + 30, lat);
-      const temp = worldTemp(lat + 11.25, month, true);
+      const temp = worldTemp(lat + 11.25, month, geoContains(landGeo, [lon + 15, lat + 11.25]));
       cells.push({ x, y, w: x2 - x, h: y2 - y, temp });
     }
   }
-  const probeTemp = probe ? worldTemp(probe.lat, month, true) : worldTemp(extra.probeLat, month, true);
+  const probeTemp = probe
+    ? worldTemp(probe.lat, month, geoContains(landGeo, [probe.lon, probe.lat]))
+    : worldTemp(extra.probeLat, month, geoContains(landGeo, [extra.probeLon, extra.probeLat]));
   return (
     <div className="lv-stage al-stage">
       <svg
@@ -507,7 +525,7 @@ function MountainStage({ extra, patch }: { extra: AltitudeExtra; patch: (p: Reco
   const elevation = Math.max(0, Math.min(PEAK - 60, extra.elevationM));
   const temp = extra.baseTemp - (LAPSE * elevation) / 100;
   const snowline = Math.max(0, Math.min(PEAK, (extra.baseTemp / LAPSE) * 100));
-  const yOf = (meters: number) => 318 - (meters / PEAK) * 240;
+  const yOf = (meters: number) => 318 - (meters / PEAK) * 190;
   return (
     <div className="lv-stage al-stage">
       <svg viewBox="0 0 680 380" className="lv-svg" role="img" aria-label="乞力马扎罗山垂直气温变化">
@@ -723,7 +741,7 @@ export default function AltitudeLab() {
   const patch = runtime.patchExtra;
   const stage = (() => {
     if (runtime.state.step === 1) return <AnnualStage extra={extra} patch={patch} />;
-    if (runtime.state.step === 2) return <WorldStage extra={extra} patch={patch} />;
+    if (runtime.state.step === 2) return <WorldStage extra={extra} patch={patch} resetSeq={runtime.state.resetSeq} />;
     if (runtime.state.step === 3) {
       return extra.sceneMode === 'sandwater' ? (
         <SandWaterStage extra={extra} patch={patch} />

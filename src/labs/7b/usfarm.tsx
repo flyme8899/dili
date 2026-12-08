@@ -31,10 +31,17 @@ const STEPS = ['三部分领土位置', '东西剖面与水系', '农业带拖�
 const VIEWS: readonly TheaterViewOption[] = [
   ['earth', '星空地球', '地球'],
   ['usa', '美国本土', '本土'],
+  ['slice', '纬线剖面', '剖面'],
   ['farm', '玉米带农场', '农场'],
 ];
 
 type SceneMode = 'earth' | 'usa' | 'farm';
+
+const SCENE_MODE_LABEL: Record<SceneMode, string> = {
+  earth: '星空地球',
+  usa: '美国本土',
+  farm: '玉米带农场',
+};
 
 interface UsExtra extends Record<string, unknown> {
   sceneMode: SceneMode;
@@ -113,8 +120,14 @@ export default function UsfarmLab() {
   const { state, engine, engineApi, extra, patch, reset, syncView } = labRt;
 
   const setView = useCallback(
-    (key: string) => syncView(key, { sceneMode: viewToScene(key), view: key }),
-    [syncView],
+    (key: string) => {
+      syncView(key, {
+        sceneMode: viewToScene(key),
+        view: key,
+        ...(key === 'slice' ? { sectionLat: extra.sectionLat } : {}),
+      });
+    },
+    [syncView, extra.sectionLat],
   );
 
   const growing = extra.month >= 4 && extra.month <= 9;
@@ -234,6 +247,7 @@ export default function UsfarmLab() {
             items={[
               { key: 'earth', label: '地球' },
               { key: 'usa', label: '美国' },
+              { key: 'slice', label: '剖面' },
               { key: 'farm', label: '农场' },
             ]}
             active={state.view}
@@ -241,7 +255,7 @@ export default function UsfarmLab() {
           />
         </ControlSection>
         <ControlSection title="月份（农场）">
-          <TickSlider label="month" value={extra.month} min={1} max={12} step={1} unit="月" onChange={(v) => patch({ month: v })} />
+          <TickSlider label="月份" value={extra.month} min={1} max={12} step={1} unit="月" onChange={(v) => patch({ month: v })} />
         </ControlSection>
         <ControlSection title="农业带">
           <PresetPills
@@ -252,7 +266,7 @@ export default function UsfarmLab() {
         </ControlSection>
         {state.step === 1 ? (
           <TickSlider
-            label="sectionLat"
+            label="剖面纬线"
             value={extra.sectionLat}
             min={32}
             max={48}
@@ -262,9 +276,9 @@ export default function UsfarmLab() {
           />
         ) : null}
         <div className="n-readouts">
-          <Readout label="sceneMode" value={extra.sceneMode} tone="blue" />
-          <Readout label="month" value={`${extra.month}`} unit="月" tone="green" />
-          <Readout label="dragCrop" value={extra.dragCrop || '拖放配对'} tone="amber" />
+          <Readout label="场景模式" value={SCENE_MODE_LABEL[extra.sceneMode]} tone="blue" />
+          <Readout label="月份" value={MONTH_NAMES[extra.month - 1]} tone="green" />
+          <Readout label="配对作物" value={extra.dragCrop || '拖放配对'} tone="amber" />
         </div>
         <NotesTail
           page={page}

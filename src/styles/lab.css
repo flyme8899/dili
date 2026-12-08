@@ -92,7 +92,7 @@
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1.32fr) minmax(360px, 0.68fr);
-  min-height: min(760px, calc(100vh - 160px));
+  height: clamp(540px, calc(100vh - 166px), 780px);
   background: var(--paper);
   border: 1px solid rgba(120, 100, 72, 0.28);
   border-radius: 5px;
@@ -116,12 +116,31 @@
 .stage {
   position: relative;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  padding: 22px 24px 0;
+  padding: 18px 20px 0;
+  overflow: hidden;
   background:
     radial-gradient(90% 80% at 50% 44%, rgba(255, 253, 246, 0.85), transparent 75%),
     linear-gradient(180deg, #f7f1e3, #efe5d2);
+}
+
+@media (min-width: 901px) {
+  .stage > :not(.hint):not(.views) {
+    flex: 1 1 0;
+    min-height: 0 !important;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: thin;
+  }
+
+  .stage .cb-mapwrap,
+  .stage .w7c-mapwrap {
+    min-height: 0;
+    max-height: 100%;
+  }
 }
 
 .stage::before {
@@ -362,8 +381,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 54px;
-  margin: 0 -24px;
+  min-height: 52px;
+  margin: 0 -20px;
   padding: 8px 18px;
   border-top: 1px solid rgba(120, 100, 72, 0.2);
   background: color-mix(in srgb, var(--alt) 62%, transparent);
@@ -449,9 +468,10 @@
 
 .notes {
   min-width: 0;
+  min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  max-height: min(760px, calc(100vh - 160px));
   background: var(--surface);
   border-left: 1px solid rgba(120, 100, 72, 0.12);
   overflow: hidden;
@@ -1450,15 +1470,17 @@
   .book {
     display: flex;
     flex-direction: column;
+    height: auto;
     min-height: 0;
   }
   .stage {
-    min-height: 520px;
+    min-height: 460px;
   }
   .spine {
     display: none;
   }
   .notes {
+    height: auto;
     max-height: none;
     border-left: 0;
     border-top: 4px double rgba(120, 100, 72, 0.22);
@@ -1575,24 +1597,104 @@
 
 /* 实验页自定义高精矢量内容（传入 MapZoomLightbox content 时） */
 .mz-paper.is-custom {
-  width: min(92vw, 1100px);
+  width: min(92vw, 1040px);
   max-height: 78vh;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   aspect-ratio: auto;
-  padding: 0;
-  background: transparent;
+  padding: 10px;
+  background: var(--paper, #f6f0e2);
+  border-radius: 6px;
   box-shadow: 0 30px 80px -24px rgba(0, 0, 0, 0.8);
   overflow: hidden;
 }
 
 .mz-paper.is-custom > * {
-  display: block;
+  flex: 0 1 auto;
+  min-height: 0 !important;
   width: 100%;
-  max-height: 78vh;
-  object-fit: contain;
+  max-height: calc(78vh - 20px);
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+  align-items: center;
+  justify-content: center;
+}
+
+.mz-paper.is-custom .cn8-map,
+.mz-paper.is-custom .cc-map,
+.mz-paper.is-custom .r7b-map {
+  width: min(100%, calc((78vh - 20px) * 1.4));
+  max-width: 100%;
+  max-height: calc(78vh - 20px);
+  min-height: 0;
+  margin: 0 auto;
+}
+
+.mz-paper.is-custom .a7-map {
+  width: min(100%, calc((78vh - 20px) * 1.8));
+  max-width: 100%;
+  max-height: calc(78vh - 20px);
+  min-height: 0;
+  margin: 0 auto;
+}
+
+.mz-paper.is-custom .cn8c-stage {
+  width: min(100%, calc((78vh - 20px) * 1.38));
+  max-width: 100%;
+  max-height: calc(78vh - 20px);
+  min-height: 0;
+  margin: 0 auto;
+}
+
+.mz-paper.is-custom .cb-mapwrap,
+.mz-paper.is-custom .w7c-mapwrap {
+  width: 100%;
+  height: min(640px, calc(78vh - 24px));
+  max-height: calc(78vh - 20px);
+  min-height: 0;
 }
 
 .mz-paper.is-custom svg {
+  display: block;
   width: 100%;
+  max-width: 100%;
+  max-height: calc(78vh - 20px);
   height: auto;
-  max-height: 78vh;
+  margin: 0 auto;
+  object-fit: contain;
+}
+
+.mz-paper.is-custom .cn8-svg,
+.mz-paper.is-custom .cc-svg,
+.mz-paper.is-custom .r7b-svg,
+.mz-paper.is-custom .a7-map svg,
+.mz-paper.is-custom .cb-map,
+.mz-paper.is-custom .w7c-map {
+  width: 100%;
+  height: 100%;
+  max-height: calc(78vh - 20px);
+}
+
+/* 放大灯箱隐藏悬浮图例、读数条、工具条与附加卡片，避免遮挡或裁切主地图 */
+.mz-paper.is-custom .lv-legend,
+.mz-paper.is-custom .lv-hud,
+.mz-paper.is-custom .lv-toolbar,
+.mz-paper.is-custom .ge-legend,
+.mz-paper.is-custom .ge-hud,
+.mz-paper.is-custom .ge-readout,
+.mz-paper.is-custom .cn8-legend,
+.mz-paper.is-custom .cn8-hud,
+.mz-paper.is-custom .cb-legend,
+.mz-paper.is-custom .cb-readout,
+.mz-paper.is-custom .w7c-legend,
+.mz-paper.is-custom .w7c-readout,
+.mz-paper.is-custom .r7b-legend,
+.mz-paper.is-custom .a7-readout,
+.mz-paper.is-custom .cc-panel,
+.mz-paper.is-custom .ct-stage-hint {
+  display: none !important;
 }

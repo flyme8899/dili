@@ -15,6 +15,7 @@ import type {
 } from '@/contracts/scene3d';
 import {
   createWorldSceneModule,
+  releaseWorldResources,
   type ThemedWorld3DDefinition,
   type WorldHostContext,
 } from '@/components/three/worldHost';
@@ -310,7 +311,7 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
       const view = normalizeView(str(state.view, 'tilt'));
       const selected = str(state.selectedProv, '');
       const filter = normalizeFilter(state.filterGroup);
-      return `${view}|${selected}|${filter}|${bool(state.stampMode, false) ? 1 : 0}`;
+      return `${view}|${selected}|${filter}|${bool(state.stampMode, true) ? 1 : 0}`;
     },
     pose(state, viewKey) {
       const view = normalizeView(viewKey || str(state.view, 'tilt'));
@@ -481,6 +482,7 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
       deskMat.dispose();
       plate.geometry.dispose();
       plateMat.dispose();
+      releaseWorldResources(scene);
     },
   };
 

@@ -9,7 +9,7 @@ import type {
   LabEngine3DBridge,
   World3DLabelHelper,
 } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   SANDBOX_CAM,
   addSandboxLights,
@@ -261,9 +261,17 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RiversStat
       (cjRiver.material as THREE.MeshStandardMaterial).emissiveIntensity = river === 'changjiang' ? 0.35 : 0.12;
       (hhRiver.material as THREE.MeshStandardMaterial).emissiveIntensity = river === 'huanghe' ? 0.4 : 0.12;
 
-      let t = numOf(state, 'boatT', boatTLocal);
-      if (state.play) t = (t + dt * 0.06) % 1;
-      boatTLocal = t;
+      // 2D 页在 state.play 时按 100ms 推进 state.boatT；3D 做环形平滑跟随避免双倍速抖动，
+      // 仅当未提供 state.boatT 时才由 3D 自行推进。
+      const hasExternalT = typeof state.boatT === 'number' && Number.isFinite(state.boatT);
+      if (hasExternalT) {
+        const targetT = ((state.boatT as number) % 1 + 1) % 1;
+        const delta = ((targetT - boatTLocal + 1.5) % 1) - 0.5;
+        boatTLocal = ((boatTLocal + delta * Math.min(1, dt * 12)) % 1 + 1) % 1;
+      } else if (state.play) {
+        boatTLocal = (boatTLocal + dt * 0.06) % 1;
+      }
+      const t = boatTLocal;
       const curve = river === 'huanghe' ? hhCurve : cjCurve;
       const pos = curve.getPointAt(THREE.MathUtils.clamp(t, 0, 1));
       const tan = curve.getTangentAt(THREE.MathUtils.clamp(t, 0, 1));
@@ -351,6 +359,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RiversStat
       });
       siltGeo.dispose();
       siltMat.dispose();
+      releaseWorldResources(scene);
     },
   };
 }

@@ -13,10 +13,11 @@ import type {
   World3DLabelHelper,
   World3DPose,
 } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import { buildGenericHeightfield } from '@/components/three/terrainUtils';
 import {
   CN_BOX,
+  CN_SAND_DEPTH,
   DEFAULT_CAM,
   STAIR_RANGES,
   bool,
@@ -196,8 +197,6 @@ function makeDamMarker(): THREE.Group {
 }
 
 function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<StepsState> {
-  host.renderer.localClippingEnabled = true;
-
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2('#e4ebe6', 0.011);
 
@@ -223,7 +222,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<StepsState>
   scene.add(fill);
 
   const tray = new THREE.Mesh(
-    new THREE.BoxGeometry(CN_BOX.world + 1.4, 0.22, CN_BOX.world * 0.82 + 1.2),
+    new THREE.BoxGeometry(CN_BOX.world + 1.4, 0.22, CN_SAND_DEPTH + 1.2),
     new THREE.MeshStandardMaterial({ color: '#5d4631', roughness: 0.92 }),
   );
   tray.position.y = -0.42;
@@ -231,7 +230,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<StepsState>
   scene.add(tray);
 
   const ocean = new THREE.Mesh(
-    new THREE.PlaneGeometry(CN_BOX.world + 0.6, CN_BOX.world * 0.82 + 0.5),
+    new THREE.PlaneGeometry(CN_BOX.world + 0.6, CN_SAND_DEPTH + 0.5),
     new THREE.MeshStandardMaterial({
       color: '#6fa3b8',
       roughness: 0.35,
@@ -246,7 +245,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<StepsState>
   scene.add(ocean);
 
   const segU = host.coarse ? 80 : 140;
-  const segV = Math.round(segU * 0.82);
+  const segV = Math.round(segU * (CN_SAND_DEPTH / CN_BOX.world));
   const field = buildGenericHeightfield({
     segU,
     segV,
@@ -464,10 +463,11 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<StepsState>
       clipPlane.constant = -x;
       sliceRibbon.rotation.set(0, Math.PI / 2, 0);
       sliceRibbon.position.set(x, 1.6, 0);
-      sliceRibbon.scale.set(0.82, 1, 1);
+      sliceRibbon.scale.set(CN_SAND_DEPTH / CN_BOX.world, 1, 1);
     }
 
     terrainMat.clippingPlanes = enabled ? [clipPlane] : [];
+    host.renderer.localClippingEnabled = enabled;
     sliceRibbon.visible = enabled;
 
     wallGeo.dispose();
@@ -524,7 +524,8 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<StepsState>
       const view = state.view || 'overview';
       const axis = axisOf(state);
       const pos = posOf(state, view);
-      const slicing = view === 'slice36' || view === 'slice30' || view === 'slice' || state.step >= 1;
+      const slicing =
+        view === 'slice36' || view === 'slice30' || view === 'slice' || view === 'northSouth' || view === 'qinghai';
       if (axis !== lastAxis || Math.abs(pos - lastPos) > 0.05 || slicing !== clipEnabled) {
         updateSlice(axis, pos, slicing);
       }
@@ -545,7 +546,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<StepsState>
         secondLine.visible = groupFilter === 'all' || groupFilter === 'second';
       }
 
-      const showHydro = bool(state.showHydro, view === 'hydro' || state.step >= 2);
+      const showHydro = bool(state.showHydro, view === 'hydro');
       hydroGroup.visible = showHydro;
       yangtze.visible = showHydro;
       if (showHydro) {
@@ -673,6 +674,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<StepsState>
       disposeObject(sliceRibbon);
       disposeObject(tray);
       disposeObject(ocean);
+      releaseWorldResources(scene);
       scene.clear();
     },
   };

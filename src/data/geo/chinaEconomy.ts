@@ -567,8 +567,8 @@ export const HSR_LINES: readonly RailLine[] = [
     in3d: true,
     corridor: '八横 · 陆桥通道',
     path: [
-      [121.5, 31.2],
-      [118.8, 32.0],
+      [119.2, 34.6],
+      [117.2, 34.3],
       [113.6, 34.8],
       [108.9, 34.3],
       [103.8, 36.0],
@@ -804,9 +804,11 @@ export const RAIL_LINES: readonly RailLine[] = [
     corridor: '三横',
     path: [
       [119.2, 34.6],
+      [117.2, 34.3],
       [113.6, 34.8],
       [108.9, 34.3],
       [103.8, 36.0],
+      [98.5, 39.7],
       [87.6, 43.8],
     ],
   },
@@ -1263,7 +1265,7 @@ export interface CropItem {
 }
 
 export const CROPS: readonly CropItem[] = [
-  { key: 'rice', name: '水稻', color: '#3f7a48', icon: '🌾', zones: ['changjiang', 'huanan', 'yungui'], tip: '喜温喜湿，南方水田为主。' },
+  { key: 'rice', name: '水稻', color: '#3f7a48', icon: '🌾', zones: ['changjiang', 'huanan', 'yungui', 'dongbei'], tip: '喜温喜湿，南方水田为主，东北也有优质稻区。' },
   { key: 'wheat', name: '小麦', color: '#c9b24a', icon: '🌾', zones: ['huabei', 'dongbei', 'hetao'], tip: '北方旱地为主，冬小麦在华北，春小麦在东北。' },
   { key: 'corn', name: '玉米', color: '#e0b040', icon: '🌽', zones: ['dongbei', 'huabei', 'hetao', 'yungui'], tip: '适应性强，北方旱地广泛种植。' },
   { key: 'cotton', name: '棉花', color: '#e8e0d0', icon: '☁', zones: ['huabei', 'xj'], tip: '喜光照，新疆长绒棉与华北棉区最著名。' },

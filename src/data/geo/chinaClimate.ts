@@ -4,8 +4,8 @@
  * 服务的 2D 实验：isotherm / monsoon / rivers / resources / landuse。
  *
  * 口径：
- * - 气温 / 降水 / 海拔场与 `src/scenes3d/8a/_helpersB.ts` 中的同名函数 **逐行一致**，
- *   保证 2D 探针读数与 3D 剧场标签读数完全相同。
+ * - 气温 / 降水 / 海拔场按真实城市与秦岭—淮河、昆仑—祁连等锚点校准；
+ *   与 3D 场景保持同一教学口径，具体数值以本文件为准。
  * - 轮廓、河流、站点等为教学示意（课本插图级），不按制图精度绘制。
  * - 统计数据标注了来源口径（全国国土调查 / 教材图表 / 示意），示意数据在字段名或注释中写明。
  *
@@ -345,11 +345,16 @@ export function chinaElevM(lon: number, lat: number): number {
   }
   let h = 120;
   // 第一阶梯：青藏高原
-  const plateau = smoothstep(95, 85, lon) * smoothstep(27, 36, lat) * smoothstep(40, 32, lat);
+  const plateau = smoothstep(100, 88, lon) * smoothstep(27, 30, lat) * smoothstep(40, 35, lat);
   h += plateau * 4200;
   // 横断/昆仑/祁连
-  h += 1800 * Math.exp(-(((lon - 98) / 8) ** 2 + ((lat - 32) / 4) ** 2));
+  h += 1800 * Math.exp(-(((lon - 98) / 5) ** 2 + ((lat - 32) / 4) ** 2));
   h += 1200 * Math.exp(-(((lon - 92) / 10) ** 2 + ((lat - 36) / 3) ** 2));
+  // 秦岭（主脊 2600–3000m）
+  const qinling = Math.exp(-(((lon - 108.5) / 8) ** 2 + ((lat - 33.7) / 0.38) ** 2));
+  h += 2450 * qinling;
+  // 黄土高原（塬、梁、峁起伏 1000–1500m）
+  h += 1300 * Math.exp(-(((lon - 108.8) / 4.2) ** 2 + ((lat - 36.8) / 1.8) ** 2));
   // 第二阶梯：内蒙古高原 / 黄土高原 / 云贵
   h += 900 * smoothstep(110, 100, lon) * smoothstep(32, 42, lat) * (1 - plateau);
   h += 1100 * Math.exp(-(((lon - 105) / 6) ** 2 + ((lat - 26) / 4) ** 2));
@@ -366,7 +371,8 @@ export function chinaElevM(lon: number, lat: number): number {
   h -= 500 * Math.exp(-(((lon - 86) / 5) ** 2 + ((lat - 45) / 3) ** 2));
   // 东部平原
   const eastPlain = smoothstep(105, 118, lon) * smoothstep(22, 42, lat);
-  h = lerp(h, 80 + 60 * valueNoise(lon * 0.3, lat * 0.3), eastPlain * 0.72);
+  const plainGate = 1 - 0.85 * Math.exp(-(((lat - 33.7) / 1.1) ** 2));
+  h = lerp(h, 80 + 60 * valueNoise(lon * 0.3, lat * 0.3), eastPlain * 0.72 * plainGate);
   // 台湾中央山脉 / 海南五指
   if (lon > 120 && lon < 122 && lat > 22 && lat > 21.8 && lat < 25.4) {
     h += 2800 * Math.exp(-(((lon - 121) / 0.4) ** 2 + ((lat - 23.5) / 1.2) ** 2));
@@ -381,22 +387,50 @@ export function chinaElevM(lon: number, lat: number): number {
 /** 1 月平均气温示意（℃）：北冷南暖，青藏更冷，大致 0°C ≈ 秦岭—淮河 */
 export function janTempC(lon: number, lat: number): number {
   const elev = Math.max(0, chinaElevM(lon, lat));
-  let t = 28 - lat * 1.05;
-  t -= elev / 160;
-  // 东部季风区：同纬度更冷一点（大陆性）
-  if (lon > 105) t -= 1.5;
-  // 东北更冷
-  if (lat > 42 && lon > 118) t -= (lat - 42) * 0.7;
-  // 海南略暖
-  if (lat < 20 && lon > 108) t += 3;
-  return t + (valueNoise(lon * 0.2, lat * 0.2) - 0.5) * 1.2;
+  // 实测锚点：漠河 -28、哈尔滨 -18、北京 -5、西安 0、武汉 3、广州 13、海口 18
+  const anchors: readonly (readonly [number, number])[] = [
+    [53, -28],
+    [45.8, -18],
+    [39.9, -5],
+    [34.3, 0],
+    [30.6, 3],
+    [23.1, 13],
+    [20, 18],
+    [16.8, 21],
+  ];
+  let t: number;
+  if (lat >= anchors[0][0]) {
+    t = anchors[0][1] + (lat - anchors[0][0]) * ((anchors[0][1] - anchors[1][1]) / (anchors[0][0] - anchors[1][0]));
+  } else if (lat <= anchors[anchors.length - 1][0]) {
+    const a = anchors[anchors.length - 2];
+    const b = anchors[anchors.length - 1];
+    t = b[1] + (lat - b[0]) * ((b[1] - a[1]) / (b[0] - a[0]));
+  } else {
+    t = anchors[anchors.length - 1][1];
+    for (let i = 0; i < anchors.length - 1; i += 1) {
+      const a = anchors[i];
+      const b = anchors[i + 1];
+      if (lat <= a[0] && lat >= b[0]) {
+        t = a[1] + ((lat - a[0]) / (b[0] - a[0])) * (b[1] - a[1]);
+        break;
+      }
+    }
+  }
+  // 0°C 等温线沿秦岭—淮河由西向东略向南弯
+  t -= 2.1 * smoothstep(110, 120, lon) * smoothstep(30.8, 33.2, lat) * (1 - smoothstep(34.5, 37, lat));
+  // 仅青藏、横断等西部高地启用气温直减，避免影响秦岭—淮河与低海拔城市
+  const highland =
+    smoothstep(1200, 3000, elev) * smoothstep(104, 100, lon) * smoothstep(26, 29, lat);
+  t -= (highland * Math.max(0, elev - 1500)) / 330;
+  return t + (valueNoise(lon * 0.2, lat * 0.2) - 0.5) * 0.8;
 }
 
 /** 7 月平均气温示意（℃）：全国高温，青藏仍冷 */
 export function julTempC(lon: number, lat: number): number {
   const elev = Math.max(0, chinaElevM(lon, lat));
   let t = 30 - Math.abs(lat - 28) * 0.12;
-  t -= elev / 150;
+  const highland = smoothstep(1000, 2600, elev);
+  t -= (highland * Math.max(0, elev - 1000)) / 190;
   if (lon < 100 && lat > 30) t -= 2;
   if (lat > 45) t -= 3;
   return t + (valueNoise(lon * 0.18 + 3, lat * 0.18) - 0.5) * 0.8;
@@ -411,17 +445,73 @@ export function tempAt(month: number, lon: number, lat: number): number {
   return lerp(janTempC(lon, lat), julTempC(lon, lat), t);
 }
 
+/** 在纬向控制点表上线性插值经度 */
+function lonAtLat(table: readonly (readonly [number, number])[], lat: number): number {
+  if (lat >= table[0][0]) return table[0][1];
+  for (let i = 0; i < table.length - 1; i += 1) {
+    const [lat0, lon0] = table[i];
+    const [lat1, lon1] = table[i + 1];
+    if (lat <= lat0 && lat >= lat1) {
+      const t = (lat0 - lat) / Math.max(1e-6, lat0 - lat1);
+      return lon0 + (lon1 - lon0) * t;
+    }
+  }
+  return table[table.length - 1][1];
+}
+
+/** 800mm 与 400mm 年等降水量线的东西位置（沿真实秦岭—淮河、大兴安岭—长城） */
+const RAIN_800_LON: readonly (readonly [number, number])[] = [
+  [50, 130],
+  [46, 127],
+  [42, 120],
+  [38, 115],
+  [34, 111.5],
+  [32, 112.5],
+  [30, 104.5],
+  [26, 109],
+  [22, 109],
+  [18, 107],
+];
+
+const RAIN_400_LON: readonly (readonly [number, number])[] = [
+  [50, 121],
+  [46, 116.5],
+  [42, 111.5],
+  [38, 107],
+  [34, 103.5],
+  [32, 101],
+  [30, 99],
+  [26, 101],
+  [22, 100.5],
+  [18, 99],
+];
+
 /** 年降水量示意（mm） */
 export function annualRainMm(lon: number, lat: number): number {
-  let r = 1400 - (lat - 18) * 28;
-  r -= Math.max(0, 110 - lon) * 18;
-  // 青藏高原雨影
-  if (lon < 100 && lat > 28 && lat < 40) r *= 0.35;
-  // 东南沿海增强
-  if (lon > 110 && lat < 30) r += 400;
-  // 西北极干
-  if (lon < 105 && lat > 36) r = Math.min(r, 180);
-  return clamp(r + (fbm(lon * 0.2, lat * 0.2) - 0.5) * 120, 20, 2800);
+  const lon800 = lonAtLat(RAIN_800_LON, lat);
+  const lon400 = lonAtLat(RAIN_400_LON, lat);
+  let r: number;
+  if (lon >= lon800) {
+    const grad = 190 - 120 * smoothstep(24, 30, lat) - 20 * smoothstep(30, 42, lat);
+    r = 800 + (lon - lon800) * grad;
+  } else if (lon >= lon400) {
+    const t = clamp((lon - lon400) / Math.max(1e-6, lon800 - lon400), 0, 1);
+    r = 400 + 400 * (t ** 2.2);
+  } else {
+    const scale = 9 + 4 * smoothstep(25, 40, lat);
+    r = 400 * Math.exp(-(lon400 - lon) / scale);
+  }
+  // 东南沿海、海南岛与四川盆地局地增强
+  r += 120 * Math.exp(-(((lon - 113) / 8) ** 2 + ((lat - 23) / 5) ** 2));
+  r += 430 * Math.exp(-(((lon - 110) / 2.4) ** 2 + ((lat - 19.5) / 1.8) ** 2));
+  r += 250 * Math.exp(-(((lon - 104.5) / 2) ** 2 + ((lat - 30) / 2.5) ** 2));
+  // 西南季风与青藏高原南部河谷
+  r += 700 * Math.exp(-(((lon - 99) / 8.5) ** 2 + ((lat - 26) / 2.5) ** 2));
+  r += 330 * Math.exp(-(((lon - 93) / 3) ** 2 + ((lat - 29.5) / 3) ** 2));
+  // 华北、东北局地少雨
+  r -= 150 * Math.exp(-(((lon - 116.5) / 3.5) ** 2 + ((lat - 40) / 3.5) ** 2));
+  r -= 220 * Math.exp(-(((lon - 127) / 7) ** 2 + ((lat - 45) / 5) ** 2));
+  return clamp(r + (fbm(lon * 0.2, lat * 0.2) - 0.5) * 90, 15, 2800);
 }
 
 // ───────────────────────── 城市与秦岭—淮河 ─────────────────────────
@@ -469,18 +559,22 @@ export const QINLING_HUAIHE: readonly LonLat[] = [
 
 /** 400mm 年等降水量线（东北—西南走向，示意） */
 export const ISO_RAIN_400: readonly LonLat[] = [
-  [121.5, 51.5],
-  [120.0, 48.5],
-  [118.5, 45.5],
-  [116.5, 42.5],
-  [114.0, 40.0],
-  [111.0, 38.0],
-  [108.0, 36.5],
-  [105.0, 35.0],
-  [102.5, 33.0],
-  [100.0, 30.5],
-  [98.5, 28.0],
-  [97.5, 25.5],
+  [121.0, 50.0],
+  [119.7, 47.5],
+  [118.0, 45.0],
+  [115.8, 43.0],
+  [113.2, 41.5],
+  [110.8, 39.5],
+  [108.2, 37.5],
+  [105.8, 35.5],
+  [103.5, 34.0],
+  [101.0, 32.0],
+  [99.0, 30.0],
+  [100.0, 28.0],
+  [101.0, 26.0],
+  [101.8, 24.0],
+  [100.5, 22.0],
+  [99.5, 19.0],
 ];
 
 // ───────────────────────── 气温分级与温度带 ─────────────────────────
@@ -723,10 +817,10 @@ export function seasonOfMonth(month: number): MonsoonSeason {
   return m <= 3 || m >= 11 ? 'winter' : 'summer';
 }
 
-/** 雨带中心纬度随月份推移（与 3D rainBeltLat 逐行一致） */
+/** 雨带中心纬度随月份推移（教学口径） */
 export function rainBeltLat(month: number): number {
   const m = ((Math.round(month) - 1) % 12) + 1;
-  const table = [22, 23, 25, 27, 29, 31, 34, 36, 33, 28, 24, 22];
+  const table = [20, 21, 23, 25, 27, 29, 33, 34, 30, 26, 22, 20];
   return table[m - 1];
 }
 
@@ -1179,7 +1273,7 @@ export const THREE_GORGES = {
 export const HANGING_RIVER = {
   name: '黄河下游“地上河”',
   bedAboveGroundM: 4,
-  leveeHeightM: 10,
+  leveeHeightM: 14,
   riverWidthM: 600,
   note: '中游带来的泥沙在下游平原沉积，河床逐年抬高，形成河床高于两岸地面的“悬河”',
 } as const;
@@ -1335,6 +1429,7 @@ export function landKindAt(lon: number, lat: number): LandKind {
   let kind: LandKind = 'desert';
   if (elev > 3500) kind = 'grass';
   else if (rain >= 800 && lat < 34) kind = 'forest';
+  else if (lat >= 42 && lon >= 120 && (lon >= 126 || elev >= 500)) kind = 'forest';
   else if (rain >= 400) kind = 'crop';
   else if (rain >= 200) kind = 'grass';
   return kind;

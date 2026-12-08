@@ -117,7 +117,7 @@ export function traceRiver(u: number, v: number, join: ReadonlyArray<readonly [n
   let bestIndex = 0;
   for (let step = 0; step < 1500; step += 1) {
     const gu = (islandHeight(cu + 0.0015, cv) - islandHeight(cu - 0.0015, cv)) / 0.003;
-    const gv = (islandHeight(cu, cv + 0.0015) - islandHeight(cu, cv - 0.0015)) / 0.002;
+    const gv = (islandHeight(cu, cv + 0.0015) - islandHeight(cu, cv - 0.0015)) / 0.003;
     const gl = Math.hypot(gu, gv) || 1;
     du = du * 0.55 - gu / gl;
     dv = dv * 0.55 - gv / gl;
@@ -310,8 +310,8 @@ export function buildTerrainFields(segU: number, segV: number): TerrainFields {
       const u = ISLAND_BOX.u0 + col * du;
       const v = ISLAND_BOX.v0 + row * dv;
       heights[index] = islandHeight(u, v);
-      gradients[index * 2] = (islandHeight(u + du, v) - islandHeight(u - du, v)) / (2 * du);
-      gradients[index * 2 + 1] = (islandHeight(u, v + dv) - islandHeight(u, v - dv)) / (2 * dv);
+      gradients[index * 2] = ((islandHeight(u + du, v) - islandHeight(u - du, v)) / (2 * du)) * ISLAND_HT;
+      gradients[index * 2 + 1] = ((islandHeight(u, v + dv) - islandHeight(u, v - dv)) / (2 * dv)) * ISLAND_HT;
     }
   }
   const at = (col: number, row: number): number =>
@@ -504,7 +504,7 @@ export interface TreeInstance {
   ry: number;
 }
 
-export function scatterTrees(limit: number): TreeInstance[] {
+export function scatterTrees(limit: number, mAt?: (u: number, v: number) => number): TreeInstance[] {
   const trees: TreeInstance[] = [];
   for (let v = ISLAND_BOX.v0; v < ISLAND_BOX.v1; v += 0.0042) {
     for (let u = ISLAND_BOX.u0; u < ISLAND_BOX.u1; u += 0.0042) {
@@ -514,7 +514,7 @@ export function scatterTrees(limit: number): TreeInstance[] {
       if (h < 22 || h > 900) continue;
       const slope = islandSlope(ju, jv);
       const g = hash2(Math.round(ju * 1e5), Math.round(jv * 1e5));
-      const moisture = fbm(ju * 38, jv * 38) + (g - 0.5) * 0.14;
+      const moisture = (mAt ? mAt(ju, jv) : fbm(ju * 38, jv * 38)) + (g - 0.5) * 0.14;
       const noiseH = h + (valueNoise(ju * 40, jv * 40) - 0.5) * 110;
       const forest = moisture > 0.515 && noiseH > 45 && noiseH < 950;
       const lone = !forest && hash2(Math.round(ju * 1e5), 3) < 0.14 && moisture > 0.3;
@@ -634,6 +634,12 @@ export function buildGenericHeightfield(options: HeightfieldOptions): {
     }
   }
   const indices = new Uint32Array(segU * segV * 6);
+  // 根据 toWorld 的手性自动判定三角形绕序：保证法线始终朝向 +Y（向上），
+  // 避免纬度向北（-Z）递增的区域沙盘被背面剔除成透明/只见底托盘。
+  const [x00, z00] = toWorld(u0, v0);
+  const [x10, z10] = toWorld(u1, v0);
+  const [x01, z01] = toWorld(u0, v1);
+  const flipWinding = (z01 - z00) * (x10 - x00) - (x01 - x00) * (z10 - z00) < 0;
   let cursor = 0;
   for (let row = 0; row < segV; row += 1) {
     for (let col = 0; col < segU; col += 1) {
@@ -641,12 +647,21 @@ export function buildGenericHeightfield(options: HeightfieldOptions): {
       const b = a + 1;
       const c = a + cols;
       const d = c + 1;
-      indices[cursor++] = a;
-      indices[cursor++] = c;
-      indices[cursor++] = b;
-      indices[cursor++] = b;
-      indices[cursor++] = c;
-      indices[cursor++] = d;
+      if (flipWinding) {
+        indices[cursor++] = a;
+        indices[cursor++] = b;
+        indices[cursor++] = c;
+        indices[cursor++] = b;
+        indices[cursor++] = d;
+        indices[cursor++] = c;
+      } else {
+        indices[cursor++] = a;
+        indices[cursor++] = c;
+        indices[cursor++] = b;
+        indices[cursor++] = b;
+        indices[cursor++] = c;
+        indices[cursor++] = d;
+      }
     }
   }
   const geometry = new THREE.BufferGeometry();

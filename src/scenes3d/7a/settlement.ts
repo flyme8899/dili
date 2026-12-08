@@ -740,6 +740,27 @@ const factory = (host: WorldHostContext): World3DDefinition<SettlementState> => 
 
   const normalizeProgress = (value: number): number => (value > 1000 ? clamp(((value - 1900) / 120) * 100, 0, 100) : clamp(value, 0, 100));
 
+  /**
+   * 视角 vs 选中古村的优先级（审计 P1-6）：
+   * 以前只要选过古村，全景 / 河谷 / 河岸等按钮就被锁死在古村机位。
+   * 规则：viewSeq 递增（用户或 2D 显式 setView）→ 视角优先；
+   * heritageKey 自身变化（2D 面板或 3D 拾取重新选古村）→ 古村机位优先。
+   */
+  let lockViewSeq: number | undefined;
+  let lockHeritageKey: string | undefined;
+  let viewWins = false;
+  const syncViewPriority = (state: SettlementState): void => {
+    const heritage = str(state.heritageKey, '');
+    if (heritage !== lockHeritageKey) {
+      lockHeritageKey = heritage;
+      viewWins = false;
+    }
+    if (state.viewSeq !== lockViewSeq) {
+      lockViewSeq = state.viewSeq;
+      viewWins = true;
+    }
+  };
+
   const definition: World3DDefinition<SettlementState> = {
     scene,
     exposure: 1,
@@ -755,13 +776,10 @@ const factory = (host: WorldHostContext): World3DDefinition<SettlementState> => 
     },
 
     pose(state, viewKey) {
-      const base = POSES[viewKey] ?? POSES.overview;
+      syncViewPriority(state);
       const heritage = str(state.heritageKey, '');
-      if (viewKey === 'heritage' || (heritage && viewKey !== 'river' && viewKey !== 'valley' && viewKey !== 'top')) {
-        const p = POSES.heritage;
-        return { target: new V3(...p.target), az: p.az, el: p.el, dist: p.dist };
-      }
-      return { target: new V3(...base.target), az: base.az, el: base.el, dist: base.dist };
+      const p = viewKey === 'heritage' || (!viewWins && heritage) ? POSES.heritage : POSES[viewKey] ?? POSES.overview;
+      return { target: new V3(...p.target), az: p.az, el: p.el, dist: p.dist };
     },
 
     update(state, dt, elapsed) {

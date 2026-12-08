@@ -2,7 +2,7 @@
  * `/malacca` 东南亚十字路口 · 2D（Wave 2-2D-A）
  * 3D 联动：country · view · view1 · month · secLat · city · train · year · crop · river
  */
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import { ControlSection, PresetPills, Readout, TickSlider, ToggleSwitch } from '@/components/lab/ConsolePanel';
 import { pageBySlug } from '@/data/catalog';
@@ -84,7 +84,8 @@ const ASEAN_MILESTONES = [
   { year: 1995, label: '越南加入' },
   { year: 1997, label: '老挝、缅甸加入' },
   { year: 1999, label: '柬埔寨加入' },
-  { year: 2002, label: '东帝汶独立后加入' },
+  { year: 2002, label: '东帝汶独立' },
+  { year: 2022, label: '东帝汶原则加入东盟' },
 ] as const;
 
 const STEP_DEFAULTS: Record<number, Record<string, unknown>> = {
@@ -171,6 +172,8 @@ function climateSpark(month: number, station: 'yangon' | 'singapore'): number[] 
 }
 
 export default function MalaccaLab() {
+  const playRef = useRef<() => void>(() => undefined);
+  const onResetRef = useRef<() => void>(() => undefined);
   const lab = useAsiaLab({
     page,
     steps: STEPS,
@@ -178,6 +181,8 @@ export default function MalaccaLab() {
     initialExtra: STEP_DEFAULTS[0],
     stepDefaults: STEP_DEFAULTS,
     stepViews: STEP_VIEWS,
+    onPlay: () => playRef.current(),
+    onReset: () => onResetRef.current(),
     legend: (step): ReadonlyArray<LegendItem> => {
       if (step === 0) return [['马六甲航线', GREEN, 'line'], ['巽他绕道', RED, 'dash'], ['选中国家', GOLD, 'fill']];
       if (step === 1) return [['季风流线', monsoonWindColor(7), 'line'], ['对流雨云', BLUE, 'dot']];
@@ -186,8 +191,48 @@ export default function MalaccaLab() {
     },
   });
 
-  const { runtime, bridge, displayState } = lab;
-  const { state, patchExtra, paused2d } = runtime;
+  const { runtime, bridge, displayState, togglePlay } = lab;
+  const { state, patchExtra, paused2d, engine } = runtime;
+  const patchRef = useRef(patchExtra);
+  patchRef.current = patchExtra;
+  playRef.current = () => engine.togglePlay?.();
+  onResetRef.current = () => {
+    patchRef.current(STEP_DEFAULTS[state.step] ?? STEP_DEFAULTS[0]);
+    engine.setView(STEP_VIEWS[state.step] ?? 'scs');
+  };
+
+  const setViewKey = useCallback(
+    (key: string) => {
+      engine.setView(key);
+      patchExtra({ view: key });
+    },
+    [engine, patchExtra],
+  );
+
+  useEffect(() => {
+    if (!state.play) return undefined;
+    const timer = window.setInterval(() => {
+      const s = engine.state;
+      const step = s.step;
+      if (step === 0 || step === 3) {
+        const t = numOf(s, 'train', 0.35);
+        patchRef.current({ train: t >= 0.98 ? 0 : t + 0.02, ...(step === 3 ? { view: 'train' as const } : {}) });
+        if (step === 3) engine.setView('train');
+        return;
+      }
+      if (step === 1) {
+        const m = numOf(s, 'month', 7);
+        patchRef.current({ month: m >= 12 ? 1 : m + 1 });
+        return;
+      }
+      if (step === 2) {
+        const lat = numOf(s, 'secLat', 16);
+        patchRef.current({ secLat: lat >= 22 ? 8 : lat + 0.5, view: 'cut' });
+        engine.setView('cut');
+      }
+    }, state.step === 0 ? 60 : 550);
+    return () => window.clearInterval(timer);
+  }, [state.play, state.step, engine]);
 
   const country = strOf(state, 'country', '');
   const view = strOf(state, 'view', 'scs');
@@ -451,6 +496,7 @@ export default function MalaccaLab() {
   const notes = (
     <>
       <LessonNotesHead step={state.step} total={STEPS.length} title={STEPS[state.step]} lead={page.sub} />
+      <div className="n-body">
       <ControlSection title="控制台">
         {state.step === 0 ? (
           <>
@@ -470,7 +516,7 @@ export default function MalaccaLab() {
                 { key: 'strait', label: '海峡' },
               ]}
               active={view}
-              onSelect={(key) => patchExtra({ view: key })}
+              onSelect={(key) => setViewKey(key)}
             />
             <Readout label="11 国" value={selectedCountry?.name ?? '—'} />
             <PresetPills
@@ -512,7 +558,7 @@ export default function MalaccaLab() {
                 { key: 'islands', label: '马来群岛' },
               ]}
               active={view}
-              onSelect={(key) => patchExtra({ view: key })}
+              onSelect={(key) => setViewKey(key)}
             />
             <Readout
               label="季风"
@@ -529,7 +575,10 @@ export default function MalaccaLab() {
               max={22}
               step={0.5}
               value={secLat}
-              onChange={(v) => patchExtra({ secLat: v, view: 'cut' })}
+              onChange={(v) => {
+                patchExtra({ secLat: v });
+                setViewKey('cut');
+              }}
             />
             <Readout label="沿河首都" value={city || '点击地图'} />
             <PresetPills
@@ -540,15 +589,25 @@ export default function MalaccaLab() {
                 patchExtra({ city: key, river: cm?.river ?? '' });
               }}
             />
-            <ToggleSwitch label="剖切视角" checked={view === 'cut'} onChange={(v) => patchExtra({ view: v ? 'cut' : 'mainland' })} />
+            <ToggleSwitch label="剖切视角" checked={view === 'cut'} onChange={(v) => setViewKey(v ? 'cut' : 'mainland')} />
           </>
         ) : null}
         {state.step === 3 ? (
           <>
-            <TickSlider label="列车位置" min={0} max={1} step={0.01} value={train} onChange={(v) => patchExtra({ train: v, view: 'train' })} />
+            <TickSlider
+              label="列车位置"
+              min={0}
+              max={1}
+              step={0.01}
+              value={train}
+              onChange={(v) => {
+                patchExtra({ train: v });
+                setViewKey('train');
+              }}
+            />
             <TickSlider label="东盟年份" min={1967} max={2025} step={1} value={year} onChange={(v) => patchExtra({ year: v })} />
             <Readout label="里程碑" value={ASEAN_MILESTONES.filter((m) => m.year <= year).slice(-1)[0]?.label ?? '—'} />
-            <ToggleSwitch label="跟随列车机位" checked={view === 'train'} onChange={(v) => patchExtra({ view: v ? 'train' : 'mainland' })} />
+            <ToggleSwitch label="跟随列车机位" checked={view === 'train'} onChange={(v) => setViewKey(v ? 'train' : 'mainland')} />
           </>
         ) : null}
         <Readout label="3D view" value={view} />
@@ -573,10 +632,11 @@ export default function MalaccaLab() {
           </table>
         </div>
       ) : null}
-      <LessonPager step={state.step} total={STEPS.length} onStep={runtime.setStep} />
       <LessonPoints page={page} step={state.step} />
       <LessonThink page={page} />
       <LessonQuiz page={page} />
+      </div>
+      <LessonPager step={state.step} total={STEPS.length} onStep={runtime.setStep} />
     </>
   );
 
@@ -607,6 +667,7 @@ export default function MalaccaLab() {
       displayState={displayState}
       stage={stage}
       notes={notes}
+      onTogglePlay={togglePlay}
     />
   );
 }

@@ -39,19 +39,19 @@ const VIEWS: TheaterViewOption[] = [
 ];
 
 const POP_TABLE: ReadonlyArray<readonly [number, number]> = [
-  [1800, 1.0],
-  [1850, 1.26],
-  [1900, 1.65],
-  [1930, 2.0],
-  [1950, 2.5],
-  [1960, 3.03],
-  [1970, 3.7],
-  [1980, 4.45],
-  [1990, 5.32],
-  [2000, 6.15],
-  [2010, 7.0],
-  [2022, 8.0],
-  [2025, 8.2],
+  [1800, 10],
+  [1850, 12.6],
+  [1900, 16.5],
+  [1930, 20],
+  [1950, 25],
+  [1960, 30.3],
+  [1970, 37],
+  [1980, 44.5],
+  [1990, 53.2],
+  [2000, 61.5],
+  [2010, 70],
+  [2022, 80],
+  [2025, 82],
 ];
 
 const populationOf = (year: number): number => {
@@ -99,12 +99,12 @@ interface RegionDef {
 const REGIONS: readonly RegionDef[] = [
   { key: 'eastAsia', zh: '亚洲东部', lon: 112, lat: 32, rx: 16, ry: 11, kind: 'dense', weight: 15, note: '季风气候、平原广阔、农业历史悠久。' },
   { key: 'southAsia', zh: '亚洲南部', lon: 78, lat: 18, rx: 13, ry: 11, kind: 'dense', weight: 14, note: '恒河平原与沿海平原，人口稠密。' },
-  { key: 'westEurope', zh: '欧洲西部', lon: 12, lat: 50, rx: 15, ry: 8, kind: 'dense', weight: 9, note: '工业革命发源地，城市密集。' },
-  { key: 'eastNorthAmerica', zh: '北美洲东部', lon: -82, lat: 40, rx: 16, ry: 9, kind: 'dense', weight: 8, note: '沿海平原与五大湖地区，经济发达。' },
+  { key: 'europe', zh: '欧洲西部', lon: 12, lat: 50, rx: 15, ry: 8, kind: 'dense', weight: 9, note: '工业革命发源地，城市密集。' },
+  { key: 'northAmerica', zh: '北美洲东部', lon: -82, lat: 40, rx: 16, ry: 9, kind: 'dense', weight: 8, note: '沿海平原与五大湖地区，经济发达。' },
   { key: 'sahara', zh: '撒哈拉沙漠', lon: 10, lat: 22, rx: 20, ry: 8, kind: 'sparse', weight: 2, note: '极端干旱，水源稀缺。' },
   { key: 'amazon', zh: '亚马孙雨林', lon: -62, lat: -5, rx: 14, ry: 9, kind: 'sparse', weight: 1.5, note: '湿热、交通不便，开发程度低。' },
   { key: 'tibet', zh: '青藏高原', lon: 88, lat: 33, rx: 9, ry: 6, kind: 'sparse', weight: 1, note: '海拔高、气温低、空气稀薄。' },
-  { key: 'polar', zh: '极地地区', lon: 0, lat: -82, rx: 55, ry: 6, kind: 'sparse', weight: 0.5, note: '终年严寒，不适合大规模居住。' },
+  { key: 'antarctica', zh: '南极大陆', lon: 0, lat: -80, rx: 55, ry: 6, kind: 'sparse', weight: 0.5, note: '终年严寒，不适合大规模居住。' },
 ];
 
 const DOTS = (() => {
@@ -195,7 +195,7 @@ export default function PeopleLab() {
   const population = populationOf(year);
   const growth = growthOf(year);
   const region = REGIONS.find((item) => item.key === selectedRegion) ?? REGIONS[0];
-  const filledDots = Math.round((population / 8.2) * 100);
+  const filledDots = Math.round((population / 82) * 100);
 
   useEffect(() => {
     if (state.step === 0) {
@@ -245,7 +245,7 @@ export default function PeopleLab() {
             世界人口增长（1800—2025）
           </text>
           <text x="32" y="60" fontSize="8.5" fill="#6f6150">
-            每一格代表 0.082 亿人；红色格数随年份增加。
+            每一格代表 0.82 亿人；红色格数随年份增加。
           </text>
           <g transform="translate(32 78)">
             {Array.from({ length: 100 }, (_, index) => {
@@ -276,7 +276,7 @@ export default function PeopleLab() {
             </text>
             <path d="M34 204 H304 M34 204 V34" stroke="#cdbfa8" />
             <polyline
-              points={POP_TABLE.map(([y, value]) => `${34 + ((y - 1800) / 225) * 270},${204 - (value / 8.2) * 160}`).join(' ')}
+              points={POP_TABLE.map(([y, value]) => `${34 + ((y - 1800) / 225) * 270},${204 - (value / 82) * 160}`).join(' ')}
               fill="none"
               stroke="#b23a38"
               strokeWidth="2.6"
@@ -289,7 +289,7 @@ export default function PeopleLab() {
               stroke="#2b67a3"
               strokeDasharray="3 3"
             />
-            <circle cx={34 + ((year - 1800) / 225) * 270} cy={204 - (population / 8.2) * 160} r="5" fill="#b23a38" stroke="#fffdf6" strokeWidth="2" />
+            <circle cx={34 + ((year - 1800) / 225) * 270} cy={204 - (population / 82) * 160} r="5" fill="#b23a38" stroke="#fffdf6" strokeWidth="2" />
             <text x="34" y="224" fontSize="7.5" fill="#6f6150">
               1800
             </text>
@@ -555,13 +555,13 @@ export default function PeopleLab() {
             <ControlSection title="拨动时间轴" note="看红点一格一格亮起">
               <TickSlider label="年份" value={Math.round(year)} min={1800} max={2025} step={1} unit="年" onChange={(value) => patch({ year: value })} />
               <div className="pp-progress">
-                <i style={{ width: `${(population / 8.2) * 100}%` }} />
+                <i style={{ width: `${(population / 82) * 100}%` }} />
               </div>
             </ControlSection>
             <div className="lv-readouts">
               <Readout label="世界人口" value={fmt(population, 2)} unit="亿" tone="red" />
               <Readout label="自然增长率" value={fmt(growth)} unit="%" tone="blue" />
-              <Readout label="比 1800 年" value={`×${fmt(population / 1, 1)}`} tone="amber" />
+              <Readout label="比 1800 年" value={`×${fmt(population / 10, 1)}`} tone="amber" />
             </div>
           </>
         ) : null}

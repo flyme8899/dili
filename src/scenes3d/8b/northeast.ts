@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   DEFAULT_CAM,
   addWorldLights,
@@ -169,7 +169,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NortheastS
       oilPipe.visible = boolOf(state, 'industryLayer', true);
 
       rims.rotation.y = Math.sin(dt * 0.02) * 0.0;
-      void riverMeshes;
     },
 
     labels(helper: World3DLabelHelper, state, alpha) {
@@ -187,7 +186,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NortheastS
 
     pick(raycaster, state, engine: LabEngine3DBridge<NortheastState>) {
       const hit = raycaster.intersectObject(wetland, false)[0];
-      if (hit) engine.patchState?.({ showWetland: !boolOf(state, 'showWetland', true) });
+      if (hit) {
+        engine.patchState?.({ showWetland: !boolOf(state, 'showWetland', true) });
+        engine.pickAt3d?.(124.2, 47.2, 'wetland');
+      }
     },
 
     dispose() {
@@ -200,6 +202,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NortheastS
       (snowCap.material as THREE.Material).dispose();
       disposeObject3D(rims);
       disposeObject3D(cutGroup);
+      releaseWorldResources(scene);
     },
   };
 

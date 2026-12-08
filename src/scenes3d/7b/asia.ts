@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import { Y0, addLights, buildGlobeRig, buildRoom, canvas2d, clamp } from '@/components/three/room3d';
 import { DEG, createEarthTexture, lonLatToVec3, vec3ToLonLat, wrapLon } from '@/components/three/globeUtils';
 import { valueNoise } from '@/components/three/terrainUtils';
@@ -79,7 +79,7 @@ function arcOnSphere(
     const t = i / segments;
     const lon = lon0 + (lon1 - lon0) * t;
     const lat = lat0 + (lat1 - lat0) * t;
-    pts.push(lonLatToVec3(lon * DEG, lat * DEG, new THREE.Vector3(), r));
+    pts.push(lonLatToVec3(lon, lat, new THREE.Vector3(), r));
   }
   return pts;
 }
@@ -127,6 +127,13 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AsiaState> 
   spinG.add(tropic);
 
   let spin = 0;
+  let globeRy = (-(95 + 90) * DEG);
+  const viewFocusLon: Record<string, number> = {
+    asia: 95,
+    ural: 60,
+    suez: 32,
+    bering: -169,
+  };
 
   return {
     scene,
@@ -134,26 +141,33 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AsiaState> 
     style: { bgTop: '#e8eff6', bgBottom: '#f4ede3' },
     theme: { dark: { bgTop: '#121820', bgBottom: '#1a222c', exposure: 0.88 } },
     cam: { fov: 30, near: 0.35, far: 22, dist: [3.6, 12], el: [-6, 72], az: [-80, 80] },
-    poseKey: (s) => `${s.view}|${strOf(s, 'boundaryFocus', '')}|${strOf(s, 'subregion', '')}`,
+    // 只含视角：boundaryFocus / subregion 只改线条与标注透明度，不影响机位
+    poseKey: (s) => `${s.view}`,
     pose(state, view) {
       const v = view || state.view || 'asia';
       const target = new THREE.Vector3(0, Y0, 0);
       switch (v) {
         case 'ural':
-          return { target, az: 58, el: 38, dist: 5.2 };
+          return { target, az: 12, el: 38, dist: 5.2 };
         case 'suez':
-          return { target, az: -18, el: 28, dist: 5.4 };
+          return { target, az: -8, el: 28, dist: 5.4 };
         case 'bering':
-          return { target, az: -142, el: 52, dist: 5.6 };
+          return { target, az: 18, el: 52, dist: 5.6 };
         default:
-          return { target, az: 72, el: 22, dist: 6.2 };
+          return { target, az: 0, el: 22, dist: 6.2 };
       }
     },
     update(state, dt) {
       const dark = isDarkTheme();
       lights.camFill.intensity = dark ? 0.9 : 1.1;
-      spin += dt * 0.08;
-      spinG.rotation.y = spin;
+      const view = strOf(state, 'view', 'asia');
+      const focusLon = viewFocusLon[view] ?? 95;
+      const targetRy = -(focusLon + 90) * DEG;
+      const spinOn = boolOf(state, 'spin', false) && view === 'asia';
+      if (spinOn) spin += dt * 0.08;
+      const wantRy = view === 'asia' ? targetRy + spin : targetRy;
+      globeRy += (wantRy - globeRy) * Math.min(1, dt * 4.5);
+      spinG.rotation.y = globeRy;
       tropic.visible = boolOf(state, 'showLatBands', true);
       const focus = strOf(state, 'boundaryFocus', '');
       (ural.material as THREE.LineBasicMaterial).opacity = focus && focus !== 'eurasia' ? 0.35 : 0.92;
@@ -168,7 +182,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AsiaState> 
       });
       const sub = strOf(state, 'subregion', '');
       for (const r of SUBREGIONS) {
-        const p = lonLatToVec3(r.lon * DEG, r.lat * DEG, new THREE.Vector3(), 1.04);
+        const p = lonLatToVec3(r.lon, r.lat, new THREE.Vector3(), 1.04);
         globe.localToWorld(p);
         const scr = helper.scr(p);
         if (!scr) continue;
@@ -206,6 +220,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AsiaState> 
       bering.geometry.dispose();
       tropic.geometry.dispose();
       bandMat.dispose();
+      releaseWorldResources(scene);
     },
   };
 }

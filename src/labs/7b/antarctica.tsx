@@ -43,6 +43,12 @@ const VIEWS: readonly TheaterViewOption[] = [
 
 type SceneMode = 'earth' | 'icecap' | 'station';
 
+const SCENE_MODE_LABEL: Record<SceneMode, string> = {
+  earth: '星空地球',
+  icecap: '南极冰盖',
+  station: '科考站一年',
+};
+
 interface AntExtra extends Record<string, unknown> {
   sceneMode: SceneMode;
   month: number;
@@ -397,7 +403,7 @@ export default function AntarcticaLab() {
       {state.step === 2 ? (
         <div className="w7c-panel">
           <h5>南北极气候站对比（示意）</h5>
-          <svg viewBox="0 0 640 72" role="img">
+          <svg viewBox="0 0 640 96" role="img">
             <text x={8} y={20} fontSize="11" fill="#2f261e">
               南极（中山站附近）
             </text>
@@ -419,7 +425,7 @@ export default function AntarcticaLab() {
           <SeaIceChart year={extra.seaIceYear} />
           <div className="w7c-panel">
             <h5>生灵与考察窗口</h5>
-            <svg viewBox="0 0 640 56" role="img">
+            <svg viewBox="0 0 640 88" role="img">
               <text x={12} y={22} fontSize="11" fill="#2f261e">
                 🐧 南极企鹅 · 可选当地夏季（约 11–次年 2 月）出海考察
               </text>
@@ -454,7 +460,7 @@ export default function AntarcticaLab() {
           />
         </ControlSection>
         <TickSlider
-          label="month"
+          label="月份"
           value={extra.month}
           min={1}
           max={12}
@@ -464,7 +470,7 @@ export default function AntarcticaLab() {
         />
         {state.step === 0 || state.step === 3 ? (
           <TickSlider
-            label="seaIceYear"
+            label="海冰年份"
             value={extra.seaIceYear}
             min={1979}
             max={2025}
@@ -491,12 +497,12 @@ export default function AntarcticaLab() {
           />
         </ControlSection>
         <div className="n-readouts">
-          <Readout label="sceneMode" value={extra.sceneMode} tone="blue" />
-          <Readout label="stationId" value={extra.stationId} tone="green" />
-          <Readout label="siteLon" value={`${round1(extra.siteLon)}°`} tone="amber" />
-          <Readout label="siteLat" value={`${round1(extra.siteLat)}°`} tone="amber" />
-          <Readout label="month" value={MONTH_NAMES[extra.month - 1]} tone="green" />
-          <Readout label="seaIceYear" value={`${extra.seaIceYear}`} tone="blue" />
+          <Readout label="场景模式" value={SCENE_MODE_LABEL[extra.sceneMode]} tone="blue" />
+          <Readout label="科考站" value={selectedStation.name} tone="green" />
+          <Readout label="选址经度" value={`${round1(extra.siteLon)}°`} tone="amber" />
+          <Readout label="选址纬度" value={`${round1(extra.siteLat)}°`} tone="amber" />
+          <Readout label="月份" value={MONTH_NAMES[extra.month - 1]} tone="green" />
+          <Readout label="海冰年份" value={`${extra.seaIceYear}`} unit="年" tone="blue" />
         </div>
         <NotesTail
           page={page}

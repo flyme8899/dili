@@ -2,8 +2,8 @@
  * `/hkmacao` 珠江口 · 港珠澳大桥 + 维港城市沙盘
  */
 import * as THREE from 'three';
-import type { BaseLab3DState, Scene3DModule, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DLabelHelper } from '@/contracts/scene3d';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   DEFAULT_CAM,
   addWorldLights,
@@ -18,6 +18,7 @@ import {
   resolveSceneMode,
   strOf,
   tagLonLat,
+  xzToLonLat,
 } from './_helpersB';
 
 export interface HkmacaoState extends BaseLab3DState {
@@ -184,7 +185,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<HkmacaoSta
     cam: { ...DEFAULT_CAM, dist: [7, 38] },
 
     poseKey(state) {
-      return `${resolveSceneMode(state, 'sceneMode', state.view, HK_MODES, 'pearlRiver')}|${numOf(state, 'driveProgress', 0).toFixed(2)}`;
+      const mode = resolveSceneMode(state, 'sceneMode', state.view, HK_MODES, 'pearlRiver');
+      return `${mode}|${state.view}|${numOf(state, 'driveProgress', 0).toFixed(2)}`;
     },
 
     pose(state, viewKey) {
@@ -260,7 +262,17 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<HkmacaoSta
       tagLonLat(helper, 'sz', '深圳', 114.05, 22.55, terrain.sampleY, { size: 0.82, op: alpha });
     },
 
+    pick(raycaster, state, engine: LabEngine3DBridge<HkmacaoState>) {
+      const mode = resolveSceneMode(state, 'sceneMode', state.view, HK_MODES, 'pearlRiver');
+      if (mode !== 'pearlRiver' && mode !== 'bridgeTunnel') return;
+      const hit = raycaster.intersectObject(terrain.mesh, false)[0];
+      if (!hit) return;
+      const { lon, lat } = xzToLonLat(hit.point.x, hit.point.z);
+      engine.pickAt3d?.(lon, lat, 'hkmacao');
+    },
+
     dispose() {
+      releaseWorldResources(scene);
       terrain.dispose();
       disposeObject3D(pearlRoot);
       disposeObject3D(harborRoot);

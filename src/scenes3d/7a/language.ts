@@ -560,6 +560,27 @@ const factory = (host: WorldHostContext): World3DDefinition<LanguageState> => {
     return { lang, religion, building };
   };
 
+  /**
+   * 视角 vs 选中建筑的优先级（审计 P1-6）：
+   * 以前只要点选过建筑 / 宗教，focus.building 就会把全景 / 地球 / 斜看等按钮永久锁死。
+   * 规则：viewSeq 递增（用户或 2D 显式 setView）→ 视角优先；
+   * buildingKey 自身变化（2D 面板或 3D 拾取重新选建筑）→ 建筑机位优先。
+   */
+  let lockViewSeq: number | undefined;
+  let lockBuildingKey: string | undefined;
+  let viewWins = false;
+  const syncViewPriority = (state: LanguageState): void => {
+    const building = str(state.buildingKey, '');
+    if (building !== lockBuildingKey) {
+      lockBuildingKey = building;
+      viewWins = false;
+    }
+    if (state.viewSeq !== lockViewSeq) {
+      lockViewSeq = state.viewSeq;
+      viewWins = true;
+    }
+  };
+
   const definition: World3DDefinition<LanguageState> = {
     scene,
     exposure: 1,
@@ -573,29 +594,37 @@ const factory = (host: WorldHostContext): World3DDefinition<LanguageState> => {
 
     poseKey(state) {
       const focus = focusOf(state);
-      return `${state.view}|${state.step}|${focus.building}|${focus.religion?.key ?? ''}|${focus.lang?.key ?? ''}`;
+      // 不含 religion / lang：它们不影响机位，纳入会让选语言时相机被拽回预设
+      return `${state.view}|${state.step}|${focus.building}`;
     },
 
     pose(state, viewKey) {
+      syncViewPriority(state);
       const focus = focusOf(state);
-      if (viewKey === 'church' || viewKey === 'mosque' || viewKey === 'temple') {
+      const landmark = viewKey === 'church' || viewKey === 'mosque' || viewKey === 'temple';
+      if (landmark) {
         const p = POSES[viewKey];
         return { target: new V3(...p.target), az: p.az, el: p.el, dist: p.dist };
       }
-      if (focus.building) {
+      // 只有在用户没有显式切视角时，选中的建筑才接管机位
+      if (!viewWins && focus.building && POSES[focus.building]) {
         const p = POSES[focus.building];
+        return { target: new V3(...p.target), az: p.az, el: p.el, dist: p.dist };
+      }
+      if (viewKey === 'overview') {
+        const p = POSES.overview;
         return { target: new V3(...p.target), az: p.az, el: p.el, dist: p.dist };
       }
       if (viewKey === 'globe') {
         const p = POSES.globe;
         return { target: new V3(...p.target), az: p.az, el: p.el, dist: p.dist };
       }
-      if (state.step === 2) {
-        const p = POSES[viewKey] ?? POSES.overview;
+      if (viewKey === 'tilt' || viewKey === 'top') {
+        const p = state.step === 2 ? POSES[viewKey] : viewKey === 'tilt' ? POSES.globeTilt : POSES.globeTop;
         return { target: new V3(...p.target), az: p.az, el: p.el, dist: p.dist };
       }
-      const p = viewKey === 'tilt' ? POSES.globeTilt : viewKey === 'top' ? POSES.globeTop : POSES.globe;
-      return { target: new V3(...p.target), az: p.az, el: p.el, dist: p.dist };
+      const fallback = state.step === 2 ? POSES.overview : POSES.globe;
+      return { target: new V3(...fallback.target), az: fallback.az, el: fallback.el, dist: fallback.dist };
     },
 
     update(state, dt, elapsed) {

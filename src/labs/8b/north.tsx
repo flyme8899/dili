@@ -10,11 +10,15 @@
  * 3D 联动（src/scenes3d/8b/north.ts）：sceneMode / month / soilLayer / irrigationMode / cityCompare，
  * 视角 northMap / wheatField。
  */
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useId, useMemo, useRef } from 'react';
+import { geoPath } from 'd3-geo';
+import { feature } from 'topojson-client';
+import type { GeometryCollection, Topology } from 'topojson-specification';
+import land110m from 'world-atlas/land-110m.json';
 import type { LabEngine3DBridge, LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import { ControlSection, PresetPills, Readout, ToggleSwitch } from '@/components/lab/ConsolePanel';
 import { pageBySlug } from '@/data/catalog';
-import { isInChina, pointInRing } from '@/data/geo/chinaBase';
+import { CHINA_ISLANDS, CHINA_MAIN, isInChina, pointInRing } from '@/data/geo/chinaBase';
 import { ISO_RAIN_400, QINLING_HUAIHE, chinaElevM } from '@/data/geo/chinaClimate';
 import {
   IRRIGATION_MODES,
@@ -57,6 +61,7 @@ import {
   useChinaLesson,
   usePlayDriver,
   type RasterColor,
+  type StageProj,
 } from './_china8bSharedA';
 
 const page = pageBySlug.get('north')!;
@@ -168,6 +173,88 @@ const BLACK_RGB: readonly [number, number, number] = [58, 46, 34];
 const YELLOW_RGB: readonly [number, number, number] = [206, 170, 104];
 const SEA_RGB: readonly [number, number, number] = [180, 207, 218];
 
+/**
+ * 境外陆地底色：world-atlas land-110m 投影后按「中国以外」裁切（evenodd），
+ * 避免境外陆地被栅格层涂成海色。只保留与图框经纬度范围相交的环。
+ */
+function ForeignLand({ proj, width, height }: { proj: StageProj; width: number; height: number }) {
+  const clipId = `cn8b-foreign-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const { land, outside } = useMemo(() => {
+    const corners = [
+      [0, 0],
+      [width, 0],
+      [width, height],
+      [0, height],
+      [width / 2, 0],
+      [width / 2, height],
+      [0, height / 2],
+      [width, height / 2],
+    ]
+      .map(([x, y]) => proj.invert(x, y))
+      .filter((at): at is [number, number] => at !== null);
+    const topology = land110m as unknown as Topology;
+    const rings: number[][][] = [];
+    if (corners.length) {
+      const box = {
+        lon0: Math.min(...corners.map((c) => c[0])) - 3,
+        lon1: Math.max(...corners.map((c) => c[0])) + 3,
+        lat0: Math.min(...corners.map((c) => c[1])) - 3,
+        lat1: Math.max(...corners.map((c) => c[1])) + 3,
+      };
+      const addRings = (poly: number[][][]) => {
+        const ring = poly[0];
+        if (!ring?.length) return;
+        let lon0 = Infinity;
+        let lon1 = -Infinity;
+        let lat0 = Infinity;
+        let lat1 = -Infinity;
+        for (const [lon, lat] of ring) {
+          lon0 = Math.min(lon0, lon);
+          lon1 = Math.max(lon1, lon);
+          lat0 = Math.min(lat0, lat);
+          lat1 = Math.max(lat1, lat);
+        }
+        if (lon1 < box.lon0 || lon0 > box.lon1 || lat1 < box.lat0 || lat0 > box.lat1) return;
+        rings.push(ring);
+      };
+      const visit = (geometry: unknown) => {
+        const geo = geometry as { type?: string; coordinates?: unknown; features?: unknown[]; geometry?: unknown };
+        if (!geo) return;
+        if (geo.type === 'FeatureCollection') {
+          (geo.features ?? []).forEach(visit);
+        } else if (geo.type === 'Feature') {
+          visit(geo.geometry);
+        } else if (geo.type === 'Polygon') {
+          addRings(geo.coordinates as number[][][]);
+        } else if (geo.type === 'MultiPolygon') {
+          (geo.coordinates as number[][][][]).forEach(addRings);
+        }
+      };
+      visit(feature(topology, topology.objects.land as GeometryCollection));
+    }
+    const land =
+      rings.length > 0
+        ? (geoPath(proj.projection)({ type: 'MultiPolygon', coordinates: rings.map((ring) => [ring]) } as never) ?? '')
+        : '';
+    const china = [CHINA_MAIN, ...CHINA_ISLANDS]
+      .map((ring) => pointsToPath(proj, ring, true))
+      .filter(Boolean)
+      .join(' ');
+    return { land, outside: `M0,0 H${width} V${height} H0 Z ${china}` };
+  }, [proj, width, height]);
+  if (!land) return null;
+  return (
+    <g pointerEvents="none">
+      <defs>
+        <clipPath id={clipId}>
+          <path d={outside} clipRule="evenodd" />
+        </clipPath>
+      </defs>
+      <path d={land} clipPath={`url(#${clipId})`} fill="#d9d3c6" stroke="#8a7a68" strokeWidth="0.6" />
+    </g>
+  );
+}
+
 function soilAt(lon: number, lat: number): 'black' | 'yellow' | null {
   for (const zone of SOIL_ZONES) {
     if (pointInRing(lon, lat, zone.ring)) return zone.key;
@@ -265,10 +352,10 @@ function WheatField({ month, irrigation }: { month: number; irrigation: string }
     <svg className="cn8b-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="华北平原麦田沙盘">
       <rect x={0} y={0} width={W} height={H} fill="#fffdf6" opacity="0.6" rx="6" />
       <path d={`M40,${H - 40} L${W - 40},${H - 40} L${W - 90},60 L110,60 Z`} fill={ground} stroke="#6b5a44" strokeWidth="1" />
-      {Array.from({ length: 10 }, (_, row) =>
+      {Array.from({ length: 9 }, (_, row) =>
         Array.from({ length: 18 }, (_, col) => {
           const cx = 130 + col * 34 + row * 3;
-          const cy = 74 + row * 13;
+          const cy = 78 + row * 11;
           const h = 8 + ((row * 7 + col * 3) % 5) * 2;
           return (
             <rect
@@ -296,22 +383,24 @@ function WheatField({ month, irrigation }: { month: number; irrigation: string }
             />
           ))
         : null}
+      {/* 喷灌臂 / 塔架 / 水滴全部落在麦田面（梯形 40,190-820,190-770,60-110,60）以内 */}
       {showPivot ? (
         <g>
-          <rect x={640} y={52} width={6} height={86} fill="#8a98a8" />
-          <rect x={520} y={50} width={240} height={5} fill="#9aa8b8" />
-          {Array.from({ length: 14 }, (_, i) => (
-            <circle key={i} cx={530 + i * 16} cy={62 + (i % 3) * 8} r="2.4" fill="#a8d8ff" />
+          <rect x={428} y={84} width={6} height={96} fill="#8a98a8" />
+          <rect x={250} y={80} width={360} height={5} fill="#9aa8b8" />
+          {Array.from({ length: 15 }, (_, i) => (
+            <circle key={i} cx={262 + i * 24} cy={92 + (i % 3) * 8} r="2.4" fill="#a8d8ff" />
           ))}
-          <text x={640} y={44} fontSize="10.5" fill="#2b67a3" textAnchor="middle">
+          <text x={430} y={74} fontSize="10.5" fill="#2b67a3" textAnchor="middle" className="cn8-label">
             喷灌（指针式）
           </text>
         </g>
       ) : null}
+      {/* 滴灌带贴在田面下沿（y≈170—174），不再掉到田外 */}
       {showDrip ? (
         <g>
-          <rect x={150} y={192} width={520} height={4} fill="#4a88c8" />
-          <text x={410} y={212} fontSize="10.5" fill="#2b67a3" textAnchor="middle">
+          <rect x={200} y={170} width={440} height={4} fill="#4a88c8" />
+          <text x={420} y={186} fontSize="10.5" fill="#2b67a3" textAnchor="middle" className="cn8-label">
             滴灌带
           </text>
         </g>
@@ -426,6 +515,7 @@ export default function NorthLab() {
           raster={<ChinaRaster proj={proj} colorAt={colorAt} cell={3} />}
           svgProps={{ style: { cursor: 'pointer' } }}
         >
+          <ForeignLand proj={proj} width={STAGE_W} height={STAGE_H} />
           <LandLayer proj={proj} fill="none" stroke="#5a4630" strokeWidth={1} />
           <PathLayer proj={proj} path={QINLING_HUAIHE} color="#e07830" width={2.4} />
           <PathLayer proj={proj} path={ISO_RAIN_400} color="#2b67a3" width={2} dash="7 5" />

@@ -8,7 +8,7 @@
  *  4. 坎儿井：竖井 → 暗渠 → 明渠 → 涝坝，减少高温蒸发。
  *
  * 3D 联动字段（与 src/scenes3d/8b/northwest.ts 完全一致）：
- *  sceneMode（nwMap / karez / karezCut）、cloudLon（95..118）、
+ *  sceneMode（nwMap / karez / karezCut）、cloudLon（78..118）、
  *  karezFlow（0.1..1.5）、agriRegion（hetao / ningxia / hexi / xinjiang）。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -73,6 +73,37 @@ type NwMode = (typeof MODES)[number];
 
 const AGRI_KEYS: readonly NwAgriKey[] = ['hetao', 'ningxia', 'hexi', 'xinjiang'];
 
+/** 雨云经度范围：西端要能推到塔里木盆地（荒漠），东端到大兴安岭西侧（森林草原） */
+const CLOUD_LON_MIN = 78;
+const CLOUD_LON_MAX = 118;
+const CLOUD_LON_DEF = 115;
+
+/** 降水阈值与植被带同步：森林草原 / 温带草原下雨，荒漠草原零星，荒漠无雨 */
+const rainDrops = (rain: number): number => (rain >= 380 ? 5 : rain >= 220 ? 4 : rain >= 110 ? 2 : 0);
+
+// ── 地名标注避让（1000×520 画框内逐一核对，互不压字） ──
+const DESERT_LABEL: readonly [number, number] = [83.2, 38.35];
+const RANGE_LABEL: Readonly<
+  Record<string, { readonly at: readonly [number, number]; readonly anchor: 'start' | 'middle' | 'end' }>
+> = {
+  qilian: { at: [95.2, 39.5], anchor: 'end' },
+  yinshan: { at: [106.4, 41.75], anchor: 'end' },
+  dxal: { at: [119.6, 47.0], anchor: 'end' },
+};
+const RIVER_LABEL_AT: Readonly<Record<string, readonly [number, number]>> = { yellow: [107.0, 40.5] };
+const BASIN_LABEL: Readonly<Record<string, readonly [number, number]>> = {
+  junggar: [87.9, 44.55],
+  tarim: [84.2, 39.45],
+  hexi: [102.4, 39.9],
+  ningxia: [106.6, 37.55],
+  hetao: [108.9, 41.55],
+};
+/** 步骤 2 里这三个盆地由「灌溉农业区」标注接管，避免同名压字 */
+const AGRI_BASIN_IDS: ReadonlySet<string> = new Set(['hetao', 'ningxia', 'hexi']);
+
+const MAP_W = 1000;
+const MAP_H = 520;
+
 interface NwExtra extends Record<string, unknown> {
   sceneMode: NwMode;
   cloudLon: number;
@@ -132,7 +163,10 @@ function readExtra(state: LabEngineState): NwExtra {
   const agri = AGRI_KEYS.includes(state.agriRegion as NwAgriKey) ? (state.agriRegion as NwAgriKey) : 'hexi';
   return {
     sceneMode: mode,
-    cloudLon: typeof state.cloudLon === 'number' ? Math.max(95, Math.min(118, state.cloudLon)) : 115,
+    cloudLon:
+      typeof state.cloudLon === 'number' && Number.isFinite(state.cloudLon)
+        ? Math.max(CLOUD_LON_MIN, Math.min(CLOUD_LON_MAX, state.cloudLon))
+        : CLOUD_LON_DEF,
     karezFlow:
       typeof state.karezFlow === 'number'
         ? Math.max(KAREZ.flowRange.min, Math.min(KAREZ.flowRange.max, state.karezFlow))
@@ -222,11 +256,11 @@ export default function NorthwestLab() {
     accRef.current += dt;
     if (state.step === 1) {
       let next = cloudLon + dirRef.current * dt * 4;
-      if (next <= 95) {
-        next = 95;
+      if (next <= CLOUD_LON_MIN) {
+        next = CLOUD_LON_MIN;
         dirRef.current = 1;
-      } else if (next >= 118) {
-        next = 118;
+      } else if (next >= CLOUD_LON_MAX) {
+        next = CLOUD_LON_MAX;
         dirRef.current = -1;
       }
       patch({ cloudLon: Math.round(next * 10) / 10 });
@@ -272,7 +306,7 @@ export default function NorthwestLab() {
         pickAt3d(xOrLon, zOrLat) {
           const isWorld = Math.abs(xOrLon) <= 14 && Math.abs(zOrLat) <= 11;
           const lon = isWorld ? 73 + ((xOrLon / 28) + 0.5) * 62 : xOrLon;
-          patch({ cloudLon: Math.max(95, Math.min(118, lon)) });
+          patch({ cloudLon: Math.max(CLOUD_LON_MIN, Math.min(CLOUD_LON_MAX, lon)) });
         },
       }),
     [engine, patch],
@@ -308,9 +342,9 @@ export default function NorthwestLab() {
             />
           }
         >
-          <LocalMap bounds={NW_BOUNDS} width={1000} height={400} land={landRings} graticuleStep={10} paused={paused2d} ariaLabel="西北地区地图">
-            {({ proj }) => (
-              <>
+          <LocalMap bounds={NW_BOUNDS} width={MAP_W} height={MAP_H} land={landRings} graticuleStep={10} paused={paused2d} ariaLabel="西北地区地图">
+            {({ proj, clipId }) => (
+              <g clipPath={`url(#${clipId})`}>
                 <defs>
                   <clipPath id="cnb-nw-region">
                     <path d={`M${NW_REGION_RING.map(([lon, lat]) => `${proj.x(lon).toFixed(1)},${proj.y(lat).toFixed(1)}`).join(' L')} Z`} />
@@ -347,49 +381,67 @@ export default function NorthwestLab() {
                   stroke="#c8a060"
                   strokeWidth={0.8}
                 />
-                <text className="cnb-note" x={proj.x(83)} y={proj.y(39.2)}>塔克拉玛干沙漠</text>
+                <text className="cnb-note" x={proj.x(DESERT_LABEL[0])} y={proj.y(DESERT_LABEL[1])}>塔克拉玛干沙漠</text>
                 {/* 山脉 */}
-                {NW_RANGES.map((range) => (
-                  <g key={range.id}>
-                    <path
-                      className="cnb-range"
-                      d={range.pts.map(([lon, lat], i) => `${i === 0 ? 'M' : 'L'}${proj.x(lon).toFixed(1)},${proj.y(lat).toFixed(1)}`).join(' ')}
-                      stroke={range.color}
-                      strokeWidth={4}
-                    />
-                    <text className="cnb-note" x={proj.x(range.pts[0][0])} y={proj.y(range.pts[0][1]) - 6}>
-                      {range.name}
-                    </text>
-                  </g>
-                ))}
+                {NW_RANGES.map((range) => {
+                  const label = RANGE_LABEL[range.id];
+                  const at = label ? label.at : range.pts[0];
+                  return (
+                    <g key={range.id}>
+                      <path
+                        className="cnb-range"
+                        d={range.pts.map(([lon, lat], i) => `${i === 0 ? 'M' : 'L'}${proj.x(lon).toFixed(1)},${proj.y(lat).toFixed(1)}`).join(' ')}
+                        stroke={range.color}
+                        strokeWidth={4}
+                      />
+                      <text
+                        className="cnb-note"
+                        x={proj.x(at[0])}
+                        y={proj.y(at[1]) - (label ? 0 : 6)}
+                        textAnchor={label ? label.anchor : 'start'}
+                      >
+                        {range.name}
+                      </text>
+                    </g>
+                  );
+                })}
                 {/* 河流 */}
-                {NW_RIVERS.map((river) => (
-                  <g key={river.id}>
-                    <path
-                      d={river.pts.map(([lon, lat], i) => `${i === 0 ? 'M' : 'L'}${proj.x(lon).toFixed(1)},${proj.y(lat).toFixed(1)}`).join(' ')}
-                      fill="none"
-                      stroke={river.inner ? '#c06f17' : '#2b67a3'}
-                      strokeWidth={2.2}
-                      strokeLinecap="round"
-                    />
-                    <text className="cnb-note" x={proj.x(river.pts[0][0])} y={proj.y(river.pts[0][1]) + 12}>
-                      {river.name}
-                    </text>
-                  </g>
-                ))}
+                {NW_RIVERS.map((river) => {
+                  const at = RIVER_LABEL_AT[river.id] ?? river.pts[0];
+                  return (
+                    <g key={river.id}>
+                      <path
+                        d={river.pts.map(([lon, lat], i) => `${i === 0 ? 'M' : 'L'}${proj.x(lon).toFixed(1)},${proj.y(lat).toFixed(1)}`).join(' ')}
+                        fill="none"
+                        stroke={river.inner ? '#c06f17' : '#2b67a3'}
+                        strokeWidth={2.2}
+                        strokeLinecap="round"
+                      />
+                      <text className="cnb-note" x={proj.x(at[0])} y={proj.y(at[1]) + 12}>
+                        {river.name}
+                      </text>
+                    </g>
+                  );
+                })}
                 {/* 盆地与高原 */}
-                {NW_BASINS.map((basin) => (
-                  <text key={basin.id} className="cnb-hand" x={proj.x(basin.lon)} y={proj.y(basin.lat)} textAnchor="middle">
-                    {basin.name}
-                  </text>
-                ))}
-                {/* 城市 */}
+                {NW_BASINS.map((basin) => {
+                  if (state.step === 2 && AGRI_BASIN_IDS.has(basin.id)) return null;
+                  const at = BASIN_LABEL[basin.id] ?? [basin.lon, basin.lat];
+                  return (
+                    <text key={basin.id} className="cnb-hand" x={proj.x(at[0])} y={proj.y(at[1])} textAnchor="middle">
+                      {basin.name}
+                    </text>
+                  );
+                })}
+                {/* 城市（步骤 2 改看灌溉农业区，只留点位不写城名，避免压字） */}
                 {NW_CITIES.map((city) => (
                   <g key={city.id}>
                     <circle className="cnb-city" cx={proj.x(city.lon)} cy={proj.y(city.lat)} r={2.4} />
-                    <text className="cnb-note" x={proj.x(city.lon) + 5} y={proj.y(city.lat) + 3}>
-                      {city.name}
-                    </text>
+                    {state.step === 2 ? null : (
+                      <text className="cnb-note" x={proj.x(city.lon) + 5} y={proj.y(city.lat) + 3}>
+                        {city.name}
+                      </text>
+                    )}
                   </g>
                 ))}
                 {/* 酒泉发射中心 */}
@@ -406,7 +458,7 @@ export default function NorthwestLab() {
                       return (
                         <g key={item.key} onClick={() => patch({ agriRegion: item.key })} style={{ cursor: 'pointer' }}>
                           <circle cx={proj.x(item.lon)} cy={proj.y(item.lat)} r={on ? 9 : 6} fill={on ? '#6f9a4a' : '#cfe0b8'} stroke="#2f261e" strokeWidth={1.2} />
-                          <text className="cnb-city-label" x={proj.x(item.lon) + 11} y={proj.y(item.lat) + 4} fontWeight={on ? 600 : 400}>
+                          <text className="cnb-city-label" x={proj.x(item.lon)} y={proj.y(item.lat) - 12} textAnchor="middle" fontWeight={on ? 600 : 400}>
                             {item.name}
                           </text>
                         </g>
@@ -419,17 +471,18 @@ export default function NorthwestLab() {
                     <ellipse cx={0} cy={0} rx={22} ry={12} fill="#e8eef4" stroke="#6f6150" strokeWidth={0.8} />
                     <ellipse cx={-14} cy={4} rx={14} ry={9} fill="#e8eef4" />
                     <ellipse cx={14} cy={4} rx={14} ry={9} fill="#e8eef4" />
-                    {rain > 180
-                      ? [0, 1, 2, 3, 4].map((i) => (
-                          <line key={i} x1={-16 + i * 8} x2={-18 + i * 8} y1={14} y2={26} stroke="#88b8e0" strokeWidth={1.6} />
-                        ))
+                    {rainDrops(rain) > 0
+                      ? Array.from({ length: rainDrops(rain) }, (_, i) => {
+                          const x = -((rainDrops(rain) - 1) * 8) / 2 + i * 8;
+                          return <line key={i} x1={x} x2={x - 2} y1={14} y2={26} stroke="#88b8e0" strokeWidth={1.6} />;
+                        })
                       : null}
                     <text className="cnb-city-label" x={0} y={-18} textAnchor="middle">
                       约 {Math.round(rain)} mm
                     </text>
                   </g>
                 ) : null}
-              </>
+              </g>
             )}
           </LocalMap>
         </B8MapWrap>
@@ -553,12 +606,12 @@ export default function NorthwestLab() {
           />
         </ControlSection>
 
-        <ControlSection title="雨云位置" note="cloudLon 95–118°E">
+        <ControlSection title="雨云位置" note="cloudLon 78–118°E">
           <TickSlider
             label="雨云经度"
             value={Math.round(cloudLon * 10) / 10}
-            min={95}
-            max={118}
+            min={CLOUD_LON_MIN}
+            max={CLOUD_LON_MAX}
             step={0.5}
             unit="°E"
             onChange={(value) => patch({ cloudLon: value })}

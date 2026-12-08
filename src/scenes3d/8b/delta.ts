@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import { placeProp } from '@/components/three/props';
 import {
   DEFAULT_CAM,
@@ -19,6 +19,7 @@ import {
   resolveSceneMode,
   strOf,
   tagLonLat,
+  xzToLonLat,
 } from './_helpersB';
 
 export interface DeltaState extends BaseLab3DState {
@@ -181,7 +182,11 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<DeltaState
     cam: DEFAULT_CAM,
 
     poseKey(state) {
-      return `${resolveSceneMode(state, 'sceneMode', state.view, DELTA_MODES, 'deltaMap')}|${numOf(state, 'boatProgress', 0).toFixed(2)}`;
+      const mode = resolveSceneMode(state, 'sceneMode', state.view, DELTA_MODES, 'deltaMap');
+      if (mode === 'deltaMap') {
+        return `${mode}|${strOf(state, 'selectedTown', 'zhouzhuang')}`;
+      }
+      return `${mode}|${numOf(state, 'boatProgress', 0).toFixed(2)}`;
     },
 
     pose(state, viewKey) {
@@ -272,11 +277,19 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<DeltaState
       const mode = resolveSceneMode(state, 'sceneMode', state.view, DELTA_MODES, 'deltaMap');
       if (mode !== 'deltaMap') return;
       const hit = raycaster.intersectObjects(cityLights, false)[0];
-      if (!hit?.object.userData.townKey) return;
-      engine.patchState?.({ selectedTown: String(hit.object.userData.townKey) });
+      if (hit?.object.userData.townKey) {
+        const town = TOWNS.find((t) => t.key === hit.object.userData.townKey);
+        if (town) engine.pickAt3d?.(town.lon, town.lat, 'delta');
+        return;
+      }
+      const terrainHit = raycaster.intersectObject(terrain.mesh, false)[0];
+      if (!terrainHit) return;
+      const { lon, lat } = xzToLonLat(terrainHit.point.x, terrainHit.point.z);
+      engine.pickAt3d?.(lon, lat, 'delta');
     },
 
     dispose() {
+      releaseWorldResources(scene);
       terrain.dispose();
       disposeObject3D(mapRoot);
       disposeObject3D(townRoot);

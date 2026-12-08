@@ -10,11 +10,15 @@
  * 3D 联动（src/scenes3d/8b/loess.ts）：basinSite / landformType / rainIntensity / vegCover /
  * hasTerrace / hasCheckDam / modisYear，视角 plateau / basin。
  */
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useId, useMemo, useRef } from 'react';
+import { geoPath } from 'd3-geo';
+import { feature } from 'topojson-client';
+import type { GeometryCollection, Topology } from 'topojson-specification';
+import land110m from 'world-atlas/land-110m.json';
 import type { LabEngine3DBridge, LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import { ControlSection, PresetPills, Readout, TickSlider, ToggleSwitch } from '@/components/lab/ConsolePanel';
 import { pageBySlug } from '@/data/catalog';
-import { YELLOW_LINE, isInChina } from '@/data/geo/chinaBase';
+import { CHINA_ISLANDS, CHINA_MAIN, YELLOW_LINE, isInChina } from '@/data/geo/chinaBase';
 import { chinaElevM } from '@/data/geo/chinaClimate';
 import {
   LOESS_BASINS,
@@ -48,14 +52,18 @@ import {
   RED,
   RegionMapFrame,
   SOFT,
+  STAGE_H,
+  STAGE_W,
   clamp,
   createRegionProjection,
   numOf,
   boolOf,
+  pointsToPath,
   strOf,
   useChinaLesson,
   usePlayDriver,
   type RasterColor,
+  type StageProj,
 } from './_china8bSharedA';
 
 const page = pageBySlug.get('loess')!;
@@ -149,6 +157,88 @@ const LOESS_RGB: readonly [number, number, number] = [200, 168, 104];
 const GREEN_RGB: readonly [number, number, number] = [106, 152, 96];
 const SEA_RGB: readonly [number, number, number] = [180, 207, 218];
 
+/**
+ * 境外陆地底色：world-atlas land-110m 投影后按「中国以外」裁切（evenodd），
+ * 避免境外陆地被栅格层涂成海色。只保留与图框经纬度范围相交的环。
+ */
+function ForeignLand({ proj, width, height }: { proj: StageProj; width: number; height: number }) {
+  const clipId = `cn8b-foreign-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const { land, outside } = useMemo(() => {
+    const corners = [
+      [0, 0],
+      [width, 0],
+      [width, height],
+      [0, height],
+      [width / 2, 0],
+      [width / 2, height],
+      [0, height / 2],
+      [width, height / 2],
+    ]
+      .map(([x, y]) => proj.invert(x, y))
+      .filter((at): at is [number, number] => at !== null);
+    const topology = land110m as unknown as Topology;
+    const rings: number[][][] = [];
+    if (corners.length) {
+      const box = {
+        lon0: Math.min(...corners.map((c) => c[0])) - 3,
+        lon1: Math.max(...corners.map((c) => c[0])) + 3,
+        lat0: Math.min(...corners.map((c) => c[1])) - 3,
+        lat1: Math.max(...corners.map((c) => c[1])) + 3,
+      };
+      const addRings = (poly: number[][][]) => {
+        const ring = poly[0];
+        if (!ring?.length) return;
+        let lon0 = Infinity;
+        let lon1 = -Infinity;
+        let lat0 = Infinity;
+        let lat1 = -Infinity;
+        for (const [lon, lat] of ring) {
+          lon0 = Math.min(lon0, lon);
+          lon1 = Math.max(lon1, lon);
+          lat0 = Math.min(lat0, lat);
+          lat1 = Math.max(lat1, lat);
+        }
+        if (lon1 < box.lon0 || lon0 > box.lon1 || lat1 < box.lat0 || lat0 > box.lat1) return;
+        rings.push(ring);
+      };
+      const visit = (geometry: unknown) => {
+        const geo = geometry as { type?: string; coordinates?: unknown; features?: unknown[]; geometry?: unknown };
+        if (!geo) return;
+        if (geo.type === 'FeatureCollection') {
+          (geo.features ?? []).forEach(visit);
+        } else if (geo.type === 'Feature') {
+          visit(geo.geometry);
+        } else if (geo.type === 'Polygon') {
+          addRings(geo.coordinates as number[][][]);
+        } else if (geo.type === 'MultiPolygon') {
+          (geo.coordinates as number[][][][]).forEach(addRings);
+        }
+      };
+      visit(feature(topology, topology.objects.land as GeometryCollection));
+    }
+    const land =
+      rings.length > 0
+        ? (geoPath(proj.projection)({ type: 'MultiPolygon', coordinates: rings.map((ring) => [ring]) } as never) ?? '')
+        : '';
+    const china = [CHINA_MAIN, ...CHINA_ISLANDS]
+      .map((ring) => pointsToPath(proj, ring, true))
+      .filter(Boolean)
+      .join(' ');
+    return { land, outside: `M0,0 H${width} V${height} H0 Z ${china}` };
+  }, [proj, width, height]);
+  if (!land) return null;
+  return (
+    <g pointerEvents="none">
+      <defs>
+        <clipPath id={clipId}>
+          <path d={outside} clipRule="evenodd" />
+        </clipPath>
+      </defs>
+      <path d={land} clipPath={`url(#${clipId})`} fill="#d9d3c6" stroke="#8a7a68" strokeWidth="0.6" />
+    </g>
+  );
+}
+
 /** 小流域沙盘（与 3D basinRoot 对应） */
 function BasinSandbox({ extra }: { extra: LoessExtra }) {
   const W = 860;
@@ -177,11 +267,11 @@ function BasinSandbox({ extra }: { extra: LoessExtra }) {
             <rect key={i} x={120 + i * 110} y={110 + i * 16} width={100} height={10} fill="#9a8868" stroke="#6b5a44" strokeWidth="0.6" />
           ))
         : null}
-      {/* 淤地坝 */}
+      {/* 淤地坝：坐在沟道（y≈196—208）里，坝顶略高出沟底，不再悬在半空 */}
       {extra.hasCheckDam ? (
         <g>
-          <rect x={W - 150} y={92} width={26} height={96} fill="#8a7868" stroke="#5a4a3a" strokeWidth="0.8" />
-          <text x={W - 137} y={84} fontSize="10.5" fill="#5a4a3a" textAnchor="middle">
+          <rect x={698} y={194} width={22} height={16} fill="#8a7868" stroke="#5a4a3a" strokeWidth="0.8" />
+          <text x={692} y={206} fontSize="10.5" fill="#5a4a3a" textAnchor="end" className="cn8-label">
             淤地坝
           </text>
         </g>
@@ -256,6 +346,7 @@ export default function LoessLab() {
 
   /** 播放：沙盘步骤下一场暴雨；其余步骤推进 MODIS 年份 */
   const stormDir = useRef(1);
+  const modisAcc = useRef(0);
   usePlayDriver(state.play === true, (dt) => {
     if (stepRef.current === 2) {
       let next = extraRef.current.rainIntensity + stormDir.current * dt * 0.5;
@@ -269,6 +360,11 @@ export default function LoessLab() {
       patch({ rainIntensity: Math.round(next * 100) / 100 });
       return;
     }
+    // MODIS 时间轴：时间累加器 + 节流，每 0.6 秒才推进一年
+    // （否则 25 年会在 0.4 秒内闪完，且每帧重算 6 万格栅格）
+    modisAcc.current += dt;
+    if (modisAcc.current < 0.6) return;
+    modisAcc.current = 0;
     const nextYear = extraRef.current.modisYear >= 2024 ? 2000 : extraRef.current.modisYear + 1;
     patch({ modisYear: nextYear });
   });
@@ -324,6 +420,7 @@ export default function LoessLab() {
           raster={<ChinaRaster proj={proj} colorAt={colorAt} cell={3} />}
           svgProps={{ style: { cursor: 'pointer' } }}
         >
+          <ForeignLand proj={proj} width={STAGE_W} height={STAGE_H} />
           <LandLayer proj={proj} fill="none" stroke="#5a4630" strokeWidth={1} />
           <PathLayer proj={proj} path={YELLOW_LINE} color="#2b67a3" width={2.6} />
           {[LOESS_EXTENT.east, LOESS_EXTENT.west, LOESS_EXTENT.south, LOESS_EXTENT.north].map((mark) => (

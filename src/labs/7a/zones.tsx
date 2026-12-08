@@ -51,6 +51,8 @@ interface ZoneDef {
   note: string;
   t: readonly number[];
   p: readonly number[];
+  labelDx?: number;
+  labelDy?: number;
 }
 
 const ZONES: readonly ZoneDef[] = [
@@ -101,6 +103,8 @@ const ZONES: readonly ZoneDef[] = [
     note: '海陆热力差异与气压带风带移动，带来集中雨季。',
     t: [20, 22, 27, 31, 34, 32, 29, 28, 28, 27, 23, 20],
     p: [15, 15, 15, 10, 20, 190, 340, 300, 190, 60, 15, 10],
+    labelDx: 8,
+    labelDy: 14,
   },
   {
     key: 'desert',
@@ -149,6 +153,8 @@ const ZONES: readonly ZoneDef[] = [
     note: '副高与西风带交替控制，夏季干燥、冬季湿润。',
     t: [8, 9, 11, 14, 18, 22, 25, 25, 21, 17, 12, 9],
     p: [80, 75, 65, 70, 50, 35, 20, 30, 70, 110, 115, 95],
+    labelDx: 10,
+    labelDy: 10,
   },
   {
     key: 'oceanic',
@@ -165,6 +171,8 @@ const ZONES: readonly ZoneDef[] = [
     note: '终年受西风带与暖流影响，海洋调节作用强。',
     t: [5, 5, 7, 9, 12, 15, 17, 17, 14, 11, 8, 6],
     p: [55, 40, 40, 45, 50, 45, 45, 50, 50, 70, 65, 55],
+    labelDx: 7,
+    labelDy: -14,
   },
   {
     key: 'temperateMonsoon',
@@ -229,6 +237,8 @@ const ZONES: readonly ZoneDef[] = [
     note: '海拔高、空气稀薄，气温随高度降低。',
     t: [-2, 0, 4, 8, 12, 16, 15, 14, 12, 7, 2, -1],
     p: [1, 2, 3, 8, 28, 75, 120, 130, 60, 10, 2, 1],
+    labelDx: 9,
+    labelDy: -16,
   },
 ];
 
@@ -398,6 +408,10 @@ export default function ZonesLab() {
   const step = state.step;
   const mysteryItem = MYSTERIES[mystery % MYSTERIES.length];
   const mysteryZone = ZONES.find((item) => item.key === mysteryItem.zone) ?? ZONES[0];
+  const windwardRain = Math.round(1800 * windMoisture);
+  const leewardRain = Math.round(240 * windMoisture);
+  const coastalRain = Math.round(Math.max(40, 900 - seaDistance * 2.2));
+  const probeTemp = 28 * Math.cos((probeLat * Math.PI) / 180) - 4;
 
   useEffect(() => {
     if (state.step === 0) {
@@ -503,7 +517,12 @@ export default function ZonesLab() {
                   <g key={zone.key} onClick={() => choosePoint(zone.lat, zone.lon)} style={{ cursor: 'pointer' }}>
                     <circle cx={point[0]} cy={point[1]} r={active ? 6 : 3.6} fill={active ? '#b23a38' : '#2f261e'} stroke="#fffdf6" strokeWidth="1.2" />
                     {showLabels ? (
-                      <text x={point[0] + 7} y={point[1] - 5} fontSize={active ? 9.5 : 7.5} fill={active ? '#b23a38' : '#4a3f34'}>
+                      <text
+                        x={point[0] + (zone.labelDx ?? 7)}
+                        y={point[1] + (zone.labelDy ?? -5)}
+                        fontSize={active ? 9.5 : 7.5}
+                        fill={active ? '#b23a38' : '#4a3f34'}
+                      >
                         {zone.zh.replace('气候', '')}
                       </text>
                     ) : null}
@@ -619,12 +638,12 @@ export default function ZonesLab() {
                 stroke="#b23a38"
                 strokeWidth="2.4"
               />
-              <circle cx={54 + ((probeLat + 90) / 180) * 516} cy={180 - (28 * Math.cos((probeLat * Math.PI) / 180) - 4) * 3.3} r="6" fill="#2b67a3" stroke="#fffdf6" strokeWidth="2" />
+              <circle cx={54 + ((probeLat + 90) / 180) * 516} cy={180 - probeTemp * 3.3} r="6" fill="#2b67a3" stroke="#fffdf6" strokeWidth="2" />
               <text x="60" y="72" fontSize="9" fill="#6f6150">
                 年平均气温随纬度变化（示意）
               </text>
               <text x="24" y="282" fontSize="8.5" fill="#6f6150">
-                当前探针：{probeLat.toFixed(0)}° · 约 {(28 * Math.cos((probeLat * Math.PI) / 180) - 4).toFixed(1)}℃
+                当前探针：{probeLat.toFixed(0)}° · 约 {probeTemp.toFixed(1)}℃
               </text>
             </svg>
           ) : null}
@@ -687,13 +706,32 @@ export default function ZonesLab() {
                 湿润气流
               </text>
               <text x="180" y="196" fontSize="9" fill="#2b67a3">
-                迎风坡：多地形雨
+                迎风坡：约 {windwardRain} mm
               </text>
               <text x="420" y="196" fontSize="9" fill="#c9771a">
-                背风坡：雨影区
+                背风坡：约 {leewardRain} mm
               </text>
+              <g transform="translate(468 60)">
+                <text x="0" y="0" fontSize="8.5" fill="#6f6150">
+                  雨量对比 mm
+                </text>
+                <rect x="0" y={92 - windwardRain / 30} width="30" height={windwardRain / 30} rx="2" fill="#2b67a3" opacity="0.75" />
+                <text x="15" y={86 - windwardRain / 30} textAnchor="middle" fontSize="7.5" fill="#2b67a3">
+                  {windwardRain}
+                </text>
+                <text x="15" y="104" textAnchor="middle" fontSize="7.5" fill="#6f6150">
+                  迎风
+                </text>
+                <rect x="62" y={92 - leewardRain / 30} width="30" height={leewardRain / 30} rx="2" fill="#c9771a" opacity="0.75" />
+                <text x="77" y={86 - leewardRain / 30} textAnchor="middle" fontSize="7.5" fill="#c9771a">
+                  {leewardRain}
+                </text>
+                <text x="77" y="104" textAnchor="middle" fontSize="7.5" fill="#6f6150">
+                  背风
+                </text>
+              </g>
               <text x="24" y="282" fontSize="8.5" fill="#6f6150">
-                水汽含量 {Math.round(windMoisture * 100)}% · 山高 2000 m · 山顶气温比山麓低约 12℃
+                水汽含量 {Math.round(windMoisture * 100)}% · 山高 2000 m · 山顶气温比山麓低约 12℃ · 雨影区降水明显偏少
               </text>
             </svg>
           ) : null}
@@ -837,6 +875,17 @@ export default function ZonesLab() {
                 active={factor}
                 onSelect={(key) => setFactor(key as Factor)}
               />
+              {factor === 'latitude' ? (
+                <TickSlider
+                  label="探针纬度"
+                  value={Math.round(probeLat)}
+                  min={-90}
+                  max={90}
+                  step={1}
+                  unit="°"
+                  onChange={(value) => choosePoint(value, probeLon)}
+                />
+              ) : null}
               {factor === 'sea' ? (
                 <TickSlider label="离海距离" value={seaDistance} min={0} max={100} step={1} unit="×10km" onChange={setSeaDistance} />
               ) : null}
@@ -846,8 +895,14 @@ export default function ZonesLab() {
             </ControlSection>
             <div className="lv-readouts">
               <Readout label="主导因素" value={factor === 'latitude' ? '纬度' : factor === 'sea' ? '海陆' : '地形'} tone="red" />
-              <Readout label="当前气候" value={selectedZone.zh} tone="blue" />
-              <Readout label="代表植被" value={selectedZone.veg} tone="green" />
+              {factor === 'terrain' ? (
+                <Readout label="迎风坡雨量" value={windwardRain} unit="mm" tone="blue" />
+              ) : factor === 'sea' ? (
+                <Readout label="沿海降水" value={coastalRain} unit="mm" tone="blue" />
+              ) : (
+                <Readout label="探针年均温" value={probeTemp.toFixed(1)} unit="℃" tone="blue" />
+              )}
+              <Readout label="当前气候" value={selectedZone.zh} tone="green" />
             </div>
           </>
         ) : null}
@@ -860,6 +915,7 @@ export default function ZonesLab() {
                 active={houseKey}
                 onSelect={chooseHouse}
               />
+              <ToggleSwitch checked={showLabels} onChange={setShowLabels} label="显示地图气候标签" />
               <div className="zn-mystery">
                 <b>神秘地点</b>
                 <p>{mysteryItem.clue}</p>

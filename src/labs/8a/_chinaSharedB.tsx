@@ -31,8 +31,8 @@ import {
 const CSS = `
 .cb-stage{position:relative;z-index:2;flex:1;display:flex;flex-direction:column;gap:8px;min-height:420px;padding:10px 6px 12px;}
 .cb-mapwrap{position:relative;flex:1;min-height:300px;display:flex;align-items:center;justify-content:center;}
-.cb-map{width:100%;height:100%;max-height:100%;display:block;touch-action:none;user-select:none;}
-.cb-map.pick{cursor:crosshair;}
+.cb-map{width:100%;height:100%;max-height:100%;display:block;user-select:none;}
+.cb-map.pick{cursor:crosshair;touch-action:none;}
 .cb-sea{fill:#cfe3ea;}
 .cb-grat{fill:none;stroke:rgba(60,90,110,.22);stroke-width:.8;stroke-dasharray:3 4;}
 .cb-grat-label{font-family:var(--sans);font-size:11px;fill:rgba(60,90,110,.55);}
@@ -85,6 +85,15 @@ const CSS = `
 @keyframes cb-flow{to{stroke-dashoffset:-36;}}
 .cb-paused .cb-flow{animation:none;}
 @media (prefers-reduced-motion: reduce){.cb-flow{animation:none;}}
+@media (max-width:760px){
+  .cn8-grid2{grid-template-columns:1fr;}
+}
+@media (max-width:640px){
+  .cb-stage{min-height:0;padding:4px 4px 8px;}
+  .cb-mapwrap{flex-direction:column;align-items:stretch;justify-content:flex-start;min-height:0;}
+  .cb-map{height:auto;max-height:none;}
+  .cb-legend,.cb-readout{position:static;top:auto;right:auto;left:auto;max-width:100%;margin:0 0 4px;align-self:stretch;text-align:left;}
+}
 `;
 
 /** 把 B 组样式注入到文档（幂等） */
@@ -112,15 +121,23 @@ export interface Proj {
 }
 
 export function createProj(bounds: MapBounds, w: number, h: number): Proj {
-  const sx = w / (bounds.lon1 - bounds.lon0);
-  const sy = h / (bounds.lat1 - bounds.lat0);
+  // 标准纬线取区域中心，按 cos(latMid) 校正横向比例；宽高比超出画框时居中留白，
+  // 不再把经纬度框强行拉满 w×h（原实现会造成 10%–30% 的东西向拉伸）。
+  const lonSpan = Math.max(1e-6, bounds.lon1 - bounds.lon0);
+  const latSpan = Math.max(1e-6, bounds.lat1 - bounds.lat0);
+  const latMid = (bounds.lat0 + bounds.lat1) / 2;
+  const cosLat = Math.max(0.2, Math.min(1, Math.cos((latMid * Math.PI) / 180)));
+  const sx = Math.max(1e-6, Math.min(w / (lonSpan * cosLat), h / latSpan) * cosLat);
+  const sy = sx / cosLat;
+  const ox = (w - lonSpan * sx) / 2;
+  const oy = (h - latSpan * sy) / 2;
   return {
     w,
     h,
-    x: (lon) => (lon - bounds.lon0) * sx,
-    y: (lat) => (bounds.lat1 - lat) * sy,
-    lon: (px) => bounds.lon0 + px / sx,
-    lat: (py) => bounds.lat1 - py / sy,
+    x: (lon) => ox + (lon - bounds.lon0) * sx,
+    y: (lat) => oy + (bounds.lat1 - lat) * sy,
+    lon: (px) => bounds.lon0 + (px - ox) / sx,
+    lat: (py) => bounds.lat1 - (py - oy) / sy,
   };
 }
 
@@ -175,15 +192,15 @@ export function computeBands(opts: {
   }
   const generator = contours().size([nx, ny]).thresholds([...thresholds]);
   const polys = generator(values);
-  const sx = proj.w / nx;
-  const sy = proj.h / ny;
   return polys.map((poly) => {
     let d = '';
     for (const polygon of poly.coordinates) {
       for (const ring of polygon) {
         for (let k = 0; k < ring.length; k += 1) {
-          const px = ring[k][0] * sx;
-          const py = ring[k][1] * sy;
+          const lon = bounds.lon0 + (ring[k][0] / nx) * (bounds.lon1 - bounds.lon0);
+          const lat = bounds.lat1 - (ring[k][1] / ny) * (bounds.lat1 - bounds.lat0);
+          const px = proj.x(lon);
+          const py = proj.y(lat);
           d += `${k === 0 ? 'M' : 'L'}${px.toFixed(1)},${py.toFixed(1)}`;
         }
         d += 'Z';
@@ -319,6 +336,9 @@ export function ChinaMap({
         <clipPath id={clipId}>
           <path d={CHINA_PATH} />
         </clipPath>
+        <clipPath id={`${clipId}-scs`}>
+          <rect x={0} y={0} width={inset.w} height={inset.h} rx={6} />
+        </clipPath>
       </defs>
       <rect className="cb-sea" x={0} y={0} width={proj.w} height={proj.h} />
       {graticule?.map((g) => (
@@ -334,30 +354,33 @@ export function ChinaMap({
       {showScs ? (
         <g transform={`translate(${insetX},${insetY})`}>
           <rect className="cb-inset-box" x={0} y={0} width={inset.w} height={inset.h} rx={6} />
-          <path className="cb-land-soft" d={ringPath(CHINA_MAINLAND, inset)} />
-          <path className="cb-land-soft" d={ringPath(CHINA_HAINAN, inset)} />
-          <path className="cb-land-soft" d={ringPath(CHINA_TAIWAN, inset)} />
-          {SCS_DASHES.map(([a, b], index) => (
-            <line
-              key={index}
-              className="cb-dash"
-              x1={inset.x(a[0])}
-              y1={inset.y(a[1])}
-              x2={inset.x(b[0])}
-              y2={inset.y(b[1])}
-            />
-          ))}
-          {SCS_ISLANDS.map((island) => (
-            <g key={island.id}>
-              <circle className="cb-island" cx={inset.x(island.lon)} cy={inset.y(island.lat)} r={2.2} />
-              <text className="cb-inset-title" x={inset.x(island.lon) + 5} y={inset.y(island.lat) + 4}>
-                {island.name}
-              </text>
-            </g>
-          ))}
-          <text className="cb-inset-title" x={8} y={inset.h - 8}>
-            南海诸岛
-          </text>
+          <g clipPath={`url(#${clipId}-scs)`}>
+            <path className="cb-land-soft" d={ringPath(CHINA_MAINLAND, inset)} />
+            <path className="cb-land-soft" d={ringPath(CHINA_HAINAN, inset)} />
+            <path className="cb-land-soft" d={ringPath(CHINA_TAIWAN, inset)} />
+            {SCS_DASHES.map(([a, b], index) => (
+              <line
+                key={index}
+                className="cb-dash"
+                x1={inset.x(a[0])}
+                y1={inset.y(a[1])}
+                x2={inset.x(b[0])}
+                y2={inset.y(b[1])}
+              />
+            ))}
+            {SCS_ISLANDS.map((island) => (
+              <g key={island.id}>
+                <circle className="cb-island" cx={inset.x(island.lon)} cy={inset.y(island.lat)} r={2.2} />
+                <text className="cb-inset-title" x={inset.x(island.lon) + 5} y={inset.y(island.lat) + 4}>
+                  {island.name}
+                </text>
+              </g>
+            ))}
+            <text className="cb-inset-title" x={8} y={inset.h - 8}>
+              南海诸岛
+            </text>
+          </g>
+          <rect x={0} y={0} width={inset.w} height={inset.h} rx={6} fill="none" stroke="var(--paper-edge)" strokeWidth={1.2} />
         </g>
       ) : null}
     </svg>

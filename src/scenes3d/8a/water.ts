@@ -11,7 +11,7 @@ import type {
   Scene3DModule,
   World3DLabelHelper,
 } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   DEFAULT_CAM,
   addWorldLights,
@@ -28,6 +28,7 @@ import {
   poseAt,
   strOf,
   tagLonLat,
+  xzToLonLat,
 } from './_helpersC';
 
 export interface WaterState extends BaseLab3DState {
@@ -35,6 +36,7 @@ export interface WaterState extends BaseLab3DState {
   waterYear?: number;
   transferLine?: string;
   reservoirLevel?: number;
+  riverKey?: string;
 }
 
 type RiverDef = {
@@ -233,6 +235,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<WaterState
   let themeDark = isDarkTheme();
   let lastFlow = 1;
   let pulseT = 0;
+  let animMonth = 7;
 
   const definition: ThemedWorld3DDefinition<WaterState> = {
     scene,
@@ -261,8 +264,17 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<WaterState
         if (scene.fog instanceof THREE.FogExp2) scene.fog.color.set(dark ? '#101820' : '#d7e4ea');
       }
 
-      const month = numOf(state, 'month', 7);
-      const flow = monthFlow(month);
+      let month = numOf(state, 'month', 7);
+      if (boolOf(state, 'play', false)) {
+        animMonth = (animMonth + dt * 1.2) % 12;
+        month = animMonth < 1 ? 12 : animMonth;
+      } else {
+        animMonth = month;
+      }
+      const waterYear = numOf(state, 'waterYear', 2020);
+      const yearStress = waterYear >= 1997 && waterYear <= 2002 ? 0.88 : waterYear >= 2010 ? 1.05 : 1;
+      const flow = monthFlow(month) * yearStress;
+      const riverKey = strOf(state, 'riverKey', 'changjiang');
       if (Math.abs(flow - lastFlow) > 0.02) {
         lastFlow = flow;
         rebuildRivers(flow);
@@ -271,7 +283,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<WaterState
       const breath = 1 + Math.sin(pulseT * 1.6) * 0.06 * flow;
       for (const item of riverMeshes) {
         item.mesh.scale.set(1, breath, 1);
-        item.mat.emissiveIntensity = 0.2 + 0.15 * flow;
+        const highlight = item.def.key === riverKey;
+        item.mat.emissiveIntensity = highlight ? 0.55 + 0.2 * flow : 0.12 + 0.1 * flow;
+        item.mat.opacity = highlight ? 1 : 0.82;
       }
 
       const line = strOf(state, 'transferLine', 'all');
@@ -297,8 +311,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<WaterState
         droplets[i].visible = line !== 'none';
       }
 
-      void boolOf(state, 'play', false);
-      void numOf(state, 'waterYear', 2020);
     },
 
     labels(helper: World3DLabelHelper, state, alpha) {
@@ -330,21 +342,13 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<WaterState
       }
     },
 
-    pick(raycaster, state, engine: LabEngine3DBridge<WaterState>) {
+    pick(raycaster, _state, engine: LabEngine3DBridge<WaterState>) {
       const hits = raycaster.intersectObject(terrain.mesh, false);
       if (!hits[0]) return;
-      // 点击京津冀附近切视角；丹江口附近切中线
-      const p = hits[0].point;
-      const djj = lonLatToXZ(116.4, 39.9);
-      const djk = lonLatToXZ(111.5, 32.7);
-      if (Math.hypot(p.x - djj.x, p.z - djj.z) < 1.8) {
-        engine.setView('jingjinji');
-        engine.patchState?.({ transferLine: 'all' });
-      } else if (Math.hypot(p.x - djk.x, p.z - djk.z) < 1.6) {
-        engine.setView('middleRoute');
-        engine.patchState?.({ transferLine: 'mid' });
-      }
-      void state;
+      const lp = hits[0].point.clone();
+      terrain.root.worldToLocal(lp);
+      const { lon, lat } = xzToLonLat(lp.x, lp.z);
+      engine.pickAt3d?.(lon, lat);
     },
 
     dispose() {
@@ -352,6 +356,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<WaterState
       clearGroup(riverGroup);
       clearGroup(snwdGroup);
       disposeObject3D(markerGroup);
+      releaseWorldResources(scene);
     },
   };
 

@@ -859,6 +859,32 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
   const globeGroup = new THREE.Group();
   globeGroup.name = 'plates-globe';
   for (const plate of plates) globeGroup.add(plate.mesh);
+
+  // ── 步 4「海陆的未来推演」：按 2D 页的运动方向把各板块沿球面推走 ──
+  // [向东, 向北]（与 2D 页 MOTION_ARROWS 一致，2D 的 dy 向下为南，这里已取反）
+  const MOTION: Record<string, readonly [number, number]> = {
+    eurasia: [18, -8],
+    africa: [0, 15],
+    america: [-18, 0],
+    pacific: [-18, 12],
+    indo: [0, 18],
+    antarctica: [0, 0],
+  };
+  /** 50 百万年对应的最大位移角（弧度） */
+  const FUTURE_MAX = 0.16;
+  const futureAxes = PLATES.map((plate, index) => {
+    const [east, north] = MOTION[plate.key] ?? [0, 0];
+    const centroid = plates[index].centroidSph.clone().normalize();
+    const eastTangent = new THREE.Vector3(0, 1, 0).cross(centroid);
+    if (eastTangent.lengthSq() < 1e-6) eastTangent.set(1, 0, 0);
+    eastTangent.normalize();
+    const northTangent = centroid.clone().cross(eastTangent).normalize();
+    const dir = eastTangent.multiplyScalar(east).addScaledVector(northTangent, north);
+    const length = dir.length();
+    const axis = length > 1e-6 ? centroid.clone().cross(dir).normalize() : new THREE.Vector3(0, 1, 0);
+    return { axis, scale: length / 18, flatX: east / 18, flatZ: -north / 18 };
+  });
+  let futureNow = 0;
   scene.add(globeGroup);
 
   const markers = buildMarkers(plates);
@@ -1112,11 +1138,25 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
     }
   };
 
+  /** 视角按钮 → 场景模式（显式点「剖开地壳」立即切剖面，点平面/俯看/斜看立即回地球） */
+  const VIEW_MODE: Record<string, 'globe' | 'crust'> = {
+    flat: 'globe',
+    globe: 'globe',
+    pacific: 'globe',
+    tilt: 'globe',
+    top: 'globe',
+    crust: 'crust',
+    section: 'crust',
+  };
+
   const modeOf = (state: PlatesState): 'globe' | 'crust' => {
+    // 1) 显式视角优先
+    const byView = VIEW_MODE[strOf(state, 'view', '')];
+    if (byView) return byView;
+    // 2) 2D 页显式给出的场景模式
     const explicit = strOf(state, 'sceneMode', '');
     if (explicit === 'globe' || explicit === 'crust') return explicit;
-    const hasCrust = typeof state.boundaryMode === 'string' || typeof state.pushAmount === 'number';
-    if (hasCrust) return 'crust';
+    // 3) 兜底按步骤分流（不再用 boundaryMode / pushAmount 是否存在来判断——它们总在初始状态里，会把剖面永久锁死）
     return state.step === 1 ? 'crust' : 'globe';
   };
 
@@ -1143,7 +1183,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
     exposure: 1.0,
     style: { bgTop: dark ? '#1c2733' : '#dce8ee', bgBottom: dark ? '#0e141b' : '#f6f1e6' },
     cam: { fov: 30, near: 0.5, far: 700, dist: [7, 42], el: [-8, 88], az: [-180, 180], pan: 9 },
-    poseKey: (state) => `${modeOf(state)}|${state.view}|${curl < 0.5 ? 'flat' : 'globe'}`,
+    poseKey: (state) => `${modeOf(state)}|${state.view}`,
     pose: (state) => poseFor(state),
     update(state, dt, elapsed) {
       const nowDark = isDark();
@@ -1160,7 +1200,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       globeGroup.visible = mode === 'globe';
       crustGroup.visible = mode === 'crust';
 
-      const targetCurl = clamp(numOf(state, 'curlProgress', 1), 0, 1);
+      const targetCurl = state.view === 'flat' ? 0 : clamp(numOf(state, 'curlProgress', 1), 0, 1);
       const targetSplit = clamp(numOf(state, 'splitAmount', boolOf(state, 'pop', false) ? 1 : 0.55), 0, 1.4);
       curl += (targetCurl - curl) * (1 - Math.exp(-dt * 3.2));
       split += (targetSplit - split) * (1 - Math.exp(-dt * 6));
@@ -1180,6 +1220,21 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
         if (boolOf(state, 'spin', false) && curl > 0.8) {
           spinAngle += dt * 0.3;
           globeGroup.rotation.y = spinAngle;
+        }
+        // 步 4：未来推演位移（futureMya 0 → 50 百万年），板块沿各自运动方向滑开
+        const futureTarget = state.step === 3 ? clamp(numOf(state, 'futureMya', 0) / 50, 0, 1.2) : 0;
+        futureNow += (futureTarget - futureNow) * (1 - Math.exp(-dt * 4));
+        if (Math.abs(futureTarget - futureNow) < 1e-4) futureNow = futureTarget;
+        for (let index = 0; index < plates.length; index += 1) {
+          const mesh = plates[index].mesh;
+          const motion = futureAxes[index];
+          if (curl > 0.5) {
+            mesh.quaternion.setFromAxisAngle(motion.axis, futureNow * FUTURE_MAX * motion.scale);
+            mesh.position.set(0, 0, 0);
+          } else {
+            mesh.quaternion.identity();
+            mesh.position.set(futureNow * FUTURE_MAX * R * motion.flatX, 0, futureNow * FUTURE_MAX * R * motion.flatZ);
+          }
         }
         quakePoints.visible = boolOf(state, 'showQuakes', state.step === 2);
         volcanoMesh.visible = boolOf(state, 'showVolcanoes', state.step === 2);
@@ -1221,8 +1276,13 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
           const lift = PLATES[index].lift * split + (index === selectedPlate ? 0.42 * split : 0);
           scratch.copy(plate.centroidFlat).addScaledVector(scratchUp, lift);
           scratchDir.copy(plate.centroidSph).normalize();
+          if (futureNow > 1e-4) scratchDir.applyAxisAngle(futureAxes[index].axis, futureNow * FUTURE_MAX * futureAxes[index].scale);
           const onSphere = scratchDir.clone().multiplyScalar(R + lift);
           scratch.lerp(onSphere, curl);
+          if (futureNow > 1e-4) {
+            scratch.x += (1 - curl) * futureNow * FUTURE_MAX * R * futureAxes[index].flatX;
+            scratch.z += (1 - curl) * futureNow * FUTURE_MAX * R * futureAxes[index].flatZ;
+          }
           // 转到地球自转后的世界坐标
           scratch.applyAxisAngle(scratchUp, globeGroup.rotation.y);
           const projected = helper.scr(scratch);

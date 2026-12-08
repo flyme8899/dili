@@ -5,7 +5,8 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { REGION_QUIZ } from '@/data/geo/chinaRegionsNorth';
 import {
   DEFAULT_CAM,
   GEO_REGIONS,
@@ -124,7 +125,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsSta
     cam: DEFAULT_CAM,
 
     poseKey(state) {
-      return `${strOf(state, 'view', 'china')}|${overlayOf(state)}|${dividerLatOf(state).toFixed(2)}`;
+      return `${strOf(state, 'view', 'china')}|${overlayOf(state)}|${dividerLatOf(state).toFixed(2)}|${numOf(state, 'quizStep', 0)}`;
     },
 
     pose(state, viewKey) {
@@ -168,7 +169,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsSta
       for (let i = 0; i < coldCount; i += 1) {
         const v = coldVel[i];
         v.lat -= dt * 0.35 * (v.spd / 8);
-        if (v.lat > dividerLat - 0.25) {
+        if (v.lat <= dividerLat + 0.25) {
           v.lat = 46 + Math.random() * 2;
           v.lon = 106 + Math.random() * 10;
         }
@@ -201,6 +202,16 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsSta
         size: 0.88,
         op: alpha,
       }, 0.45);
+      const qs = Math.max(0, Math.min(REGION_QUIZ.length - 1, Math.round(numOf(state, 'quizStep', 0))));
+      const quiz = REGION_QUIZ[qs];
+      const quizAnchor = helper.scr(new THREE.Vector3(-6, 2.1, 4));
+      if (quiz && quizAnchor) {
+        helper.hand('quiz', `闯关 ${qs + 1}/${REGION_QUIZ.length} · ${quiz.q.slice(0, 18)}…`, quizAnchor.x, quizAnchor.y, {
+          color: '#5a8a4a',
+          size: 0.82,
+          op: alpha * 0.95,
+        });
+      }
       for (const r of GEO_REGIONS) {
         const lon = r.key === 'northwest' ? 90 : r.key === 'north' ? 115 : r.key === 'southwest' ? 88 : 112;
         const lat = r.key === 'north' ? 40 : r.key === 'south' ? 26 : r.key === 'southwest' ? 31 : 42;
@@ -225,7 +236,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsSta
       const mesh = hit.object as THREE.Mesh;
       const patch = patches.find((p) => p.mesh === mesh);
       if (!patch) return;
-      engine.patchState?.({ selectedRegion: geoRegionAt(patch.lon, patch.lat, dividerLatOf(state)) });
+      const div = dividerLatOf(state);
+      const region = geoRegionAt(patch.lon, patch.lat, div);
+      engine.patchState?.({ selectedRegion: region });
+      engine.pickAt3d?.(patch.lon, patch.lat, region);
     },
 
     dispose() {
@@ -237,6 +251,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsSta
       qhWall.geometry.dispose();
       disposeObject3D(overlayGroup);
       disposeObject3D(qhRoot);
+      releaseWorldResources(scene);
     },
   };
 

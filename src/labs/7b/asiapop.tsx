@@ -2,7 +2,7 @@
  * `/asiapop` 亚洲人口与经济 · 2D（Wave 2-2D-A）
  * 3D：year · barMetric · overlay · subregion · view(overview|eastAsia|southAsia|westAsia)
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import { ControlSection, PresetPills, Readout, TickSlider } from '@/components/lab/ConsolePanel';
 import { pageBySlug } from '@/data/catalog';
@@ -92,6 +92,8 @@ function HundredPeople({ year }: { year: number }) {
 }
 
 export default function AsiapopLab() {
+  const playRef = useRef<() => void>(() => undefined);
+  const onResetRef = useRef<() => void>(() => undefined);
   const lab = useAsiaLab({
     page,
     steps: STEPS,
@@ -99,6 +101,8 @@ export default function AsiapopLab() {
     initialExtra: STEP_DEFAULTS[0],
     stepDefaults: STEP_DEFAULTS,
     stepViews: STEP_VIEWS,
+    onPlay: () => playRef.current(),
+    onReset: () => onResetRef.current(),
     legend: (step): ReadonlyArray<LegendItem> => {
       if (step === 0) return [['亚洲', GOLD, 'dot'], ['其他洲', '#cfc6b6', 'dot']];
       if (step === 2) return [['经济柱', GOLD, 'fill']];
@@ -106,8 +110,24 @@ export default function AsiapopLab() {
     },
   });
 
-  const { runtime, bridge, displayState } = lab;
-  const { state, patchExtra, paused2d } = runtime;
+  const { runtime, bridge, displayState, togglePlay } = lab;
+  const { state, patchExtra, paused2d, engine } = runtime;
+  const patchRef = useRef(patchExtra);
+  patchRef.current = patchExtra;
+  playRef.current = () => engine.togglePlay?.();
+  onResetRef.current = () => {
+    patchRef.current(STEP_DEFAULTS[state.step] ?? STEP_DEFAULTS[0]);
+    engine.setView(STEP_VIEWS[state.step] ?? 'overview');
+  };
+
+  useEffect(() => {
+    if (!state.play) return undefined;
+    const timer = window.setInterval(() => {
+      const y = numOf(engine.state, 'year', 2023);
+      patchRef.current({ year: y >= 2024 ? 1950 : y + 1 });
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [state.play, engine]);
   const year = numOf(state, 'year', 2023);
   const barMetric = strOf(state, 'barMetric', 'pop');
   const overlay = strOf(state, 'overlay', 'none');
@@ -199,6 +219,7 @@ export default function AsiapopLab() {
   const notes = (
     <>
       <LessonNotesHead step={state.step} total={STEPS.length} title={STEPS[state.step]} lead={page.sub} />
+      <div className="n-body">
       <ControlSection title="控制台">
         <TickSlider label="年份" min={1950} max={2024} step={1} value={year} onChange={(v) => patchExtra({ year: v })} />
         <Readout label="柱图指标" value={barMetric} />
@@ -222,13 +243,29 @@ export default function AsiapopLab() {
           onSelect={(key) => patchExtra({ overlay: key })}
         />
         <Readout label="3D 视角" value={state.view} />
+        <PresetPills
+          items={VIEWS.map(([key, label]) => ({ key, label }))}
+          active={state.view}
+          onSelect={(key) => engine.setView(key)}
+        />
       </ControlSection>
-      <LessonPager step={state.step} total={STEPS.length} onStep={runtime.setStep} />
       <LessonPoints page={page} step={state.step} />
       <LessonThink page={page} />
       <LessonQuiz page={page} />
+      </div>
+      <LessonPager step={state.step} total={STEPS.length} onStep={runtime.setStep} />
     </>
   );
 
-  return <AsiaLessonBook runtime={runtime} views={VIEWS} bridge={bridge} displayState={displayState} stage={stage} notes={notes} />;
+  return (
+    <AsiaLessonBook
+      runtime={runtime}
+      views={VIEWS}
+      bridge={bridge}
+      displayState={displayState}
+      stage={stage}
+      notes={notes}
+      onTogglePlay={togglePlay}
+    />
+  );
 }

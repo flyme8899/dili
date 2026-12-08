@@ -26,7 +26,6 @@ import {
   PROVINCE_BY_ID,
   URBAN_RATE,
   hash2,
-  huLineEnds,
   huShares,
   isInChina,
   parseComparePair,
@@ -173,6 +172,47 @@ function interpolatePop(year: number): number {
 }
 
 const DENSITY_MAX = 900;
+/** 省级平均人口密度（人/km²，七普口径），避免用单点城市密度放大倍数 */
+const PROVINCE_DENSITY: Readonly<Record<string, number>> = {
+  JS: 790,
+  QH: 8,
+  GD: 700,
+  XZ: 3,
+  SD: 643,
+  XJ: 16,
+  HA: 595,
+  NM: 20,
+};
+
+const HU_POLY_POINTS = 32;
+
+/** 胡焕庸线按地理直线采样 32 点后再投影，避免屏幕坐标里用弦线产生偏移 */
+function huLinePoint(t: number, offset: number, angleDeg: number): LonLat {
+  const mx = (HU_LINE.a.lon + HU_LINE.b.lon) / 2;
+  const my = (HU_LINE.a.lat + HU_LINE.b.lat) / 2;
+  const dx = HU_LINE.b.lon - HU_LINE.a.lon;
+  const dy = HU_LINE.b.lat - HU_LINE.a.lat;
+  const rad = (angleDeg * Math.PI) / 180;
+  const rdx = dx * Math.cos(rad) - dy * Math.sin(rad);
+  const rdy = dx * Math.sin(rad) + dy * Math.cos(rad);
+  const cx = mx + Math.cos(rad + Math.PI / 2) * offset * 0.4;
+  const cy = my + Math.sin(rad + Math.PI / 2) * offset * 0.4;
+  return [cx + rdx * (t - 0.5), cy + rdy * (t - 0.5)];
+}
+
+function polylineDistance(points: ReadonlyArray<[number, number]>, x: number, y: number): number {
+  let best = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const [ax, ay] = points[i];
+    const [bx, by] = points[i + 1];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len2 = dx * dx + dy * dy || 1;
+    const t = clamp(((x - ax) * dx + (y - ay) * dy) / len2, 0, 1);
+    best = Math.min(best, Math.hypot(x - (ax + dx * t), y - (ay + dy * t)));
+  }
+  return best;
+}
 
 function densityColor(density: number): RasterColor {
   const t = clamp(Math.log1p(density) / Math.log1p(DENSITY_MAX), 0, 1);
@@ -192,9 +232,9 @@ function densityColor(density: number): RasterColor {
 
 // ───────────────────────── 步骤 0：人口增长曲线 ─────────────────────────
 function GrowthChart({ year, onYear }: { year: number; onYear: (year: number) => void }) {
-  const left = 78;
+  const left = 108;
   const right = STAGE_W - 40;
-  const top = 54;
+  const top = 88;
   const bottom = STAGE_H - 150;
   const maxPop = 15;
   const x = (value: number) => left + ((value - 1928) / (2020 - 1928)) * (right - left);
@@ -238,7 +278,7 @@ function GrowthChart({ year, onYear }: { year: number; onYear: (year: number) =>
         </g>
       ))}
       <line x1={x(year)} y1={top} x2={x(year)} y2={bottom} stroke={BLUE} strokeWidth="1.2" strokeDasharray="4 4" />
-      <text x={x(year) + 6} y={top + 12} fontSize="11" fill={BLUE} className="cn8-label cn8-plain">
+      <text x={Math.min(x(year) - 6, right - 4)} y={top + 12} fontSize="11" fill={BLUE} textAnchor="end" className="cn8-label cn8-plain">
         {year} 年 · 约 {currentPop.toFixed(2)} 亿
       </text>
 
@@ -312,7 +352,7 @@ function Pyramid({
   return (
     <svg
       ref={svgRef}
-      className="cn8-svg"
+      className="cn8-svg cn8-drag"
       viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
       role="img"
       aria-label="人口年龄金字塔对比"
@@ -450,9 +490,22 @@ function HuMap({
     return out;
   }, [proj, showDots, year]);
 
-  const ends = useMemo(() => huLineEnds(offset, angle), [angle, offset]);
-  const lineA = proj.project(ends.a[0], ends.a[1]);
-  const lineB = proj.project(ends.b[0], ends.b[1]);
+  const polyScreen = useMemo<[number, number][]>(() => {
+    const out: [number, number][] = [];
+    for (let i = 0; i < HU_POLY_POINTS; i += 1) {
+      const [lon, lat] = huLinePoint(i / (HU_POLY_POINTS - 1), offset, angle);
+      const at = proj.project(lon, lat);
+      if (at) out.push(at);
+    }
+    return out;
+  }, [angle, offset, proj]);
+  const linePathD = polyScreen
+    .map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`)
+    .join(' ');
+  const rawA = proj.project(huLinePoint(0, offset, angle)[0], huLinePoint(0, offset, angle)[1]);
+  const rawB = proj.project(huLinePoint(1, offset, angle)[0], huLinePoint(1, offset, angle)[1]);
+  const lineA = rawA ? ([clamp(rawA[0], 16, STAGE_W - 16), clamp(rawA[1], 16, STAGE_H - 16)] as [number, number]) : null;
+  const lineB = rawB ? ([clamp(rawB[0], 16, STAGE_W - 16), clamp(rawB[1], 16, STAGE_H - 16)] as [number, number]) : null;
   const huA = proj.project(HU_LINE.a.lon, HU_LINE.a.lat);
   const huB = proj.project(HU_LINE.b.lon, HU_LINE.b.lat);
 
@@ -467,10 +520,11 @@ function HuMap({
   return (
     <svg
       ref={svgRef}
-        className="cn8-svg"
+        className="cn8-svg cn8-drag"
         viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
         role="img"
         aria-label="中国人口密度与胡焕庸线"
+        overflow="hidden"
         onPointerDown={(event) => {
           if (!svgRef.current) return;
           const [x, y] = stagePoint(event, svgRef.current, STAGE_W, STAGE_H);
@@ -490,8 +544,7 @@ function HuMap({
             }
           }
           if (lineA && lineB) {
-            const dist = Math.abs((lineB[1] - lineA[1]) * x - (lineB[0] - lineA[0]) * y + lineB[0] * lineA[1] - lineB[1] * lineA[0]) /
-              Math.max(1, Math.hypot(lineB[1] - lineA[1], lineB[0] - lineA[0]));
+            const dist = polylineDistance(polyScreen, x, y);
             if (dist < 16) {
               dragRef.current = { mode: 'move', startOffset: offset, startAngle: angle, baseDir };
               event.currentTarget.setPointerCapture(event.pointerId);
@@ -539,20 +592,16 @@ function HuMap({
           <circle key={index} cx={dot.x} cy={dot.y} r={dot.r} fill="#7a1408" opacity="0.85" />
         ))}
 
-        {lineA && lineB ? (
+        {polyScreen.length > 1 ? (
           <g>
-            <line x1={lineA[0]} y1={lineA[1]} x2={lineB[0]} y2={lineB[1]} stroke="#c0392b" strokeWidth="3" strokeLinecap="round" />
-            <line
-              x1={lineA[0]}
-              y1={lineA[1]}
-              x2={lineB[0]}
-              y2={lineB[1]}
-              stroke="#ffd7d0"
-              strokeWidth="1"
-              strokeDasharray="6 5"
-            />
-            <circle cx={lineA[0]} cy={lineA[1]} r="7" fill="#fffdf6" stroke="#c0392b" strokeWidth="2" style={{ cursor: 'grab' }} />
-            <circle cx={lineB[0]} cy={lineB[1]} r="7" fill="#fffdf6" stroke="#c0392b" strokeWidth="2" style={{ cursor: 'grab' }} />
+            <path d={linePathD} fill="none" stroke="#c0392b" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+            <path d={linePathD} fill="none" stroke="#ffd7d0" strokeWidth="1" strokeDasharray="6 5" />
+            {lineA ? (
+              <circle cx={lineA[0]} cy={lineA[1]} r="7" fill="#fffdf6" stroke="#c0392b" strokeWidth="2" style={{ cursor: 'grab' }} />
+            ) : null}
+            {lineB ? (
+              <circle cx={lineB[0]} cy={lineB[1]} r="7" fill="#fffdf6" stroke="#c0392b" strokeWidth="2" style={{ cursor: 'grab' }} />
+            ) : null}
           </g>
         ) : null}
 
@@ -573,7 +622,7 @@ function HuMap({
           </g>
         ) : null}
 
-        <text x="18" y="26" fontSize="12.5" fill={INK} className="cn8-label cn8-plain">
+        <text x={STAGE_W - 16} y={STAGE_H - 18} fontSize="12.5" fill={INK} textAnchor="end" className="cn8-label cn8-plain">
           拖动红线平移 · 拖两端圆点旋转 · {year} 年人口密度
         </text>
     </svg>
@@ -583,24 +632,28 @@ function HuMap({
 // ───────────────────────── 步骤 3：两省对比 ─────────────────────────
 function CompareMap({ proj, pair }: { proj: StageProj; pair: { a: string; b: string } }) {
   const mainland = useMemo(() => pointsToPath(proj, CHINA_MAIN, true), [proj]);
-  const ends = useMemo(() => huLineEnds(0, 0), []);
-  const lineA = proj.project(ends.a[0], ends.a[1]);
-  const lineB = proj.project(ends.b[0], ends.b[1]);
+  const lineD = useMemo(() => {
+    let d = '';
+    for (let i = 0; i < HU_POLY_POINTS; i += 1) {
+      const [lon, lat] = huLinePoint(i / (HU_POLY_POINTS - 1), 0, 0);
+      const at = proj.project(lon, lat);
+      if (at) d += `${i === 0 ? 'M' : 'L'}${at[0].toFixed(1)},${at[1].toFixed(1)}`;
+    }
+    return d;
+  }, [proj]);
   const defs = [PROVINCE_BY_ID.get(pair.a), PROVINCE_BY_ID.get(pair.b)].filter(
     (def): def is NonNullable<typeof def> => Boolean(def),
   );
 
   return (
-    <svg className="cn8-svg" viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} role="img" aria-label="两省人口密度对比">
+    <svg className="cn8-svg" viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} role="img" aria-label="两省人口密度对比" overflow="hidden">
       <rect x="0" y="0" width={STAGE_W} height={STAGE_H} fill={SEA} opacity="0.4" />
       <Graticule proj={proj} />
       <path d={mainland} fill={LAND} stroke="#6b5a44" strokeWidth="1.2" strokeLinejoin="round" />
       {CHINA_ISLANDS.map((ring, index) => (
         <path key={index} d={pointsToPath(proj, ring, true)} fill={LAND} stroke="#6b5a44" strokeWidth="0.9" />
       ))}
-      {lineA && lineB ? (
-        <line x1={lineA[0]} y1={lineA[1]} x2={lineB[0]} y2={lineB[1]} stroke="#c0392b" strokeWidth="2.4" strokeDasharray="8 5" />
-      ) : null}
+      <path d={lineD} fill="none" stroke="#c0392b" strokeWidth="2.4" strokeDasharray="8 5" strokeLinejoin="round" />
       {defs.map((def, index) => {
         const at = proj.project(def.lon, def.lat);
         if (!at) return null;
@@ -614,7 +667,7 @@ function CompareMap({ proj, pair }: { proj: StageProj; pair: { a: string; b: str
           </g>
         );
       })}
-      <text x="18" y="26" fontSize="12.5" fill={INK} className="cn8-label cn8-plain">
+      <text x={STAGE_W - 16} y={STAGE_H - 18} fontSize="12.5" fill={INK} textAnchor="end" className="cn8-label cn8-plain">
         胡焕庸线两侧的两省对比
       </text>
     </svg>
@@ -650,7 +703,10 @@ export default function HulineLab() {
     [pair.a, pair.b],
   );
   const pairDensities = useMemo(
-    () => pairDefs.map((def) => Math.round(popDensity(def.lon, def.lat, extra.censusYear))),
+    () =>
+      pairDefs.map(
+        (def) => PROVINCE_DENSITY[def.id] ?? Math.round(popDensity(def.lon, def.lat, extra.censusYear)),
+      ),
     [extra.censusYear, pairDefs],
   );
   const densityColorAt = useCallback(

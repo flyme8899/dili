@@ -33,7 +33,7 @@ const MAP_LEFT = 46;
 const MAP_TOP = 62;
 const MAP_W = 420;
 const MAP_H = 310;
-const PX_PER_CM = 34;
+const UNITS_PER_CM = 34;
 
 function clampPoint(value: Point): Point {
   return {
@@ -172,7 +172,7 @@ export default function ScaleLab() {
 
   const realMeters = (mapCm * denom) / 100;
   const screenCm =
-    Math.hypot(points.b.x - points.a.x, points.b.y - points.a.y) / PX_PER_CM;
+    Math.hypot(points.b.x - points.a.x, points.b.y - points.a.y) / UNITS_PER_CM;
   const measuredMeters = (screenCm * denom) / 100;
   const zoomExtent = 20 / zoom;
   const detailLevel = zoom / 10;
@@ -210,10 +210,10 @@ export default function ScaleLab() {
             <rect x="24" y="24" width="672" height="382" rx="12" fill="#fffdf6" stroke="#cdbfa8" />
             <text x="52" y="58" fontSize="14" fill="#2f261e">比例尺 = 图上距离 ÷ 实地距离</text>
             <g transform="translate(60 92)">
-              <line x1="0" y1="0" x2={mapCm * 42} y2="0" stroke="#b23a38" strokeWidth="4" />
+              <line x1="0" y1="0" x2={mapCm * UNITS_PER_CM} y2="0" stroke="#b23a38" strokeWidth="4" />
               <line x1="0" y1="-16" x2="0" y2="16" stroke="#b23a38" strokeWidth="2" />
-              <line x1={mapCm * 42} y1="-16" x2={mapCm * 42} y2="16" stroke="#b23a38" strokeWidth="2" />
-              <text x={mapCm * 21} y="-24" textAnchor="middle" fontSize="11" fill="#b23a38">图上 {mapCm.toFixed(1)} cm</text>
+              <line x1={mapCm * UNITS_PER_CM} y1="-16" x2={mapCm * UNITS_PER_CM} y2="16" stroke="#b23a38" strokeWidth="2" />
+              <text x={(mapCm * UNITS_PER_CM) / 2} y="-24" textAnchor="middle" fontSize="11" fill="#b23a38">图上 {mapCm.toFixed(1)} cm</text>
             </g>
             <g transform="translate(60 170)">
               <line x1="0" y1="0" x2="540" y2="0" stroke="#2b67a3" strokeWidth="3" strokeDasharray="8 7" />
@@ -307,7 +307,17 @@ export default function ScaleLab() {
             </g>
             <g transform="translate(52 386)">
               <path d="M0 0 L572 0" stroke="#6f6150" strokeWidth="1" />
-              <text x="0" y="16" fontSize="8" fill="#6f6150">屏幕上 1 cm ≈ {PX_PER_CM} px；A、B 的距离按这个比例换算。</text>
+              {Array.from({ length: 17 }, (_, index) => (
+                <path
+                  key={index}
+                  d={`M${index * UNITS_PER_CM} 0 V${index % 5 === 0 ? 8 : 4}`}
+                  stroke="#6f6150"
+                  strokeWidth="1"
+                />
+              ))}
+              <text x="0" y="20" fontSize="8" fill="#6f6150">
+                图面刻度：1 cm = {UNITS_PER_CM} 图面单位（固定，不随屏幕缩放变化）；A、B 的距离按这个刻度换算。
+              </text>
             </g>
           </g>
         ) : null}

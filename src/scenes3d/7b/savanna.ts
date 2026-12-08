@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   AFRICA_BOX,
   DEFAULT_CAM,
@@ -84,8 +84,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
     }),
   );
 
+  // 东西向竖直剖面（宽 = 沙盘宽，高 1.8），不再用水平巨板盖住全非
   const slicePlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(AFRICA_BOX.worldW * 1.05, AFRICA_BOX.worldD * 1.05),
+    new THREE.PlaneGeometry(AFRICA_BOX.worldW * 1.05, 1.8),
     new THREE.MeshStandardMaterial({
       color: '#88b8d8',
       transparent: true,
@@ -94,7 +95,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
       depthWrite: false,
     }),
   );
-  slicePlane.rotation.x = -Math.PI / 2;
   mapRoot.add(slicePlane);
 
   const field = new THREE.Group();
@@ -173,7 +173,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
     cam: { ...DEFAULT_CAM, far: 90 },
 
     poseKey(state) {
-      return `${resolveMode(state)}|${strOf(state, 'view', '')}|${numOf(state, 'month', 6)}`;
+      return `${resolveMode(state)}|${strOf(state, 'view', '')}`;
     },
 
     pose(state, viewKey) {
@@ -198,14 +198,16 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
       const inSerengeti = mode === 'serengeti';
       mapRoot.visible = !inSerengeti;
       serengetiRoot.visible = inSerengeti;
+      // 微缩模式隐藏地形，否则非洲地形会把塞伦盖蒂小景埋掉（穿模）
+      terrain.root.visible = !inSerengeti;
 
       const month = clampMonth(numOf(state, 'month', 6));
       grassMat.color.set(savannaGrassColor(month));
 
       const secLat = numOf(state, 'sectionLat', -2);
       const { z } = lonLatToXZ(AFRICA_BOX, 20, secLat);
-      slicePlane.position.set(0, terrain.sampleY(20, secLat) + 0.15, z);
-      slicePlane.visible = Math.abs(secLat + 2) < 18;
+      slicePlane.position.set(0, 0.9, z);
+      slicePlane.visible = !inSerengeti && state.step === 0;
 
       const showMig = boolOf(state, 'showMigration', true);
       herd.visible = showMig && inSerengeti;
@@ -268,6 +270,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
       herdMat.dispose();
       disposeObject3D(mapRoot);
       disposeObject3D(serengetiRoot);
+      releaseWorldResources(scene);
     },
   };
 

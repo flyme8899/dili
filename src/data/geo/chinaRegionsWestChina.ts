@@ -289,7 +289,7 @@ export const GRASS_GRID_FACTS: readonly string[] = [
 
 /** 西气东输（与 3D 场景 GAS_LINE1 / GAS_LINE2 坐标一致） */
 export const GAS_LINE_1: readonly LonLat[] = [
-  [87.6, 43.8],
+  [84.2, 41.3],
   [92, 42],
   [98, 40],
   [104, 38],
@@ -307,7 +307,7 @@ export const GAS_LINE_2: readonly LonLat[] = [
   [108, 33],
   [113, 30],
   [118, 28],
-  [121, 31],
+  [113.3, 23.1],
 ];
 
 export const GAS_LINES: readonly {
@@ -334,7 +334,7 @@ export const GAS_LINES: readonly {
     color: '#ffb347',
     path: GAS_LINE_2,
     from: '新疆',
-    to: '东南沿海',
+    to: '广州',
     note: '西起新疆霍尔果斯，进口中亚天然气，东到广州（线路为示意）。',
   },
 ];
@@ -455,21 +455,16 @@ export const PLATEAU_SOURCES: readonly {
 
 /** 3D 场景的铁路线（与 `RAIL_PATH` 一致，用于 railProgress 联动） */
 export const PLATEAU_RAIL_PATH: readonly LonLat[] = [
-  [94, 36],
-  [96, 35],
-  [98, 34],
-  [100, 33],
-  [101.5, 32],
-  [103, 31.5],
-  [104.5, 31],
-  [106, 30.5],
-  [108, 30.2],
-  [110.5, 30],
-  [112, 30],
-  [114, 30.5],
-  [116, 31],
-  [118.8, 32],
-  [121.5, 31.2],
+  [101.8, 36.6],
+  [99.5, 36.9],
+  [97.4, 37.3],
+  [95.8, 37],
+  [94.9, 36.4],
+  [93.3, 35.3],
+  [92.1, 34.2],
+  [91.1, 31.6],
+  [90.6, 30.3],
+  [91.1, 29.7],
 ];
 
 /** 青藏铁路（西宁—格尔木—拉萨） */

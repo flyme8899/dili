@@ -170,6 +170,13 @@
   align-items: center;
   line-height: 1.3;
   text-align: center;
+  padding: 4px 12px;
+  border: 1px solid rgba(47, 38, 30, 0.16);
+  border-radius: 6px;
+  background: rgba(255, 253, 246, 0.78);
+  color: var(--th-ink);
+  box-shadow: 0 6px 18px -14px rgba(30, 20, 10, 0.7);
+  backdrop-filter: blur(8px);
 }
 
 .th-title span {
@@ -180,6 +187,7 @@
 }
 
 .th-title b {
+  color: var(--th-ink);
   font-family: var(--song);
   font-size: 14px;
 }
@@ -325,6 +333,13 @@
   border-radius: 50%;
 }
 
+.th-legend i.dash {
+  width: 14px;
+  height: 0;
+  border-top: 2px dashed;
+  border-radius: 0;
+}
+
 .th-legend i.fill {
   height: 8px;
   opacity: 0.35;
@@ -384,12 +399,14 @@
 }
 
 .th-dock button {
+  flex: none;
   height: 32px;
   padding: 0 9px;
   border-radius: 4px;
   color: var(--th-ink);
   font-family: var(--sans);
   font-size: 9px;
+  white-space: nowrap;
 }
 
 .th-dock button:hover {
@@ -413,6 +430,13 @@
   padding: 2px;
   border-radius: 5px;
   background: rgba(47, 38, 30, 0.06);
+  max-width: min(46vw, 440px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.th-views::-webkit-scrollbar {
+  display: none;
 }
 
 .th-views button {
@@ -669,8 +693,7 @@
   transition: opacity 0.3s ease;
 }
 
-.theater.idle .th-chrome > :not(.th-top),
-.theater.idle .th-pull {
+.theater.idle .th-hint {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.5s ease;
@@ -740,6 +763,9 @@ body.theater-open {
     gap: 6px;
     min-height: calc(54px + var(--safe-top));
   }
+  .th-title {
+    padding: 3px 8px;
+  }
   .th-title span {
     display: none;
   }
@@ -795,7 +821,17 @@ body.theater-open {
   .th-dock button {
     height: 28px;
     padding: 0 7px;
-    font-size: 8px;
+    font-size: 8.5px;
+    white-space: nowrap;
+  }
+  .th-play {
+    min-width: auto;
+    padding: 0 9px !important;
+  }
+  .th-views {
+    max-width: none;
+    overflow-x: visible;
+    flex: none;
   }
   .th-views .long {
     display: none;
@@ -815,7 +851,8 @@ body.theater-open {
 
 @media (max-width: 420px) {
   .th-play {
-    min-width: 44px;
+    min-width: auto;
+    padding: 0 8px !important;
   }
   .th-mode {
     display: none;

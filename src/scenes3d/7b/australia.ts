@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   AU_BOX,
   DEFAULT_CAM,
@@ -23,6 +23,7 @@ import {
 
 export interface AustraliaState extends BaseLab3DState {
   sceneMode?: string;
+  sectionLat?: number;
   month?: number;
   showRainfall?: boolean;
   sheepBelt?: string;
@@ -42,11 +43,11 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AustraliaS
   farmRoot.position.set(8.5, 0, 1.5);
   farmRoot.visible = false;
 
+  // 纬线剖面：沿东西向展开的竖直切面（宽 = 沙盘宽，高 1.6），z 随剖面纬度变化
   const slicePlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.08, AU_BOX.worldD * 1.1),
-    new THREE.MeshStandardMaterial({ color: '#a8d0e8', transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
+    new THREE.PlaneGeometry(AU_BOX.worldW * 1.05, 1.6),
+    new THREE.MeshStandardMaterial({ color: '#a8d0e8', transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }),
   );
-  slicePlane.rotation.y = Math.PI / 2;
   mapRoot.add(slicePlane);
   updateSliceAtLat(-25);
 
@@ -123,8 +124,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AustraliaS
   let themeDark = isDarkTheme();
 
   function updateSliceAtLat(lat: number): void {
-    const { x } = lonLatToXZ(AU_BOX, 135, lat);
-    slicePlane.position.set(x, terrain.sampleY(135, lat) + 0.2, 0);
+    const { z } = lonLatToXZ(AU_BOX, 135, lat);
+    slicePlane.position.set(0, 0.85, z);
   }
 
   const resolveMode = (state: AustraliaState, viewKey?: string): 'continent' | 'farm' => {
@@ -142,7 +143,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AustraliaS
     cam: DEFAULT_CAM,
 
     poseKey(state) {
-      return `${resolveMode(state)}|${strOf(state, 'view', '')}|${numOf(state, 'month', 6)}`;
+      return `${resolveMode(state)}|${strOf(state, 'view', '')}`;
     },
 
     pose(state, viewKey) {
@@ -166,6 +167,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AustraliaS
       const onFarm = mode === 'farm';
       mapRoot.visible = !onFarm;
       farmRoot.visible = onFarm;
+      // 微缩模式隐藏地形，否则澳大利亚地形会把混合农场小景埋掉（穿模）
+      terrain.root.visible = !onFarm;
 
       const month = Math.max(1, Math.min(12, Math.round(numOf(state, 'month', 6))));
       const showRain = state.showRainfall !== false;
@@ -189,7 +192,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AustraliaS
         }
       }
 
-      updateSliceAtLat(-25);
+      updateSliceAtLat(numOf(state, 'sectionLat', -25));
+      slicePlane.visible = !onFarm && strOf(state, 'view', '') === 'slice';
     },
 
     labels(helper: World3DLabelHelper, state, alpha) {
@@ -213,6 +217,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AustraliaS
       terrain.dispose();
       disposeObject3D(mapRoot);
       disposeObject3D(farmRoot);
+      releaseWorldResources(scene);
     },
   };
 

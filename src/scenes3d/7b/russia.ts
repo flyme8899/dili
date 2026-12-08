@@ -3,7 +3,12 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import {
+  createWorldSceneModule,
+  releaseWorldResources,
+  type ThemedWorld3DDefinition,
+  type WorldHostContext,
+} from '@/components/three/worldHost';
 import {
   RUSSIA_REG,
   REGION_CAM,
@@ -66,7 +71,6 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RussiaState
   scene.add(terrain.root);
 
   const clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
-  host.renderer.localClippingEnabled = true;
   terrain.material.clippingPlanes = [clipPlane];
 
   const rivers = ['ob', 'yenisei', 'lena'] as const;
@@ -121,7 +125,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RussiaState
     }),
   );
   iceCap.rotation.x = -Math.PI / 2;
-  iceCap.position.y = terrain.sampleY(90, 72) + 0.05;
+  iceCap.position.y = 0.015;
   iceCap.position.z = -RUSSIA_REG.worldD * 0.38;
   scene.add(iceCap);
 
@@ -161,8 +165,8 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RussiaState
   );
   const lngPath: ReadonlyArray<readonly [number, number]> = [
     [70, 72],
-    [40, 70],
-    [15, 68],
+    [48, 71.5],
+    [29, 71],
   ];
   scene.add(lngShip);
 
@@ -174,7 +178,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RussiaState
     style: { bgTop: '#c8d8e8', bgBottom: '#e8ece8' },
     theme: { dark: { bgTop: '#0a1018', bgBottom: '#141c24', exposure: 0.74 } },
     cam: REGION_CAM,
-    poseKey: (s) => `${s.view ?? 'overview'}|${numOf(s, 'month', 7)}`,
+    poseKey: (s) => `${s.view ?? 'overview'}`,
     pose(state, view) {
       const v = view || strOf(state, 'view', 'overview');
       if (v === 'slice') return poseAtRegion(RUSSIA_REG, 90, 62, terrain.sampleY, { az: 0, el: 26, dist: 20 });
@@ -185,6 +189,10 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RussiaState
     update(state, _dt, elapsed) {
       applyTheme(document.documentElement.dataset.theme === 'dark');
       clipPlane.constant = latClipConstant(RUSSIA_REG, numOf(state, 'sectionLat', 60));
+      // 只在「纬线剖面」视角开剖剪并隐藏遮挡切口的托盘（worldHost 挂载时会复位 localClippingEnabled）
+      const slicing = strOf(state, 'view', 'overview') === 'slice';
+      host.renderer.localClippingEnabled = slicing;
+      terrain.tray.visible = !slicing;
 
       const month = numOf(state, 'month', 7);
       const iceFactor = month <= 4 || month >= 10 ? 1 : 1 - smoothstep(4, 8, month) * smoothstep(10, 8, month);
@@ -200,8 +208,9 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RussiaState
       const lon = a[0] + (b[0] - a[0]) * f;
       const lat = a[1] + (b[1] - a[1]) * f;
       const pos = lonLatToXZ(RUSSIA_REG, lon, lat);
+      const bPos = lonLatToXZ(RUSSIA_REG, b[0], b[1]);
       train.position.set(pos.x, terrain.sampleY(lon, lat) + 0.12, pos.z);
-      train.rotation.y = elapsed * 2;
+      train.rotation.y = Math.atan2(-(bPos.z - pos.z), bPos.x - pos.x);
 
       const layer = strOf(state, 'energyLayer', 'rail');
       railMesh.visible = layer === 'rail' || layer === 'all';
@@ -217,7 +226,9 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RussiaState
       const llon = la[0] + (lb[0] - la[0]) * lf;
       const llat = la[1] + (lb[1] - la[1]) * lf;
       const lpos = lonLatToXZ(RUSSIA_REG, llon, llat);
+      const lbPos = lonLatToXZ(RUSSIA_REG, lb[0], lb[1]);
       lngShip.position.set(lpos.x, terrain.sampleY(llon, llat) + 0.14, lpos.z);
+      lngShip.rotation.y = Math.atan2(-(lbPos.z - lpos.z), lbPos.x - lpos.x);
     },
     labels(helper: World3DLabelHelper, state, alpha) {
       helper.hand('title', '西低东高 · 北流大河与北极海冰', helper.VW * 0.5, helper.VH * 0.06, {
@@ -243,6 +254,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RussiaState
       host.renderer.localClippingEnabled = false;
       terrain.dispose();
       disposeMeshes(...disposables);
+      releaseWorldResources(scene);
     },
   };
 }

@@ -35,6 +35,17 @@ const VIEWS: readonly TheaterViewOption[] = [
 
 type SceneMode = 'continent' | 'farm';
 
+const SCENE_MODE_LABEL: Record<SceneMode, string> = {
+  continent: '澳大利亚大陆',
+  farm: '混合农场',
+};
+
+const SHEEP_BELT_LABEL: Record<string, string> = {
+  all: '全部',
+  sheep: '牧羊带',
+  wheat: '小麦/牧羊混合',
+};
+
 interface AuExtra extends Record<string, unknown> {
   sceneMode: SceneMode;
   month: number;
@@ -241,7 +252,7 @@ export default function AustraliaLab() {
           />
         </ControlSection>
         <ControlSection title="月份">
-          <TickSlider label="month" value={extra.month} min={1} max={12} step={1} unit="月" onChange={(v) => patch({ month: v })} />
+          <TickSlider label="月份" value={extra.month} min={1} max={12} step={1} unit="月" onChange={(v) => patch({ month: v })} />
         </ControlSection>
         <ControlSection title="牧羊 / 小麦带">
           <PresetPills
@@ -259,9 +270,9 @@ export default function AustraliaLab() {
           <ToggleSwitch checked={extra.mineLayer !== 'off'} onChange={(c) => patch({ mineLayer: c ? 'on' : 'off' })} label="铁矿铁路港口" />
         ) : null}
         <div className="n-readouts">
-          <Readout label="sceneMode" value={extra.sceneMode} tone="blue" />
-          <Readout label="sheepBelt" value={extra.sheepBelt} tone="green" />
-          <Readout label="mineLayer" value={extra.mineLayer} tone="amber" />
+          <Readout label="场景模式" value={SCENE_MODE_LABEL[extra.sceneMode]} tone="blue" />
+          <Readout label="牧羊带" value={SHEEP_BELT_LABEL[extra.sheepBelt] ?? extra.sheepBelt} tone="green" />
+          <Readout label="铁矿图层" value={extra.mineLayer === 'off' ? '隐藏' : '显示'} tone="amber" />
         </div>
         <NotesTail
           page={page}

@@ -9,7 +9,7 @@ import type {
   LabEngine3DBridge,
   World3DLabelHelper,
 } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   SANDBOX_CAM,
   addSandboxLights,
@@ -70,6 +70,40 @@ function layerOf(state: ResourcesState): Layer {
   if (filter === 'coal' || filter === 'oil' || filter === 'rare' || filter === 'marine') return filter;
   return 'all';
 }
+
+function siteIsRenewable(site: Site): boolean {
+  return site.layer === 'marine' && (site.kind === 'fishery' || site.kind === 'salt');
+}
+
+function siteMatchesCategory(site: Site, state: ResourcesState, layer: Layer): boolean {
+  const cf = strOf(state, 'categoryFilter', '');
+  if (cf === 'renew') return siteIsRenewable(site);
+  if (cf === 'non') return !siteIsRenewable(site);
+  return layer === 'all' || site.layer === layer;
+}
+
+const ROUTE_PATHS: Readonly<Record<string, ReadonlyArray<readonly [number, number]>>> = {
+  马六甲航线: [
+    [121.5, 31.2],
+    [122, 26],
+    [118, 18],
+    [108, 8],
+    [100, 2],
+  ],
+  太平洋航线: [
+    [121.5, 31.2],
+    [128, 34],
+    [145, 38],
+    [165, 42],
+    [180, 44],
+  ],
+};
+
+const ROUTE_LABELS: Readonly<Record<string, string>> = {
+  马六甲航线: '马六甲航线',
+  太平洋航线: '太平洋航线',
+  '': '隐藏航线',
+};
 
 function makePillar(color: string, h: number): THREE.Mesh {
   const mesh = new THREE.Mesh(
@@ -157,16 +191,12 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<ResourcesS
     entries.push({ site, root, baseY: y0 });
   }
 
-  // 远洋航线
-  const routePts = [
-    new THREE.Vector3(lonToX(121.5), 0.15, latToZ(31.2)),
-    new THREE.Vector3(lonToX(122), 0.12, latToZ(26)),
-    new THREE.Vector3(lonToX(118), 0.1, latToZ(18)),
-    new THREE.Vector3(lonToX(108), 0.1, latToZ(8)),
-    new THREE.Vector3(lonToX(100), 0.08, latToZ(2)),
-  ];
-  const routeCurve = new THREE.CatmullRomCurve3(routePts);
-  const routeGeo = new THREE.TubeGeometry(routeCurve, 48, 0.025, 5, false);
+  const routePtsToVectors = (pts: ReadonlyArray<readonly [number, number]>): THREE.Vector3[] =>
+    pts.map(([lon, lat], i) => new THREE.Vector3(lonToX(lon), 0.1 + (pts.length - i) * 0.01, latToZ(lat)));
+
+  let routeCurve = new THREE.CatmullRomCurve3(routePtsToVectors(ROUTE_PATHS['马六甲航线']));
+  let routeGeo = new THREE.TubeGeometry(routeCurve, 48, 0.025, 5, false);
+  let lastRouteKey = '马六甲航线';
   const routeMat = new THREE.MeshStandardMaterial({
     color: '#2b67a3',
     emissive: '#2b67a3',
@@ -209,8 +239,21 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<ResourcesS
         terrain.material.uniforms.uDark.value = dark ? 1 : 0;
       }
       const layer = layerOf(state);
+      const routeKey = strOf(state, 'routeKey', '马六甲航线');
+      if (routeKey !== lastRouteKey) {
+        lastRouteKey = routeKey;
+        const path = ROUTE_PATHS[routeKey] ?? (routeKey === '' ? [] : ROUTE_PATHS['马六甲航线']);
+        routeCurve = new THREE.CatmullRomCurve3(
+          path.length ? routePtsToVectors(path) : [new THREE.Vector3(), new THREE.Vector3()],
+        );
+        route.geometry.dispose();
+        routeGeo.dispose();
+        routeGeo = new THREE.TubeGeometry(routeCurve, 48, 0.025, 5, false);
+        route.geometry = routeGeo;
+      }
+
       for (const entry of entries) {
-        const show = layer === 'all' || entry.site.layer === layer;
+        const show = siteMatchesCategory(entry.site, state, layer);
         entry.root.visible = show;
         if (show) {
           const cur = pop.get(entry.site.id) ?? 0;
@@ -225,8 +268,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<ResourcesS
         }
       }
 
-      const routeKey = strOf(state, 'routeKey', 'malacca');
-      route.visible = layer === 'all' || layer === 'marine' || routeKey !== '';
+      route.visible = (layer === 'all' || layer === 'marine' || routeKey !== '') && routeKey !== '';
       const t = (((elapsed * 0.08) % 1) + 1) % 1;
       const p = routeCurve.getPointAt(t);
       const tan = routeCurve.getTangentAt(t);
@@ -247,6 +289,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<ResourcesS
     },
     labels(helper: World3DLabelHelper, state: ResourcesState, alpha: number) {
       const layer = layerOf(state);
+      const routeKey = strOf(state, 'routeKey', '马六甲航线');
       const titles: Record<Layer, string> = {
         all: '自然资源立体分布 · 切换图层看煤 / 油气 / 三稀 / 海洋',
         coal: '煤炭资源 · 北多南少、西多东少',
@@ -267,7 +310,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<ResourcesS
       }
       if (route.visible) {
         const mid = helper.scr(routeCurve.getPointAt(0.55));
-        if (mid) helper.tag('route', strOf(state, 'routeKey', '马六甲航线'), mid.x, mid.y, {
+        if (mid) helper.tag('route', ROUTE_LABELS[routeKey] ?? routeKey, mid.x, mid.y, {
           key: '#2b67a3',
           op: alpha,
           size: 0.8,
@@ -304,6 +347,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<ResourcesS
           mats.forEach((m) => m.dispose());
         }
       });
+      releaseWorldResources(scene);
     },
   };
 }

@@ -133,7 +133,7 @@ const readExtra = (state: Parameters<typeof numOf>[0]): SolarExtra => ({
   missionId: strOf(state, 'missionId', 'none'),
 });
 
-const equilibriumTemp = (au: number, atm: number): number => 255.2 / Math.sqrt(au) + 33 * atm;
+const equilibriumTemp = (au: number, atm: number): number => 255.2 / Math.sqrt(au) - 273.15 + 33 * atm;
 
 function starField(seed: number): readonly [number, number, number][] {
   let value = seed >>> 0;
@@ -272,12 +272,20 @@ function SpaceStage({
             const def = PLANETS.find((item) => item.key === occupant);
             return (
               <g key={planet.key} onClick={() => onPlace(index)} className="so-slot">
-                <circle cx={x} cy={y} r={18} fill="#172238" stroke={occupant ? (def?.key === planet.key ? '#3d7a4f' : '#b23a38') : '#5e6b82'} strokeWidth="1.2" strokeDasharray={occupant ? undefined : '4 3'} />
+                <circle
+                  cx={x}
+                  cy={y}
+                  r={extra.realSize ? 9 + planet.radius * 0.62 : 18}
+                  fill="#172238"
+                  stroke={occupant ? (def?.key === planet.key ? '#3d7a4f' : '#b23a38') : '#5e6b82'}
+                  strokeWidth="1.2"
+                  strokeDasharray={occupant ? undefined : '4 3'}
+                />
                 <text x={x} y={y + 3} textAnchor="middle" fontSize="9" fill={occupant ? '#fff6e4' : '#8d9ab0'}>{occupant ? def?.name : index + 1}</text>
               </g>
             );
           })}
-          <text x="340" y="34" textAnchor="middle" fontSize="12" fill="#f1e6cf">把八颗行星拖回离太阳由近及远的八个座位</text>
+          <text x="340" y="34" textAnchor="middle" fontSize="12" fill="#f1e6cf">把八颗行星放回离太阳由近及远的八个座位</text>
           <text x="340" y="52" textAnchor="middle" fontSize="9" fill="#8fa0b8">按“水金地火木土天海”的顺序，点行星再点座位也可以</text>
           <g transform="translate(36 346)">
             {SHUFFLE.map((key, index) => {
@@ -291,7 +299,7 @@ function SpaceStage({
                   onPointerDown={() => !used && onSelectPlanet(key)}
                 >
                   <rect x="-32" y="-18" width="64" height="38" rx="8" fill={used ? '#172033' : '#1b2740'} stroke={selected === key ? '#e5b45a' : '#4b5a73'} />
-                  <circle cx="0" cy="-3" r={Math.max(3, planet.radius * 0.55)} fill={planet.color} opacity={used ? 0.25 : 1} />
+                  <circle cx="0" cy="-3" r={Math.max(3, planet.radius * (extra.realSize ? 1.05 : 0.55))} fill={planet.color} opacity={used ? 0.25 : 1} />
                   <text x="0" y="13" textAnchor="middle" fontSize="8.5" fill={used ? '#5d6a7f' : '#e8ddc6'}>{planet.name}</text>
                 </g>
               );
@@ -334,7 +342,7 @@ function SpaceStage({
                 <ellipse cx="340" cy="210" rx={rx} ry={ry} fill="none" stroke="#56647c" strokeWidth="0.7" opacity="0.55" />
                 {index === 0 ? (
                   <g>
-                    <path d={`M ${340 + rx - 6} 210 l -8 -4 l 0 8 z`} fill="#b23a38" />
+                    <path d={`M ${340 + rx - 6} 204 L ${340 + rx + 6} 204 L ${340 + rx} 216 Z`} fill="#b23a38" />
                     <text x={340 + rx + 4} y="204" fontSize="8" fill="#b23a38">公转方向</text>
                   </g>
                 ) : null}
@@ -422,7 +430,7 @@ function SpaceStage({
         </g>
         <g transform="translate(28 338)">
           <text x="0" y="0" fontSize="9" fill="#9aa8be">把地球拖近太阳：变热；拖远：变冷。再调大气，看温室效应。</text>
-          <text x="0" y="20" fontSize="8.5" fill="#d8b06a">公式：T ≈ 255.2 ÷ √(AU) + 33 × 大气系数（℃）</text>
+          <text x="0" y="20" fontSize="8.5" fill="#d8b06a">公式：T ≈ 255.2 ÷ √(AU) − 273.15 + 33 × 大气系数（℃）</text>
         </g>
         {extra.missionId !== 'none' ? (
           <g>
@@ -532,7 +540,7 @@ export default function SolarLab() {
           </ControlSection>
         ) : null}
         {state.step === 1 ? (
-          <ControlSection title="排座位挑战" note="拖动或点选">
+          <ControlSection title="排座位挑战" note="点行星，再点座位">
             <div className="so-tray-panel">
               {SHUFFLE.map((key) => {
                 const planet = PLANETS.find((item) => item.key === key)!;
@@ -618,9 +626,23 @@ export default function SolarLab() {
       notes={notes}
       stageFooter={<span className="so-footer-chip">{state.step === 1 ? '排座位挑战' : state.step === 3 ? '宜居带实验' : '实时联动 3D'}</span>}
       onTogglePlay={() => {
-        if (state.step === 2) patch({ orbitRun: !extra.orbitRun });
-        else if (state.step === 3) patch({ missionId: extra.missionId === 'none' ? 'tiangong' : extra.missionId === 'tiangong' ? 'change' : 'none' });
+        if (state.step === 3) {
+          patch({
+            missionId:
+              extra.missionId === 'none'
+                ? 'tiangong'
+                : extra.missionId === 'tiangong'
+                  ? 'change'
+                  : extra.missionId === 'change'
+                    ? 'tianwen'
+                    : 'none',
+          });
+        } else {
+          patch({ orbitRun: !extra.orbitRun });
+        }
       }}
+      playActive={state.step === 3 ? extra.missionId !== 'none' : extra.orbitRun}
+      playLabels={state.step === 3 ? ['演示航天', '切换任务'] : ['播放公转', '暂停公转']}
       zoomTitle="太阳系的座位表 · 矢量放大"
       theaterState={{ ...runtime.displayState, legend: LEGENDS[state.step] ?? LEGENDS[0] }}
     />

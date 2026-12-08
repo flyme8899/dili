@@ -980,17 +980,55 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
   const engine: LabEngine3DBridge<BaseLab3DState> = ctx.engine;
   const rawState = (): BaseLab3DState => engine.state;
 
-  // 内部经度（引擎未提供 cam.lam 时自管）
-  let lam = -140;
+  // 以 engine.state.cam.lam 为单一真相源：
+  // - 2D 书页 / 城市按钮 / 挑战按钮改写 engine.state.cam.lam 时，3D 立即跟随；
+  // - 3D 拖拽、自转、惯性、平滑转向或复位改写 lam 时，通过 writeLam 回写 engine.state.cam.lam，
+  //   连续运动中按 180ms / 3° 节流避免 2D 书页高频重渲染，结束/退场时立即落盘零偏差。
+  const engineCam = (): GlobeCam | null => {
+    const cam = rawState().cam as GlobeCam | undefined;
+    return cam && typeof cam === 'object' && typeof cam.lam === 'number' && Number.isFinite(cam.lam) ? cam : null;
+  };
+  const bootCam = engineCam();
+  let lam = bootCam ? bootCam.lam : -140;
+  let lastEngineLam = lam;
+  let lamOut = lam;
   let lamVelocity = 0;
   let lamFly: { from: number; to: number; t0: number; dur: number } | null = null;
+  let lastLamPushAt = 0;
+  let wasSpinning = false;
+  const writeLam = (nextLam: number, immediate = false): void => {
+    lam = nextLam;
+    const nowMs = performance.now();
+    if (!immediate && nowMs - lastLamPushAt < 180 && Math.abs(lam - lamOut) < 3) return;
+    if (Math.abs(lam - lamOut) < 1e-4 && lastEngineLam === lam) return;
+    lastLamPushAt = nowMs;
+    const cam = engineCam();
+    lastEngineLam = lam;
+    lamOut = lam;
+    engine.patchState?.({
+      cam: { lam, k: cam ? num(cam.k, 1) : 1, cy: cam ? num(cam.cy, 0.5) : 0.5, desk: cam ? num(cam.desk, 1) : 1 },
+    } as Partial<BaseLab3DState>);
+  };
   const stateOf = (): GlobeViewState => readState(rawState(), lam);
 
-  let vw = window.innerWidth;
-  let vh = window.innerHeight;
+  // 画布严格以 ctx.win.clientWidth / clientHeight 为基准（免疫入场 scale 动画放大干扰），
+  // 并以 100%×100% 贴合 .th-win，确保面板展开/收起全程 bufAR === cssAR（distortion = 1.000）。
+  let vw = 0;
+  let vh = 0;
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const measureWin = (): boolean => {
+    const nextW = ctx.win.clientWidth || Math.round(ctx.win.getBoundingClientRect().width) || window.innerWidth;
+    const nextH = ctx.win.clientHeight || Math.round(ctx.win.getBoundingClientRect().height) || window.innerHeight;
+    if (!nextW || !nextH) return false;
+    vw = nextW;
+    vh = nextH;
+    return true;
+  };
+  measureWin();
   renderer.setPixelRatio(dpr);
   renderer.setSize(vw, vh, false);
+  canvas.style.width = '100%';
+  canvas.style.height = '100%';
   canvas.style.opacity = '0';
   canvas.classList.remove('over-globe', 'grabbing', 'panning');
   const vig = ctx.win.querySelector('.th-vig');
@@ -1060,32 +1098,32 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
   };
 
   // 地球在屏幕上的位置与半径
-  const panelWidth = (): number => (vw <= 1120 ? clamp(vw * 0.31, 290, 336) : clamp(vw * 0.24, 330, 420));
+  // 注意：画布现在严格等于 .th-win，面板展开造成的收窄已由 CSS 的 right/bottom 完成，
+  // 因此这里不再重复扣除面板宽度（否则会二次留白）。
   const isNarrow = (): boolean => vw <= 760;
   const placement = (rect: { x: number; y: number; w: number; h: number }, panel: number): { gx: number; gy: number; R: number } => {
     if (isNarrow()) {
-      const h = rect.h * (1 - 0.5 * panel);
       return {
         gx: rect.x + rect.w / 2,
-        gy: rect.y + h * lerp(0.5, 0.5, panel),
-        R: Math.min(rect.w * 0.3, h * lerp(0.27, 0.34, panel)),
+        gy: rect.y + rect.h * 0.5,
+        R: Math.min(rect.w * 0.3, rect.h * lerp(0.3, 0.34, panel)),
       };
     }
-    const w = rect.w - panel * (panelWidth() + 18);
-    return { gx: rect.x + w / 2, gy: rect.y + rect.h * 0.5, R: Math.min(w * 0.3, rect.h * 0.27) };
+    return { gx: rect.x + rect.w / 2, gy: rect.y + rect.h * 0.5, R: Math.min(rect.w * 0.3, rect.h * 0.3) };
   };
   const projK = Math.tan(Math.asin(1 / D0)) / Math.tan((FOV / 2) * DEG);
   const offsetMatrix = new THREE.Matrix4();
   const applyProjection = (place: { gx: number; gy: number; R: number }, k: number): void => {
-    camera.aspect = vw / vh;
+    camera.aspect = vw / Math.max(1, vh);
     camera.updateProjectionMatrix();
     const scale = (place.R * k) / (vh / 2) / projK;
+    // place.gx / gy 统一为 .th-win 局部坐标，直接归一化为 NDC
     offsetMatrix.set(scale, 0, 0, (place.gx / vw) * 2 - 1, 0, scale, 0, 1 - (place.gy / vh) * 2, 0, 0, 1, 0, 0, 0, 0, 1);
     camera.projectionMatrix.premultiply(offsetMatrix);
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
   };
 
-  // 元素矩形
+  // 元素矩形（统一换算为 .th-win 局部坐标）
   const rectOf = (element: HTMLElement): { x: number; y: number; w: number; h: number } => {
     let x = 0;
     let y = 0;
@@ -1097,7 +1135,11 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
   };
   const fullRect = (): { x: number; y: number; w: number; h: number } => ({ x: 0, y: 0, w: vw, h: vh });
   const bookStage = ctx.bookStage;
-  const bookRect = (): { x: number; y: number; w: number; h: number } => rectOf(bookStage);
+  const bookRect = (): { x: number; y: number; w: number; h: number } => {
+    const b = bookStage.getBoundingClientRect();
+    const w = ctx.win.getBoundingClientRect();
+    return { x: b.left - w.left, y: b.top - w.top, w: b.width, h: b.height };
+  };
   const root = bookStage.closest<HTMLElement>('#root') ?? document.getElementById('root');
   const winParent = ctx.win.parentElement;
 
@@ -1107,9 +1149,16 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
       root.style.transform = root.style.filter = root.style.transformOrigin = '';
       return;
     }
+    const pageH = window.innerHeight || vh;
+    if (window.innerWidth <= 760) {
+      root.style.transformOrigin = '50% 40%';
+      root.style.transform = `scale(${(1 - 0.05 * t).toFixed(4)})`;
+      root.style.filter = `blur(${(t * 2.4).toFixed(2)}px) brightness(${(1 - 0.2 * t).toFixed(3)})`;
+      return;
+    }
     const rect = rectOf(root);
-    root.style.transformOrigin = `50% ${(vh - rect.y).toFixed(0)}px`;
-    root.style.transform = `perspective(${Math.round(vh * 1.5)}px) translateY(${(t * 4).toFixed(2)}vh) rotateX(${(t * 64).toFixed(2)}deg) scale(${(1 - 0.06 * t).toFixed(4)})`;
+    root.style.transformOrigin = `50% ${(pageH - rect.y).toFixed(0)}px`;
+    root.style.transform = `perspective(${Math.round(pageH * 1.5)}px) translateY(${(t * 4).toFixed(2)}vh) rotateX(${(t * 64).toFixed(2)}deg) scale(${(1 - 0.06 * t).toFixed(4)})`;
     root.style.filter = `blur(${(t * 2.6).toFixed(2)}px) brightness(${(1 - 0.24 * t).toFixed(3)})`;
   };
   const mixRect = (
@@ -1134,11 +1183,20 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
   let enterFrom: Required<Pose> = { ...current };
   let enterTo: Required<Pose> = { ...current };
 
-  // 拾取
+  // 拾取（按 canvas 实际矩形换算 NDC，免疫入场缩放动画偏移）
   const tiltQuat = new THREE.Quaternion().setFromAxisAngle(new V3(0, 0, 1), TILT * DEG);
+  const clientToLocal = (clientX: number, clientY: number): [number, number] => {
+    const rect = canvas.getBoundingClientRect();
+    const rx = rect.width > 0 ? ((clientX - rect.left) / rect.width) * vw : clientX;
+    const ry = rect.height > 0 ? ((clientY - rect.top) / rect.height) * vh : clientY;
+    return [rx, ry];
+  };
   const rayAt = (x: number, y: number): { o: THREE.Vector3; d: THREE.Vector3 } => {
     const o = camera.position.clone();
-    const d = new V3((x / vw) * 2 - 1, 1 - (y / vh) * 2, 0.5).unproject(camera).sub(o).normalize();
+    const rect = canvas.getBoundingClientRect();
+    const nx = ((x - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+    const ny = 1 - ((y - rect.top) / Math.max(1, rect.height)) * 2;
+    const d = new V3(nx, ny, 0.5).unproject(camera).sub(o).normalize();
     return { o, d };
   };
   const scratch = new V3();
@@ -1253,7 +1311,8 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
         canvas.classList.toggle('over-globe', !!hit);
         if (hit && stateOf().key === 'grid') {
           const [lon, lat] = toLonLat(hit);
-          Object.assign(hover, { on: true, lon, lat, x: event.clientX, y: event.clientY, dirty: true });
+          const [lx, ly] = clientToLocal(event.clientX, event.clientY);
+          Object.assign(hover, { on: true, lon, lat, x: lx, y: ly, dirty: true });
         } else if (hover.on) {
           hover.on = false;
           hover.dirty = true;
@@ -1282,9 +1341,8 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
           const [lon] = toLonLat(hit);
           const delta = wrapLon(lon - (drag.grab ?? 0));
           if (Math.abs(delta) > 1e-4) {
-            lam += delta;
             lamVelocity = delta;
-            engine.spinBy?.(delta);
+            writeLam(lam + delta, false);
           }
         }
         drag.moved = Math.max(drag.moved, Math.hypot(event.clientX - drag.x0, event.clientY - drag.y0));
@@ -1321,6 +1379,7 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
     if (drag.kind === 'spin') {
       const now = performance.now();
       if (now - drag.last > 80) lamVelocity = 0;
+      writeLam(lam, true);
       engine.spinEnd?.(now - drag.last < 80);
       if (drag.moved < 6 && now - drag.t0 < 450) {
         const hit = pickGlobe(event.clientX, event.clientY, false);
@@ -1346,8 +1405,9 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
   );
 
   const zoomBy = (scale: number, cx: number, cy: number): void => {
+    const [lx, ly] = clientToLocal(cx, cy);
     goal.dist = clamp(goal.dist * scale, DIST[0], DIST[1]);
-    panZoom.about(goal.dist / current.dist, cx, cy);
+    panZoom.about(goal.dist / current.dist, lx, ly);
   };
   canvas.addEventListener(
     'wheel',
@@ -1712,6 +1772,10 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
     raf = requestAnimationFrame(frame);
     const dtMs = Math.min(64, now - lastFrame);
     lastFrame = now;
+    // 面板展开/收起过渡期间每帧校验 .th-win 实时尺寸，确保零滞后帧（bufAR/cssAR 恒等于 1.000）
+    const curW = ctx.win.clientWidth;
+    const curH = ctx.win.clientHeight;
+    if (curW > 0 && curH > 0 && (curW !== vw || curH !== vh)) resize();
     const view = stateOf();
     let dirty = false;
     if (hover.dirty) {
@@ -1729,9 +1793,26 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
       lastResetSeq = rawState().resetSeq;
       if (transition?.kind !== 'exit') {
         if (transition) transition.userCam = true;
-        lam = -140;
+        // 复位后的经度以 2D 引擎为准（引擎 reset 会重写 cam.lam），不再硬编码 -140
+        lam = engineCam()?.lam ?? -140;
+        lamVelocity = 0;
+        lamFly = null;
+        lastEngineLam = lam;
+        lamOut = lam;
         internalPin = null;
         flyTo(poseFor(rawState().view, true), 1000);
+      }
+    }
+
+    // 2D 书页（城市按钮 / 挑战按钮 / 书页拖拽）改写了 cam.lam：跟随它
+    {
+      const cam = engineCam();
+      if (cam && cam.lam !== lastEngineLam && !drag && !lamFly) {
+        lam = cam.lam;
+        lastEngineLam = cam.lam;
+        lamOut = cam.lam;
+        lamVelocity = 0;
+        dirty = true;
       }
     }
 
@@ -1746,21 +1827,34 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
     if (pinKey && pinT < 1) dirty = true;
 
     // 自转（自动旋转 / 惯性 / 平滑转向）
+    let flushLam = false;
     if (view.spin && !drag) {
       lam += (dtMs / 1000) * 14;
       dirty = true;
+      wasSpinning = true;
+    } else if (wasSpinning) {
+      wasSpinning = false;
+      flushLam = true;
     }
     if (lamFly) {
       const t = clamp((now - lamFly.t0) / lamFly.dur, 0, 1);
       lam = lerp(lamFly.from, lamFly.to, easeIO(t));
-      if (t >= 1) lamFly = null;
+      if (t >= 1) {
+        lamFly = null;
+        flushLam = true;
+      }
       dirty = true;
     } else if (!drag && Math.abs(lamVelocity) > 1e-3) {
       lam += lamVelocity;
       lamVelocity *= Math.exp(-dtMs / 220);
-      if (Math.abs(lamVelocity) < 0.02) lamVelocity = 0;
+      if (Math.abs(lamVelocity) < 0.02) {
+        lamVelocity = 0;
+        flushLam = true;
+      }
       dirty = true;
     }
+    // 单一真相源回写：持续自转/惯性期间节流，停止瞬间立即落盘
+    if (!drag && (flushLam || Math.abs(lam - lamOut) > 0.02)) writeLam(lam, flushLam);
 
     // 剖切 / 立体角状态机
     {
@@ -2118,14 +2212,22 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
   };
 
   const resize = (): void => {
-    vw = window.innerWidth;
-    vh = window.innerHeight;
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (!measureWin()) return;
+    dpr = nextDpr;
     renderer.setPixelRatio(dpr);
     renderer.setSize(vw, vh, false);
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    camera.aspect = vw / Math.max(1, vh);
+    camera.updateProjectionMatrix();
     lastSignature = '';
   };
   window.addEventListener('resize', resize, { signal });
+  // 面板展开/收起与 .th-win 入退场动画都会改尺寸（window.resize 不会触发），必须用 ResizeObserver 跟随
+  const winObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => resize()) : null;
+  winObserver?.observe(ctx.win);
+  ctx.win.addEventListener('transitionend', resize, { signal });
 
   const open = (): void => {
     enterFrom = poseFor(rawState().view, false);
@@ -2143,6 +2245,7 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
 
   const close = (done: () => void): void => {
     if (transition?.kind === 'exit') return;
+    writeLam(lam, true);
     engine.setPaused2d(false);
     fly = null;
     panGoal.px = panGoal.py = 0;
@@ -2169,8 +2272,10 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
     open,
     close,
     destroy() {
+      writeLam(lam, true);
       cancelAnimationFrame(raf);
       abort.abort();
+      winObserver?.disconnect();
       canvas.remove();
       canvas.classList.remove('over-globe', 'grabbing', 'panning');
       bookStage.classList.remove('lifted');

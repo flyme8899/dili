@@ -35,6 +35,12 @@ const VIEWS: readonly TheaterViewOption[] = [
 
 type SceneMode = 'earth' | 'brazil' | 'canopy';
 
+const SCENE_MODE_LABEL: Record<SceneMode, string> = {
+  earth: '星空地球',
+  brazil: '巴西地形',
+  canopy: '雨林垂直分层',
+};
+
 interface BrExtra extends Record<string, unknown> {
   sceneMode: SceneMode;
   canopyHeight: number;
@@ -135,22 +141,37 @@ export default function RainforestLab() {
   const stage = (
     <StageShell>
       {state.step === 0 ? (
-        <div className="w7c-panel">
-          <h5>半球与纬度位置（示意）</h5>
-          <svg viewBox="0 0 640 100" role="img">
-            <ellipse cx={320} cy={50} rx={200} ry={90} fill="none" stroke="#38a050" strokeWidth={2} />
-            <text x={280} y={54} fontSize="13" fill="#2f261e">
-              西半球 · 南半球主体
-            </text>
-          </svg>
-        </div>
+        <MapWrap legend={<MapLegend items={LEGENDS[0]} />}>
+          <RegionMap bounds={BRAZIL_BOUNDS} landPath={landPath} height={480}>
+            {({ proj }) => (
+              <>
+                <text x={proj.x(-55)} y={proj.y(2)} fontSize="14" fill="#2f261e" fontWeight="600">
+                  西半球 · 南半球
+                </text>
+                <ellipse
+                  cx={proj.x(-48)}
+                  cy={proj.y(-15)}
+                  rx={Math.abs(proj.x(-38) - proj.x(-58))}
+                  ry={Math.abs(proj.y(-8) - proj.y(-22))}
+                  fill="none"
+                  stroke="#38a050"
+                  strokeWidth={2.5}
+                  opacity={0.85}
+                />
+                <text x={proj.x(-62)} y={proj.y(-28)} fontSize="12" fill="#387838">
+                  亚马孙平原与巴西高原
+                </text>
+              </>
+            )}
+          </RegionMap>
+        </MapWrap>
       ) : (
         <MapWrap
           legend={<MapLegend items={LEGENDS[state.step] ?? LEGENDS[0]} />}
           readout={
             <MapReadout
               title={state.step === 3 ? '毁林年份' : '作物指标'}
-              value={state.step === 3 ? `${Math.round(extra.deforestYear)}` : extra.cropMetric}
+              value={state.step === 3 ? `${Math.round(extra.deforestYear)} 年` : BRAZIL_CROPS.find((c) => c.key === extra.cropMetric)?.name ?? '大豆'}
               sub={state.step === 3 ? `透光高度 ${round1(extra.canopyHeight)} m` : BRAZIL_CROPS.find((c) => c.key === extra.cropMetric)?.name}
             />
           }
@@ -253,7 +274,7 @@ export default function RainforestLab() {
         {state.step >= 3 ? (
           <>
             <TickSlider
-              label="canopyHeight"
+              label="树冠透光高度"
               value={extra.canopyHeight}
               min={0.5}
               max={4.5}
@@ -262,7 +283,7 @@ export default function RainforestLab() {
               onChange={(v) => patch({ canopyHeight: v, sceneMode: 'canopy' })}
             />
             <TickSlider
-              label="deforestYear"
+              label="毁林年份"
               value={extra.deforestYear}
               min={1975}
               max={2025}
@@ -280,9 +301,9 @@ export default function RainforestLab() {
           />
         ) : null}
         <div className="n-readouts">
-          <Readout label="sceneMode" value={extra.sceneMode} tone="blue" />
-          <Readout label="canopyHeight" value={`${round1(extra.canopyHeight)}`} unit="m" tone="green" />
-          <Readout label="deforestYear" value={`${Math.round(extra.deforestYear)}`} tone="amber" />
+          <Readout label="场景模式" value={SCENE_MODE_LABEL[extra.sceneMode]} tone="blue" />
+          <Readout label="树冠透光高度" value={`${round1(extra.canopyHeight)}`} unit="m" tone="green" />
+          <Readout label="毁林年份" value={`${Math.round(extra.deforestYear)}`} unit="年" tone="amber" />
         </div>
         <NotesTail
           page={page}

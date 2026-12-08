@@ -122,6 +122,17 @@ const PHENOLOGY = [
 
 /** 太阳赤纬（度） */
 const declination = (month: number): number => 23.44 * Math.sin((2 * Math.PI * (MONTH_DAY[month] - 81)) / 365);
+/** 月份（小数，0–12）→ 积日（平滑插值，12 月到次年 1 月跨年连续） */
+const dayOfYear = (month: number): number => {
+  const wrapped = ((month % 12) + 12) % 12;
+  const index = Math.floor(wrapped);
+  const fraction = wrapped - index;
+  const from = MONTH_DAY[index];
+  const to = index === 11 ? MONTH_DAY[0] + 365 : MONTH_DAY[index + 1];
+  return from + (to - from) * fraction;
+};
+/** 连续月份的太阳赤纬（度）：用于让正午太阳高度 / 影长随月份平滑过渡 */
+const declinationAt = (month: number): number => 23.44 * Math.sin((2 * Math.PI * (dayOfYear(month) - 81)) / 365);
 
 function softDot(color: string): THREE.CanvasTexture {
   const [canvas, ctx] = canvas2d(64, 64);
@@ -518,6 +529,11 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
   let currentCity: CityClimate = CITIES.beijing;
   let currentCompare: CityClimate | null = null;
   let showAngle = true;
+  /** 平滑后的月份（0–12 小数），让太阳方位与影长连续变化而不是逐月跳变 */
+  let monthFloat = 6;
+  let currentMonthFloat = 6;
+  let lastMonthSeen = -1;
+  let lastMonthChangeAt = 0;
   const scratch = new THREE.Vector3();
   const scratchColor = new THREE.Color();
 
@@ -557,9 +573,19 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
         fill.intensity = nowDark ? 0.3 : 0.55;
         scene.environmentIntensity = nowDark ? 0.22 : 0.34;
       }
-      const month = state.play
-        ? Math.floor(elapsed / 2.2) % 12
-        : clamp(Math.round(numOf(state, 'month', 6)) - 1, 0, 11);
+      // 月份以 2D 状态为准（2D 的 play 定时器每 2.2s 推进一次，3D 打开时仍在跑），
+      // 不再用 elapsed 自推月份（否则 3D 与 2D 月份不同步）。
+      const stateMonth = clamp(Math.round(numOf(state, 'month', 7)), 1, 12);
+      if (stateMonth !== lastMonthSeen) {
+        lastMonthSeen = stateMonth;
+        lastMonthChangeAt = performance.now();
+      }
+      const month = clamp(lastMonthSeen - 1, 0, 11);
+      // 圆形最短路径阻尼逼近
+      let monthDelta = month - monthFloat;
+      monthDelta = ((monthDelta + 6) % 12 + 12) % 12 - 6;
+      monthFloat = (((monthFloat + monthDelta * (1 - Math.exp(-dt * 4.5))) % 12) + 12) % 12;
+      currentMonthFloat = monthFloat;
       const city = cityOf(state);
       const compare = compareOf(state);
       const showSunAngle = boolOf(state, 'showSunAngle', true);
@@ -569,7 +595,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       showAngle = showSunAngle;
 
       // ── 太阳几何 ──
-      const delta = declination(month);
+      const delta = declinationAt(monthFloat);
       const altitude = 90 - Math.abs(city.lat - delta);
       const altitudeRad = altitude * DEG;
       const sunDir = scratch.set(0, Math.sin(altitudeRad), Math.cos(altitudeRad)).clone();
@@ -715,7 +741,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       };
       const month = currentMonth;
       const city = currentCity;
-      const delta = declination(month);
+      const delta = declinationAt(currentMonthFloat);
       const altitude = 90 - Math.abs(city.lat - delta);
       const shadowLength = GNOMON_H / Math.max(0.15, Math.tan(altitude * DEG));
       tag('sun', `正午太阳高度 ${altitude.toFixed(1)}°`, sunBall.position.clone().add(new THREE.Vector3(0, 1.6, 0)), '#c9771a', 0.9);

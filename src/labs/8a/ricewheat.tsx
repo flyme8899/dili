@@ -186,8 +186,8 @@ function GreenhouseSketch({
   const h = 400;
   const plantH = 30 + growth * 60;
   return (
-    <div className={`cn8-stage${paused ? ' is-paused' : ''}`}>
-      <svg className="cn8-svg" viewBox={`0 0 ${w} ${h}`} role="img" aria-label="智能温室剖面示意">
+    <div className={`cn8c-stage${paused ? ' is-paused' : ''}`}>
+      <svg className="cn8c-svg" viewBox={`0 0 ${w} ${h}`} role="img" aria-label="智能温室剖面示意">
         <rect x="0" y="0" width={w} height={h} fill="#eef4ea" />
         <rect x="0" y={h - 60} width={w} height="60" fill="#d8d2c4" />
         {/* 玻璃穹顶 */}
@@ -235,12 +235,12 @@ function GreenhouseSketch({
             r="2.6"
             fill="#4ac8ff"
             opacity={0.3 + Math.min(0.6, Math.abs(temp - 24) / 30)}
-            className="cn8-pulse"
+            className="cn8c-pulse"
           />
         ))}
         {/* 传感器 */}
         <rect x="530" y="250" width="14" height="60" rx="3" fill="#e8eef4" stroke="#4ac8ff" strokeWidth="1.4" />
-        <circle cx="537" cy="244" r="6" fill="#4ac8ff" className="cn8-pulse" />
+        <circle cx="537" cy="244" r="6" fill="#4ac8ff" className="cn8c-pulse" />
         <text x="537" y="330" textAnchor="middle" fontSize="9.5" fill="#2b67a3" fontFamily='"Noto Serif SC", serif'>
           温湿光 / CO₂ 传感器
         </text>
@@ -335,7 +335,10 @@ export default function RiceWheatLab() {
       const ok = crop.zones.includes(zoneKey);
       patch({
         placed: { ...extra.placed, [cropKey]: zoneKey },
-        cropLayer: cropKey === 'rice' ? 'rice' : cropKey === 'wheat' ? 'wheat' : extra.cropLayer,
+        cropLayer:
+          cropKey === 'rice' || cropKey === 'wheat'
+            ? 'ricewheat'
+            : extra.cropLayer,
       });
       setFeedback(
         ok
@@ -462,7 +465,7 @@ export default function RiceWheatLab() {
             return (
               <g
                 key={zone.key}
-                className="cn8-zone"
+                className="cn8c-zone"
                 onClick={() => (extra.selCrop ? placeCrop(extra.selCrop, zone.key) : patch({ cropLayer: zone.kind }))}
               >
                 <rect
@@ -588,7 +591,7 @@ export default function RiceWheatLab() {
               unit=" 月"
               onChange={(value) => patch({ month: value })}
             />
-            <div className="cn8-card">
+            <div className="cn8c-card">
               {AGRI_CALENDAR.map((band) => (
                 <p key={band.key} style={{ margin: '4px 0' }}>
                   <b style={{ color: band.color }}>{band.name}</b>
@@ -605,7 +608,7 @@ export default function RiceWheatLab() {
 
         {state.step === 1 ? (
           <ControlSection title="把作物拖到产区" note={`已放 ${placedCount} / ${CROPS.length}，对 ${correctCount} 个`}>
-            <p className="cn8-hint">拖动地图下方的作物标签到产区色块；也可以先点作物，再点产区。</p>
+            <p className="cn8c-hint">拖动地图下方的作物标签到产区色块；也可以先点作物，再点产区。</p>
             <PresetPills
               items={CROPS.map((crop) => ({ key: crop.key, label: crop.name }))}
               active={extra.selCrop}
@@ -619,7 +622,7 @@ export default function RiceWheatLab() {
             <KeyValue
               items={CROP_ZONES.slice(0, 4).map((zone) => [zone.name, `${zone.land} · ${zone.crops.join('、')}`])}
             />
-            <button type="button" className="cn8-pill" onClick={() => patch({ placed: {}, selCrop: '' })}>
+            <button type="button" className="cn8c-pill" onClick={() => patch({ placed: {}, selCrop: '' })}>
               重新开始
             </button>
           </ControlSection>

@@ -137,6 +137,41 @@ const BELT_CENTERS: Record<BeltKey, readonly [number, number]> = {
   west: [104.0, 36.0],
 };
 
+const BASE_LABEL_DY: Record<BeltKey, number> = {
+  liaozhongnan: -46,
+  jingjintang: -52,
+  huninghang: -50,
+  zhusanjiao: 38,
+  changjiang: -38,
+  west: -34,
+};
+
+const SITE_LABEL_DY: Record<string, number> = {
+  beijing: -16,
+  tianjin: 14,
+  tangshan: -14,
+  shanghai: -14,
+  suzhou: 15,
+  hangzhou: 16,
+  ningbo: -13,
+  guangzhou: -15,
+  dongguan: 14,
+  shenzhen: -17,
+  dalian: -13,
+  shenyang: 14,
+};
+
+const EDW_LABEL_DY: Record<string, number> = {
+  jingjinji: -24,
+  csj: 24,
+  yuegangao: 26,
+  lucheng: -24,
+  neimeng: -24,
+  guizhou: 24,
+  gansu: -24,
+  ningxia: -24,
+};
+
 function siteVisible(site: IndustrySite, filter: BeltFilter): boolean {
   if (filter === 'all') return true;
   if (filter === 'coastal') return site.belt !== 'changjiang' && site.belt !== 'west';
@@ -182,7 +217,7 @@ function ChainDiagram({ chainKey, step }: { chainKey: 'steel' | 'oil'; step: num
   const w = 330;
   const h = 132;
   return (
-    <g className="cn8-chain">
+    <g className="cn8c-chain">
       <rect x="0" y="0" width={w} height={h} rx="10" fill="#fffdf6" stroke="#8a7c68" strokeWidth="1" />
       <text x="14" y="22" fontSize="12" fill="#2f261e" fontFamily='"Noto Serif SC", serif'>
         {chain.name}：开采 → 加工 → 再加工
@@ -212,7 +247,7 @@ function ChainDiagram({ chainKey, step }: { chainKey: 'steel' | 'oil'; step: num
               {stage.place}
             </text>
             {index < chain.stages.length - 1 ? (
-              <path d={`M${x + 94},64 L${x + 102},64`} stroke="#8a7c68" strokeWidth="2" markerEnd="url(#cn8-arrow)" />
+              <path d={`M${x + 94},64 L${x + 102},64`} stroke="#8a7c68" strokeWidth="2" markerEnd="url(#cn8c-arrow)" />
             ) : null}
           </g>
         );
@@ -322,7 +357,7 @@ export default function IndustryLab() {
     <>
       <ChinaStage proj={proj} paused={paused2d} onPick={(lon, lat) => handlePick(lon, lat)}>
         <defs>
-          <marker id="cn8-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <marker id="cn8c-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" fill="#8a7c68" />
           </marker>
         </defs>
@@ -335,14 +370,14 @@ export default function IndustryLab() {
           return (
             <g key={base.key} opacity={on ? 1 : 0.25}>
               <ellipse cx={x} cy={y} rx="44" ry="30" fill={base.color} opacity="0.16" stroke={base.color} strokeWidth="1.4" strokeDasharray="6 4" />
-              <MapLabel x={x} y={y} text={base.name} color={base.color} size={10.5} anchor="middle" dy={-34} weight={700} />
+              <MapLabel x={x} y={y} text={base.name} color={base.color} size={10.5} anchor="middle" dy={BASE_LABEL_DY[base.key]} weight={700} />
             </g>
           );
         })}
 
         {/* 东数西算枢纽与数据弧 */}
         {extra.showEastDataWest ? (
-          <g className="cn8-edw">
+          <g className="cn8c-edw">
             {EDW_LINKS.map(([a, b]) => {
               const from = EDW_HUBS.find((hub) => hub.key === a);
               const to = EDW_HUBS.find((hub) => hub.key === b);
@@ -358,7 +393,7 @@ export default function IndustryLab() {
                   fill="none"
                   stroke="#5ec8ff"
                   strokeWidth="1.8"
-                  className="cn8-flow"
+                  className="cn8c-flow"
                   opacity={0.55 + 0.35 * Math.sin(clock * 2 + a.length)}
                 />
               );
@@ -373,7 +408,7 @@ export default function IndustryLab() {
                 color={hub.east ? '#2b67a3' : '#1f7a4a'}
                 dot={hub.east ? '#5aa0ff' : '#7dffb0'}
                 size={10}
-                dy={-8}
+                dy={EDW_LABEL_DY[hub.key] ?? -8}
               />
             ))}
           </g>
@@ -393,7 +428,7 @@ export default function IndustryLab() {
               color={on ? '#b23a38' : '#2f261e'}
               dot={siteColor(site.kind)}
               size={on ? 12 : 10}
-              dy={-7}
+              dy={SITE_LABEL_DY[site.key] ?? -7}
               active={on}
               onClick={() => handlePick(site.lon, site.lat, site.key)}
             />
@@ -555,7 +590,7 @@ export default function IndustryLab() {
                   {selectedSite.note}
                 </NoteBox>
               ) : (
-                <p className="cn8-hint">点地图上的城市可以选中厂址，3D 剧场会飞过去。</p>
+                <p className="cn8c-hint">点地图上的城市可以选中厂址，3D 剧场会飞过去。</p>
               )}
             </ControlSection>
           </>

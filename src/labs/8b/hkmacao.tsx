@@ -68,6 +68,17 @@ const VIEWS: readonly TheaterViewOption[] = [
 const MODES = ['pearlRiver', 'victoriaHarbor', 'bridgeTunnel'] as const;
 type HkMode = (typeof MODES)[number];
 
+/** 港澳组成标注避让：与深圳 / 珠海城市名、大屿山岛名同位，分置左右并错行 */
+const PART_LABEL: Record<string, { readonly dx: number; readonly dy: number; readonly anchor: 'start' | 'end' }> = {
+  hkisland: { dx: 12, dy: 12, anchor: 'start' },
+  kowloon: { dx: 12, dy: -4, anchor: 'start' },
+  newterritories: { dx: 12, dy: 4, anchor: 'start' },
+  lantau: { dx: -12, dy: 4, anchor: 'end' },
+  peninsula: { dx: 12, dy: -4, anchor: 'start' },
+  taipa: { dx: 12, dy: 4, anchor: 'start' },
+  coloane: { dx: 12, dy: 12, anchor: 'start' },
+};
+
 interface HkExtra extends Record<string, unknown> {
   sceneMode: HkMode;
   driveProgress: number;
@@ -200,11 +211,19 @@ export default function HkmacaoLab() {
   const [playing, setPlaying] = useState(false);
   const [partId, setPartId] = useState<string>('hkisland');
   const accRef = useRef(0);
+  const driveDir = useRef(1);
   const setPlayRef = useRef(engineApi.setPlay);
   setPlayRef.current = engineApi.setPlay;
   useEffect(() => {
     setPlayRef.current(playing);
   }, [playing]);
+
+  // 3D 剧场切视角时同步 2D 场景模式
+  useEffect(() => {
+    if (MODES.includes(state.view as HkMode) && state.view !== extra.sceneMode) {
+      patch({ sceneMode: state.view as HkMode });
+    }
+  }, [state.view, extra.sceneMode, patch]);
 
   const progress = extra.driveProgress;
   const year = extra.reclaimYear;
@@ -220,12 +239,26 @@ export default function HkmacaoLab() {
     [],
   );
   const activePart = allParts.find((p) => p.id === partId) ?? allParts[0];
+  /** 面板可见性：步骤或场景模式任一命中即显示（模式切换时 2D 舞台有反应） */
+  const showReturn = state.step === 0 || (extra.sceneMode === 'pearlRiver' && state.step > 1);
+  const showParts = state.step === 1 || (extra.sceneMode === 'pearlRiver' && state.step > 1);
+  const showHarbor = state.step === 2 || (extra.sceneMode === 'victoriaHarbor' && state.step !== 2);
+  const showBridge = state.step === 3 || (extra.sceneMode === 'bridgeTunnel' && state.step !== 3);
+  const showPartMarks = showParts;
 
   usePlayLoop(playing, (dt) => {
     accRef.current += dt;
     if (state.step === 3) {
-      const next = progress + dt * 0.14;
-      patch({ driveProgress: next > 1 ? 0 : next });
+      // 到香港口岸后原路返回，不再瞬移回珠澳口岸
+      let next = progress + driveDir.current * dt * 0.14;
+      if (next >= 1) {
+        next = 1;
+        driveDir.current = -1;
+      } else if (next <= 0) {
+        next = 0;
+        driveDir.current = 1;
+      }
+      patch({ driveProgress: next });
       return;
     }
     if (state.step === 2) {
@@ -320,9 +353,12 @@ export default function HkmacaoLab() {
                     d={`M${island.ring.map(([lon, lat]) => `${proj.x(lon).toFixed(1)},${proj.y(lat).toFixed(1)}`).join(' L')} Z`}
                     style={{ fill: island.side === 'hk' ? '#f6d9d0' : '#d8ecd8' }}
                   />
-                  <text className="cnb-note" x={proj.x(island.ring[0][0])} y={proj.y(island.ring[0][1]) - 4}>
-                    {island.name}
-                  </text>
+                  {/* 步骤 1 改用「港澳组成」标注；非组成模式下香港岛 / 氹仔岛名与香港 / 澳门城市名同位，留城市名 */}
+                  {showPartMarks || island.id === 'hkisland' || island.id === 'taipa' ? null : (
+                    <text className="cnb-note" x={proj.x(island.ring[0][0])} y={proj.y(island.ring[0][1]) - 4}>
+                      {island.name}
+                    </text>
+                  )}
                 </g>
               ))}
               {/* 东江 */}
@@ -354,9 +390,10 @@ export default function HkmacaoLab() {
                 </>
               ) : null}
               {/* 港澳组成 */}
-              {state.step === 1
+              {showPartMarks
                 ? allParts.map((part) => {
                     const on = part.id === partId;
+                    const place = PART_LABEL[part.id] ?? { dx: 12, dy: 4, anchor: 'start' as const };
                     return (
                       <g key={part.id} onClick={() => setPartId(part.id)} style={{ cursor: 'pointer' }}>
                         <circle
@@ -367,22 +404,44 @@ export default function HkmacaoLab() {
                           stroke="#fffdf6"
                           strokeWidth={1.4}
                         />
-                        <text className="cnb-city-label" x={proj.x(part.lon) + 12} y={proj.y(part.lat) + 4} fontWeight={on ? 600 : 400}>
+                        <text
+                          className="cnb-city-label"
+                          x={proj.x(part.lon) + place.dx}
+                          y={proj.y(part.lat) + place.dy}
+                          textAnchor={place.anchor}
+                          fontWeight={on ? 600 : 400}
+                        >
                           {part.name}
                         </text>
                       </g>
                     );
                   })
                 : null}
-              {/* 城市 */}
-              {GBA_CITIES.map((city) => (
-                <g key={city.id}>
-                  <circle className="cnb-city" cx={proj.x(city.lon)} cy={proj.y(city.lat)} r={3} />
-                  <text className="cnb-note" x={proj.x(city.lon) + 6} y={proj.y(city.lat) + 3}>
-                    {city.name}
-                  </text>
-                </g>
-              ))}
+              {/* 城市（超出画框的西岸城市贴左框标注，不出框） */}
+              {GBA_CITIES.map((city) => {
+                const x = proj.x(city.lon);
+                const y = proj.y(city.lat);
+                if (x < 0) {
+                  return (
+                    <g key={city.id}>
+                      <path d={`M10,${y.toFixed(1)} l-8,-5 l0,10 Z`} fill="#2f261e" />
+                      <text className="cnb-note" x={14} y={y + 4}>◀ {city.name}</text>
+                    </g>
+                  );
+                }
+                // 港澳组成模式下由「组成」标注，避免「香港」「九龙」「澳门」「澳门半岛」互相压字
+                const hidden = showPartMarks && (city.id === 'hongkong' || city.id === 'macao');
+                return (
+                  <g key={city.id}>
+                    <circle className="cnb-city" cx={x} cy={y} r={3} />
+                    {hidden ? null : (
+                      <text className="cnb-note" x={x + 6} y={y + 3}>
+                        {city.name}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
               {/* 港珠澳大桥 */}
               <path
                 d={HZMB_PATH.map((node, i) => `${i === 0 ? 'M' : 'L'}${proj.x(node.lon).toFixed(1)},${proj.y(node.lat).toFixed(1)}`).join(' ')}
@@ -400,7 +459,10 @@ export default function HkmacaoLab() {
                 strokeWidth={5}
                 strokeDasharray="8 6"
               />
-              {HZMB_PATH.map((node) => (
+              {HZMB_PATH.map((node) => {
+                // 只标当前行车区间两端节点，避免 7 个桥岛隧节点名互相压字
+                const near = Math.abs(node.p - progress) <= 0.14 || node.name === drive.node.name || node.name === drive.next.name;
+                return (
                 <g key={node.name}>
                   <circle
                     cx={proj.x(node.lon)}
@@ -410,13 +472,14 @@ export default function HkmacaoLab() {
                     stroke="#2f261e"
                     strokeWidth={1}
                   />
-                  {state.step === 3 ? (
+                  {showBridge && near ? (
                     <text className="cnb-note" x={proj.x(node.lon)} y={proj.y(node.lat) - 9} textAnchor="middle">
                       {node.name}
                     </text>
                   ) : null}
                 </g>
-              ))}
+                );
+              })}
               {/* 汽车与轮船 */}
               <g transform={`translate(${proj.x(drive.lon)},${proj.y(drive.lat)})`}>
                 <circle r={7} fill="#ff6a4a" stroke="#fffdf6" strokeWidth={1.4} />
@@ -434,7 +497,7 @@ export default function HkmacaoLab() {
         </LocalMap>
       </B8MapWrap>
 
-      {state.step === 0 ? (
+      {showReturn ? (
         <div className="cnb-grid2">
           <Panel title="回归祖国 · 一国两制">
             <KeyValue
@@ -452,7 +515,7 @@ export default function HkmacaoLab() {
         </div>
       ) : null}
 
-      {state.step === 1 ? (
+      {showParts ? (
         <div className="cnb-grid2">
           <Panel title="香港的组成（示意）">
             <table className="cnb-table">
@@ -497,7 +560,7 @@ export default function HkmacaoLab() {
         </div>
       ) : null}
 
-      {state.step === 2 ? (
+      {showHarbor ? (
         <div className="cnb-grid2">
           <Panel title={`香港“上天入海” · ${year} 年`}>
             <HarborDiagram year={year} />
@@ -515,7 +578,7 @@ export default function HkmacaoLab() {
         </div>
       ) : null}
 
-      {state.step === 3 ? (
+      {showBridge ? (
         <div className="cnb-grid2">
           <Panel title="港珠澳大桥 · 桥岛隧一体">
             <KeyValue items={HZMB_FACTS.map((fact) => [fact.label, fact.value])} />

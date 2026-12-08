@@ -11,6 +11,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -64,12 +65,13 @@ export function formatLon(lon: number): string {
 const STYLE_ID = 'cn8-stage-style';
 
 const CSS = `
-.cn8-stage{position:relative;z-index:2;flex:1;display:flex;flex-direction:column;gap:6px;min-height:430px;padding:2px 2px 10px;touch-action:none;user-select:none}
+.cn8-stage{position:relative;z-index:2;flex:1;display:flex;flex-direction:column;gap:6px;min-height:0;padding:2px 2px 10px;overflow:auto;user-select:none}
 .cn8-stage.paused{opacity:.45;filter:blur(1px)}
-.cn8-map{position:relative;width:100%;max-width:940px;margin:0 auto;aspect-ratio:900/640}
-.cn8-raster{position:absolute;inset:0;width:100%;height:100%;display:block;border-radius:6px}
-.cn8-svg{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible;touch-action:none}
+.cn8-map{position:relative;flex:0 0 auto;width:100%;max-width:940px;margin:0 auto;aspect-ratio:900/640}
+.cn8-raster{position:absolute;inset:0;width:100%;height:100%;display:block;aspect-ratio:900/640;object-fit:contain;border-radius:6px}
+.cn8-svg{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible}
 .cn8-svg.cn8-flow{position:static;height:auto}
+.cn8-svg.cn8-drag{touch-action:none}
 .cn8-label{font-family:var(--hand,"LXGW WenKai Screen","Kaiti SC","STKaiti","KaiTi",cursive);paint-order:stroke;stroke:rgba(251,247,236,.78);stroke-width:2.6px;stroke-linejoin:round}
 .cn8-label.cn8-plain{stroke:none}
 .cn8-legend{position:absolute;z-index:3;top:2px;left:4px;display:grid;gap:3px;padding:7px 10px;border:1px solid var(--paper-edge);border-radius:8px;background:color-mix(in srgb,var(--surface) 88%,transparent);box-shadow:0 4px 12px rgba(60,44,24,.06);font-family:var(--sans);font-size:9px;color:var(--soft);pointer-events:none}
@@ -121,6 +123,12 @@ const CSS = `
 .mz-paper.is-custom .cn8-stage{pointer-events:none;min-height:0;padding:0}
 .mz-paper.is-custom .cn8-legend,.mz-paper.is-custom .cn8-hud{display:none}
 .mz-paper.is-custom .cn8-map{max-width:760px}
+@media (max-width:760px){.cn8-grid2{grid-template-columns:1fr}}
+@media (max-width:640px){
+  .cn8-stage{min-height:0;overflow:visible}
+  .cn8-legend{position:static;top:auto;left:auto;display:flex;flex-wrap:wrap;max-width:100%;pointer-events:auto}
+  .cn8-hud{gap:4px}
+}
 `;
 
 export function ensureChinaStyles(): void {
@@ -318,17 +326,25 @@ export function ChinaMapFrame({
   children: ReactNode;
   svgProps?: SVGProps<SVGSVGElement>;
 }) {
+  const clipId = `cn8-map-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const { className: svgClassName, ...restSvgProps }: SVGProps<SVGSVGElement> = svgProps ?? {};
+  const draggable = Boolean(restSvgProps.onPointerDown || restSvgProps.onPointerMove || restSvgProps.onTouchStart);
   return (
     <div className="cn8-map" style={{ aspectRatio: `${width} / ${height}` }}>
       {raster}
       <svg
-        className="cn8-svg"
+        className={`cn8-svg${draggable ? ' cn8-drag' : ''}${svgClassName ? ` ${svgClassName}` : ''}`}
         viewBox={`0 0 ${width} ${height}`}
         role="img"
         aria-label="中国地理底图"
-        {...svgProps}
+        {...restSvgProps}
       >
-        {children}
+        <defs>
+          <clipPath id={clipId}>
+            <rect x={0} y={0} width={width} height={height} rx={6} />
+          </clipPath>
+        </defs>
+        <g clipPath={`url(#${clipId})`}>{children}</g>
       </svg>
     </div>
   );
@@ -571,6 +587,10 @@ export function useChinaLesson(options: ChinaLessonOptions): ChinaLessonRuntime 
   );
   const patchRef = useRef(patch);
   patchRef.current = patch;
+  const setViewRef = useRef(engineApi.setView);
+  setViewRef.current = engineApi.setView;
+  const engineRef = useRef(engineApi.engine);
+  engineRef.current = engineApi.engine;
 
   const stepDefaultsRef = useRef(stepDefaults);
   stepDefaultsRef.current = stepDefaults;
@@ -601,14 +621,14 @@ export function useChinaLesson(options: ChinaLessonOptions): ChinaLessonRuntime 
     const { view, ...rest } = defaults as Record<string, unknown> & { view?: unknown };
     if (Object.keys(rest).length > 0) patchRef.current(rest);
     // view 是引擎基础字段（不在 extra 里），单独走 setView 才能触发 3D 相机飞行
-    if (typeof view === 'string' && view) engineApi.setView(view);
-  }, [engineApi, step]);
+    if (typeof view === 'string' && view) setViewRef.current(view);
+  }, [step]);
 
   const togglePlay = useCallback(() => {
     const handler = onPlayRef.current;
-    if (handler) handler(engineApi.engine.state.step);
-    else engineApi.engine.togglePlay?.();
-  }, [engineApi.engine]);
+    if (handler) handler(engineRef.current.state.step);
+    else engineRef.current.togglePlay?.();
+  }, []);
 
   useEffect(() => {
     const onKey = () => togglePlay();
@@ -617,16 +637,16 @@ export function useChinaLesson(options: ChinaLessonOptions): ChinaLessonRuntime 
   }, [togglePlay]);
 
   const reset = useCallback(() => {
-    engineApi.engine.reset();
+    engineRef.current.reset();
     setZoomOpen(false);
     setThinkOpen(false);
     onResetRef.current?.();
-  }, [engineApi.engine]);
+  }, []);
 
   const toggleTeacher = useCallback(() => {
-    if (engineApi.engine.state.teachVisible) engineApi.engine.closeTeacher();
+    if (engineRef.current.state.teachVisible) engineRef.current.closeTeacher();
     else engineApi.showTeacher();
-  }, [engineApi]);
+  }, [engineApi.showTeacher]);
 
   const merged = useMemo<LabEngine3DBridge<LabEngineState>>(() => {
     const extra = bridgeRef.current?.(engine) ?? {};

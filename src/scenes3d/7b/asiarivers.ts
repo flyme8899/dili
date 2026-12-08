@@ -3,8 +3,10 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
+  ASIA_D,
+  ASIA_W,
   SANDBOX_CAM,
   addSandboxLights,
   applySandboxTheme,
@@ -87,8 +89,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<Asiarivers
     riverMeshes.push(line);
   }
 
+  // 剖切面：竖直切墙。纬线剖面沿东西向（X）展开，经线剖面沿南北向（Z）展开
   const slicePlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(26, 20),
+    new THREE.PlaneGeometry(ASIA_W + 2, 4),
     new THREE.MeshBasicMaterial({
       color: '#ffeecc',
       transparent: true,
@@ -131,7 +134,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<Asiarivers
     style: { bgTop: '#d4e4f0', bgBottom: '#efe8dc' },
     theme: { dark: { bgTop: '#0f141c', bgBottom: '#182028', exposure: 0.82 } },
     cam: SANDBOX_CAM,
-    poseKey: (s) => `${s.view}|${strOf(s, 'sliceAxis', 'lat')}|${numOf(s, 'slicePos', 30)}`,
+    poseKey: (s) => `${s.view}|${strOf(s, 'sliceAxis', 'lat')}`,
     pose: (state, view) => defaultAsiaPose(view || state.view || 'overview'),
     update(state, dt, elapsed) {
       const dark = isDarkTheme();
@@ -144,27 +147,39 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<Asiarivers
       const pos = numOf(state, 'slicePos', axis === 'lon' ? 80 : 30);
       slicePlane.visible = state.view === 'slice';
       if (slicePlane.visible) {
-        slicePlane.rotation.y = axis === 'lon' ? 0 : Math.PI / 2;
-        const x = axis === 'lon' ? lonToX(pos) : 0;
-        const z = axis === 'lat' ? latToZ(pos) : 0;
-        slicePlane.position.set(x, 0.8, z);
+        // 以前 rotation 写反：纬线剖面（沿 X 展开）被转成了沿 Z，经线剖面反之
+        const alongX = axis === 'lat';
+        slicePlane.rotation.y = alongX ? 0 : Math.PI / 2;
+        slicePlane.scale.set(alongX ? 1 : (ASIA_D + 2) / (ASIA_W + 2), 1, 1);
+        const x = alongX ? 0 : lonToX(pos);
+        const z = alongX ? latToZ(pos) : 0;
+        slicePlane.position.set(x, 1.2, z);
       }
 
       riverGroup.visible = boolOf(state, 'showRivers', true);
       const month = numOf(state, 'month', 7);
       const summer = month >= 4 && month <= 9;
+      const step = numOf(state, 'step', 0);
+      const climateOverlay = boolOf(state, 'climateOverlay', false);
+      const ribbonsOn = state.view === 'monsoon' || step === 3 || climateOverlay;
       for (const line of ribbons) {
-        line.visible = state.view === 'monsoon' || summer;
+        line.visible = ribbonsOn;
         (line.material as THREE.LineBasicMaterial).color.set(summer ? '#3aa88a' : '#4a7db8');
       }
       let ri = 0;
       for (const line of ribbons) {
         if (!line.visible) continue;
         const posAttr = line.geometry.getAttribute('position') as THREE.BufferAttribute;
-        let lon = 75 + (ri % 12) * 4;
-        let lat = summer ? 8 + (ri % 8) : 42 - (ri % 10);
+        let lon = 75 + (ri % 12) * 4 + Math.sin(elapsed * 0.35 + ri) * 0.15;
+        let lat = (summer ? 8 + (ri % 8) : 42 - (ri % 10)) + Math.cos(elapsed * 0.28 + ri * 0.4) * 0.1;
         for (let s = 0; s < 24; s += 1) {
-          posAttr.setXYZ(s, lonToX(lon), terrain.sampleY(lon, lat) + 0.4, latToZ(lat));
+          const phase = elapsed * (summer ? 0.55 : -0.4) + s * 0.12 + ri;
+          posAttr.setXYZ(
+            s,
+            lonToX(lon + Math.sin(phase) * 0.25),
+            terrain.sampleY(lon, lat) + 0.4 + Math.sin(phase * 1.3) * 0.05,
+            latToZ(lat + Math.cos(phase) * 0.2),
+          );
           lon += summer ? 0.35 : -0.2;
           lat += summer ? 0.45 : -0.5;
         }
@@ -176,6 +191,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<Asiarivers
       if (pp && typeof pp.lon === 'number' && typeof pp.lat === 'number') {
         pourOrigin = { lon: pp.lon, lat: pp.lat };
         pour.visible = true;
+      } else if (pp === null) {
+        pourOrigin = null;
+        pour.visible = false;
       }
       if (pourOrigin && pour.visible) {
         pourT += dt;
@@ -238,6 +256,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<Asiarivers
       }
       slicePlane.geometry.dispose();
       (slicePlane.material as THREE.Material).dispose();
+      releaseWorldResources(scene);
     },
   };
 }

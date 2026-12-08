@@ -3,6 +3,10 @@
  * 严禁改为通用共享文件名，避免与并行 Wave 2-B/C 冲突。
  */
 import * as THREE from 'three';
+import { geoEquirectangular, geoPath } from 'd3-geo';
+import { feature } from 'topojson-client';
+import type { GeometryCollection, Topology } from 'topojson-specification';
+import land110m from 'world-atlas/land-110m.json';
 import { fbm, valueNoise } from '@/components/three/terrainUtils';
 import type { World3DPose } from '@/contracts/scene3d';
 
@@ -34,8 +38,12 @@ export const ASIA_LON1 = 150;
 export const ASIA_LAT0 = -10;
 export const ASIA_LAT1 = 55;
 export const ASIA_W = 24;
-export const ASIA_D = 18;
-export const HT_SCALE = 0.00105;
+/**
+ * 沙盘进深：按区域中心纬度 cos(latMid) 校正宽高比，
+ * 使东西向 1° 与南北向 1° 的实际长度一致（110°×cos22.5° : 65° ≈ 1.563）。
+ */
+export const ASIA_D = Number((ASIA_W / (((ASIA_LON1 - ASIA_LON0) * Math.cos(((ASIA_LAT0 + ASIA_LAT1) / 2) * (Math.PI / 180))) / (ASIA_LAT1 - ASIA_LAT0))).toFixed(2));
+export const HT_SCALE = 0.00058;
 
 export const lonToX = (lon: number): number => ((lon - ASIA_LON0) / (ASIA_LON1 - ASIA_LON0) - 0.5) * ASIA_W;
 export const latToZ = (lat: number): number => -((lat - ASIA_LAT0) / (ASIA_LAT1 - ASIA_LAT0) - 0.5) * ASIA_D;
@@ -52,20 +60,57 @@ export const SANDBOX_CAM = {
   az: [-180, 180] as [number, number],
 };
 
+// ─── 真实陆地掩码（world-atlas/land-110m · 2048×1024） ───
+const LAND_MASK_W = 2048;
+const LAND_MASK_H = 1024;
+let landMaskCache: Uint8Array | null = null;
+
+function landMaskData(): Uint8Array {
+  if (landMaskCache) return landMaskCache;
+  const canvas = document.createElement('canvas');
+  canvas.width = LAND_MASK_W;
+  canvas.height = LAND_MASK_H;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) {
+    landMaskCache = new Uint8Array(LAND_MASK_W * LAND_MASK_H);
+    return landMaskCache;
+  }
+  const topology = land110m as unknown as Topology<{ land: GeometryCollection }>;
+  const land = feature(topology, topology.objects.land);
+  const projection = geoEquirectangular()
+    .scale(LAND_MASK_W / (2 * Math.PI))
+    .translate([LAND_MASK_W / 2, LAND_MASK_H / 2])
+    .precision(0.2);
+  const path = geoPath(projection, ctx);
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  path(land as never);
+  ctx.fill();
+  const rgba = ctx.getImageData(0, 0, LAND_MASK_W, LAND_MASK_H).data;
+  const data = new Uint8Array(LAND_MASK_W * LAND_MASK_H);
+  for (let i = 0; i < data.length; i += 1) data[i] = rgba[i * 4] > 127 ? 255 : 0;
+  landMaskCache = data;
+  return data;
+}
+
+/** 全球陆地掩码 0–1（双线性采样） */
+export function worldLandMask(lon: number, lat: number): number {
+  const data = landMaskData();
+  const fx = Math.min(LAND_MASK_W - 1.001, Math.max(0, ((lon + 180) / 360) * LAND_MASK_W - 0.5));
+  const fy = Math.min(LAND_MASK_H - 1.001, Math.max(0, ((90 - lat) / 180) * LAND_MASK_H - 0.5));
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const tx = fx - x0;
+  const ty = fy - y0;
+  const at = (x: number, y: number): number => data[y * LAND_MASK_W + x] / 255;
+  const top = at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx;
+  const bottom = at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx;
+  return top * (1 - ty) + bottom * ty;
+}
+
 export function inAsiaLand(lon: number, lat: number): boolean {
   if (lon < ASIA_LON0 || lon > ASIA_LON1 || lat < ASIA_LAT0 || lat > ASIA_LAT1) return false;
-  if (lat < -5 && lon > 105 && lon < 130) return valueNoise(lon * 0.35, lat * 0.4) > 0.42;
-  if (lon > 42 && lon < 78 && lat > 10 && lat < 35) return true;
-  if (lon > 68 && lon < 92 && lat > 5 && lat < 38) return true;
-  if (lon > 95 && lon < 110 && lat > 20 && lat < 50) return true;
-  if (lon > 105 && lon < 125 && lat > 18 && lat < 42) return true;
-  if (lon > 118 && lon < 135 && lat > 38 && lat < 53) return true;
-  if (lon > 125 && lon < 145 && lat > 30 && lat < 52) return true;
-  if (lon > 130 && lon < 150 && lat > 42 && lat < 52) return lon < 142 || lat > 48;
-  if (lon > 50 && lon < 75 && lat > 35 && lat < 55) return true;
-  if (lon > 75 && lon < 92 && lat > 35 && lat < 48) return true;
-  if (lon > 88 && lon < 108 && lat > 32 && lat < 42) return true;
-  return false;
+  return worldLandMask(lon, lat) > 0.12;
 }
 
 /** 示意亚洲 DEM：中部高、四周低 */
@@ -172,13 +217,15 @@ export interface AsiaTerrainBundle {
 
 export function createAsiaTerrain(seg = 72, tint = '#c8d4b0'): AsiaTerrainBundle {
   const geo = new THREE.PlaneGeometry(ASIA_W, ASIA_D, seg, seg);
+  // 先把平面放平（法线朝 +Y），再写高程；否则高程会被后面的 rotateX 甩到 -Z，地形竖成墙
+  geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
   const heights = new Float32Array(pos.count);
 
   for (let i = 0; i < pos.count; i += 1) {
     const px = pos.getX(i);
-    const pz = pos.getY(i);
+    const pz = pos.getZ(i);
     const u = px / ASIA_W + 0.5;
     const v = -pz / ASIA_D + 0.5;
     const lon = ASIA_LON0 + u * (ASIA_LON1 - ASIA_LON0);
@@ -186,15 +233,21 @@ export function createAsiaTerrain(seg = 72, tint = '#c8d4b0'): AsiaTerrainBundle
     const h = asiaElevM(lon, lat);
     heights[i] = h;
     pos.setXYZ(i, px, elevToY(h), pz);
-    const t = smoothstep(0, 3500, Math.max(0, h));
-    const col = new THREE.Color(tint).lerp(new THREE.Color('#f0ece4'), t * 0.55);
-    if (h < 0) col.set('#4a7a98');
+    const col = new THREE.Color();
+    if (h < 0) {
+      col.set('#4a7a98');
+    } else {
+      const low = new THREE.Color(tint === '#c8d4b0' ? '#8eb86e' : tint);
+      const mid = new THREE.Color('#c8aa70');
+      const high = new THREE.Color('#9e8468');
+      const snow = new THREE.Color('#efeae0');
+      col.copy(low).lerp(mid, smoothstep(200, 1800, h)).lerp(high, smoothstep(1800, 3800, h)).lerp(snow, smoothstep(4000, 5400, h));
+    }
     colors[i * 3] = col.r;
     colors[i * 3 + 1] = col.g;
     colors[i * 3 + 2] = col.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.rotateX(-Math.PI / 2);
   geo.computeVertexNormals();
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -229,7 +282,7 @@ export function defaultAsiaPose(view: string, lift = 1): World3DPose {
     case 'westAsia':
       return { target: at(55, 32, 0.3), az: -28, el: 36, dist: 17 };
     case 'slice':
-      return { target: at(90, 30, 0.5), az: 90, el: 28, dist: 14 };
+      return { target: at(95, 30, 0.5), az: 16, el: 36, dist: 23 };
     case 'monsoon':
       return { target: at(105, 25, 0.45), az: 200, el: 34, dist: 20 };
     default:
@@ -321,11 +374,11 @@ export const SEA_COUNTRIES: readonly SeaCountry[] = [
 
 export function seaElevM(lon: number, lat: number): number {
   if (lon < SEA_EXT[0] || lon > SEA_EXT[2] || lat < SEA_EXT[1] || lat > SEA_EXT[3]) return -1;
-  let h = 80;
-  const indoArc = smoothstep(95, 110, lon) * smoothstep(-8, 6, lat);
-  h += indoArc * 800;
-  const indoIsl = valueNoise(lon * 0.8, lat * 0.7);
-  if (indoArc > 0.3 && indoIsl < 0.38) h = -40 - 60 * indoIsl;
+  const land = worldLandMask(lon, lat);
+  if (land < 0.08) {
+    return -40 - 60 * valueNoise(lon * 0.12, lat * 0.12);
+  }
+  let h = 80 + land * 120;
   const thai = Math.exp(-(((lon - 100) / 4) ** 2 + ((lat - 16) / 5) ** 2)) * 2200;
   h = Math.max(h, thai);
   const annam = Math.exp(-(((lon - 105) / 3) ** 2 + ((lat - 14) / 4) ** 2)) * 1800;
@@ -348,7 +401,8 @@ export function aseanMembers(year: number): ReadonlySet<string> {
     out.add('MMR');
   }
   if (y >= 1999) out.add('KHM');
-  if (y >= 2002) out.add('TLS');
+  // 东帝汶 2022 年获准加入（2002 只是恢复独立），不能写 2002
+  if (y >= 2022) out.add('TLS');
   return out;
 }
 

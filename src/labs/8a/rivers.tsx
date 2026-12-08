@@ -233,12 +233,12 @@ function RiverProfileChart({ profile, boatT }: { profile: RiverProfile; boatT: n
 function HangingRiverDiagram({ silt }: { silt: number }) {
   const W = 640;
   const H = 240;
-  const xOf = (m: number) => W / 2 + m * 0.9;
+  const xOf = (m: number) => W / 2 + m * 0.75;
   const yOf = (elev: number) => 190 - elev * 6;
   const half = HANGING_RIVER.riverWidthM / 2;
   const bed = HANGING_RIVER.bedAboveGroundM + silt * 6;
-  const levee = HANGING_RIVER.leveeHeightM;
   const waterTop = bed + 2.4;
+  const levee = Math.max(HANGING_RIVER.leveeHeightM, waterTop + 1.2);
   const waterColor = `rgb(${Math.round(120 + silt * 80)},${Math.round(170 - silt * 40)},${Math.round(200 - silt * 120)})`;
   return (
     <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="黄河下游地上河横剖面">
@@ -254,11 +254,11 @@ function HangingRiverDiagram({ silt }: { silt: number }) {
       />
       {/* 堤防 */}
       <path
-        d={`M${xOf(-half - 70)},${yOf(0)} L${xOf(-half - 30)},${yOf(levee)} L${xOf(-half)},${yOf(levee)} L${xOf(-half + 12)},${yOf(0)} Z`}
+        d={`M${xOf(-half - 90)},${yOf(0)} L${xOf(-half - 56)},${yOf(levee)} L${xOf(-half - 12)},${yOf(levee)} L${xOf(-half + 6)},${yOf(0)} Z`}
         fill="#8a7a5a"
       />
       <path
-        d={`M${xOf(half + 70)},${yOf(0)} L${xOf(half + 30)},${yOf(levee)} L${xOf(half)},${yOf(levee)} L${xOf(half - 12)},${yOf(0)} Z`}
+        d={`M${xOf(half + 90)},${yOf(0)} L${xOf(half + 56)},${yOf(levee)} L${xOf(half + 12)},${yOf(levee)} L${xOf(half - 6)},${yOf(0)} Z`}
         fill="#8a7a5a"
       />
       {/* 含沙水流 */}
@@ -281,7 +281,7 @@ function HangingRiverDiagram({ silt }: { silt: number }) {
       <text x={xOf(0)} y={yOf(waterTop) - 8} fontSize="11" textAnchor="middle" fill="#2f261e">
         含沙水流
       </text>
-      <text x={xOf(-half - 50)} y={yOf(levee) - 8} fontSize="11" textAnchor="middle" fill="#2f261e">
+      <text x={xOf(-half - 34)} y={yOf(levee) - 8} fontSize="11" textAnchor="middle" fill="#2f261e">
         堤防
       </text>
       <text x={W - 8} y={24} fontSize="11" textAnchor="end" fill="#6f6150">

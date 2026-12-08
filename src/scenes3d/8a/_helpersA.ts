@@ -18,6 +18,8 @@ export const str = <T extends string>(value: unknown, fallback: T): T =>
 export const isDarkTheme = (): boolean =>
   typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark';
 
+const COS_LAT_35 = Math.cos((35 * Math.PI) / 180);
+
 /** 中国示意投影框（经纬度 → 沙盘世界坐标） */
 export const CN_BOX = {
   lon0: 73,
@@ -27,17 +29,21 @@ export const CN_BOX = {
   world: 28,
 } as const;
 
+/** 南北沙盘跨度：按 cos(35°) 校正等距圆柱东西/南北纵横比 */
+export const CN_SAND_DEPTH =
+  CN_BOX.world * ((CN_BOX.lat1 - CN_BOX.lat0) / ((CN_BOX.lon1 - CN_BOX.lon0) * COS_LAT_35));
+
 export function lonLatToSand(lon: number, lat: number): [number, number] {
   const u = (lon - CN_BOX.lon0) / (CN_BOX.lon1 - CN_BOX.lon0);
   const v = (lat - CN_BOX.lat0) / (CN_BOX.lat1 - CN_BOX.lat0);
   const x = (u - 0.5) * CN_BOX.world;
-  const z = (0.5 - v) * CN_BOX.world * 0.82;
+  const z = (0.5 - v) * CN_SAND_DEPTH;
   return [x, z];
 }
 
 export function sandToLonLat(x: number, z: number): [number, number] {
   const u = x / CN_BOX.world + 0.5;
-  const v = 0.5 - z / (CN_BOX.world * 0.82);
+  const v = 0.5 - z / CN_SAND_DEPTH;
   return [CN_BOX.lon0 + u * (CN_BOX.lon1 - CN_BOX.lon0), CN_BOX.lat0 + v * (CN_BOX.lat1 - CN_BOX.lat0)];
 }
 

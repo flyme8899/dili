@@ -10,11 +10,15 @@
  * 3D 联动（src/scenes3d/8b/regions.ts）：dividerLat / overlayLayer / selectedRegion / quizStep，
  * 视角 china / qinling / northwest / qinghai。
  */
-import { useCallback, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { geoPath } from 'd3-geo';
+import { feature } from 'topojson-client';
+import type { GeometryCollection, Topology } from 'topojson-specification';
+import land110m from 'world-atlas/land-110m.json';
 import type { LabEngine3DBridge, LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import { ControlSection, PresetPills, Readout, TickSlider } from '@/components/lab/ConsolePanel';
 import { pageBySlug } from '@/data/catalog';
-import { isInChina } from '@/data/geo/chinaBase';
+import { CHINA_ISLANDS, CHINA_MAIN, isInChina } from '@/data/geo/chinaBase';
 import { annualRainMm, chinaElevM, janTempC } from '@/data/geo/chinaClimate';
 import {
   CROSS_CHINA_ROUTE,
@@ -58,7 +62,9 @@ import {
   strOf,
   useChinaLesson,
   usePlayDriver,
+  type LonLat,
   type RasterColor,
+  type StageProj,
 } from './_china8bSharedA';
 
 const page = pageBySlug.get('regions')!;
@@ -109,16 +115,17 @@ const LEGENDS: Record<number, ReadonlyArray<LegendItem>> = {
     ['南方地区', '#6aaa78', 'fill'],
     ['西北地区', '#c4a86a', 'fill'],
     ['青藏地区', '#9ab8d8', 'fill'],
-    ['分界线', '#b23a38', 'line'],
+    ['秦岭—淮河', '#e07830', 'line'],
+    ['大兴安岭—长城', '#2b67a3', 'dash'],
+    ['昆仑山—横断山', '#7a4f9a', 'dash'],
   ],
   1: [
     ['秦岭—淮河（可拖动）', '#e07830', 'line'],
     ['1 月 0°C 等温线', '#b23a38', 'dash'],
-    ['400 毫米年等降水量线', '#2b67a3', 'dash'],
   ],
   2: [
     ['冷空气', '#5f9ad8', 'line'],
-    ['秦岭山体', '#8a7a68', 'fill'],
+    ['秦岭山体', '#c8b090', 'fill'],
     ['分界线', '#e07830', 'line'],
   ],
   3: [
@@ -126,6 +133,9 @@ const LEGENDS: Record<number, ReadonlyArray<LegendItem>> = {
     ['南方地区', '#6aaa78', 'fill'],
     ['西北地区', '#c4a86a', 'fill'],
     ['青藏地区', '#9ab8d8', 'fill'],
+    ['秦岭—淮河', '#e07830', 'line'],
+    ['大兴安岭—长城', '#2b67a3', 'dash'],
+    ['昆仑山—横断山', '#7a4f9a', 'dash'],
   ],
 };
 
@@ -152,6 +162,123 @@ const REGION_LABEL_AT: Record<GeoRegionKey, readonly [number, number]> = {
   southwest: [88, 31],
 };
 
+/**
+ * 境外陆地底色：world-atlas land-110m 投影后按「中国以外」裁切（evenodd），
+ * 避免境外陆地被栅格层涂成海色。只保留与图框经纬度范围相交的环，路径不冗余。
+ */
+function ForeignLand({ proj, width, height }: { proj: StageProj; width: number; height: number }) {
+  const clipId = `cn8b-foreign-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const { land, outside } = useMemo(() => {
+    const corners = [
+      [0, 0],
+      [width, 0],
+      [width, height],
+      [0, height],
+      [width / 2, 0],
+      [width / 2, height],
+      [0, height / 2],
+      [width, height / 2],
+    ]
+      .map(([x, y]) => proj.invert(x, y))
+      .filter((at): at is [number, number] => at !== null);
+    const topology = land110m as unknown as Topology;
+    const rings: number[][][] = [];
+    if (corners.length) {
+      const box = {
+        lon0: Math.min(...corners.map((c) => c[0])) - 3,
+        lon1: Math.max(...corners.map((c) => c[0])) + 3,
+        lat0: Math.min(...corners.map((c) => c[1])) - 3,
+        lat1: Math.max(...corners.map((c) => c[1])) + 3,
+      };
+      const addRings = (poly: number[][][]) => {
+        const ring = poly[0];
+        if (!ring?.length) return;
+        let lon0 = Infinity;
+        let lon1 = -Infinity;
+        let lat0 = Infinity;
+        let lat1 = -Infinity;
+        for (const [lon, lat] of ring) {
+          lon0 = Math.min(lon0, lon);
+          lon1 = Math.max(lon1, lon);
+          lat0 = Math.min(lat0, lat);
+          lat1 = Math.max(lat1, lat);
+        }
+        if (lon1 < box.lon0 || lon0 > box.lon1 || lat1 < box.lat0 || lat0 > box.lat1) return;
+        rings.push(ring);
+      };
+      const visit = (geometry: unknown) => {
+        const geo = geometry as { type?: string; coordinates?: unknown; features?: unknown[]; geometry?: unknown };
+        if (!geo) return;
+        if (geo.type === 'FeatureCollection') {
+          (geo.features ?? []).forEach(visit);
+        } else if (geo.type === 'Feature') {
+          visit(geo.geometry);
+        } else if (geo.type === 'Polygon') {
+          addRings(geo.coordinates as number[][][]);
+        } else if (geo.type === 'MultiPolygon') {
+          (geo.coordinates as number[][][][]).forEach(addRings);
+        }
+      };
+      visit(feature(topology, topology.objects.land as GeometryCollection));
+    }
+    const land =
+      rings.length > 0
+        ? (geoPath(proj.projection)({ type: 'MultiPolygon', coordinates: rings.map((ring) => [ring]) } as never) ?? '')
+        : '';
+    const china = [CHINA_MAIN, ...CHINA_ISLANDS]
+      .map((ring) => pointsToPath(proj, ring, true))
+      .filter(Boolean)
+      .join(' ');
+    return { land, outside: `M0,0 H${width} V${height} H0 Z ${china}` };
+  }, [proj, width, height]);
+  if (!land) return null;
+  return (
+    <g pointerEvents="none">
+      <defs>
+        <clipPath id={clipId}>
+          <path d={outside} clipRule="evenodd" />
+        </clipPath>
+      </defs>
+      <path d={land} clipPath={`url(#${clipId})`} fill="#d9d3c6" stroke="#8a7a68" strokeWidth="0.6" />
+    </g>
+  );
+}
+
+/** 等值线：沿经线扫描符号变化并二分求根，取最接近参考纬度的交点 */
+function isoLineAt(
+  fn: (lon: number, lat: number) => number,
+  level: number,
+  lon0: number,
+  lon1: number,
+  refLat: number,
+): LonLat[] {
+  const out: LonLat[] = [];
+  for (let lon = lon0; lon <= lon1 + 1e-6; lon += 0.5) {
+    const cands: number[] = [];
+    let prevLat = 42;
+    let prev = fn(lon, prevLat) - level;
+    for (let lat = 41.75; lat >= 24; lat -= 0.25) {
+      const cur = fn(lon, lat) - level;
+      if (prev !== 0 && cur !== 0 && prev > 0 !== cur > 0) {
+        let a = prevLat;
+        let b = lat;
+        for (let i = 0; i < 16; i += 1) {
+          const mid = (a + b) / 2;
+          if (fn(lon, mid) - level > 0 === prev > 0) a = mid;
+          else b = mid;
+        }
+        cands.push((a + b) / 2);
+      }
+      prev = cur;
+      prevLat = lat;
+    }
+    if (!cands.length) continue;
+    const best = cands.reduce((pick, c) => (Math.abs(c - refLat) < Math.abs(pick - refLat) ? c : pick), cands[0]);
+    out.push([lon, best]);
+  }
+  return out;
+}
+
 /** 秦岭南北剖面（沿 108°E）：山体挡住冷空气 */
 function QinlingSection({ dividerLat }: { dividerLat: number }) {
   const W = 860;
@@ -161,21 +288,39 @@ function QinlingSection({ dividerLat }: { dividerLat: number }) {
   const top = 24;
   const bottom = H - 30;
   const samples = 90;
-  const maxH = 3200;
 
   const points = useMemo(() => {
     const out: { t: number; lat: number; h: number; temp: number }[] = [];
     for (let i = 0; i <= samples; i += 1) {
       const t = i / samples;
       const lat = QINLING_SECTION.latNorth + (QINLING_SECTION.latSouth - QINLING_SECTION.latNorth) * t;
-      out.push({ t, lat, h: Math.max(0, chinaElevM(QINLING_SECTION.lon, lat)), temp: janTempC(QINLING_SECTION.lon, lat) });
+      const rawH = chinaElevM(QINLING_SECTION.lon, lat);
+      const rawT = janTempC(QINLING_SECTION.lon, lat);
+      // 逐点护栏：非有限值一律回落到安全值，杜绝 <circle cx/cy="NaN">
+      out.push({
+        t,
+        lat,
+        h: Number.isFinite(rawH) ? Math.max(0, rawH) : 0,
+        temp: Number.isFinite(rawT) ? rawT : 0,
+      });
     }
     return out;
   }, []);
 
+  const peak = points.reduce((max, p) => Math.max(max, p.h), 0);
+  /** 纵轴上限自适应：按最高峰向上取整到 500 m，并留 18% 顶部余量放脊线标注 */
+  const maxH = Math.max(1500, Math.ceil((peak * 1.18) / 500) * 500);
+  const ticks = useMemo(() => {
+    const step = maxH <= 2000 ? 500 : 1000;
+    const out: number[] = [];
+    for (let value = 0; value <= maxH; value += step) out.push(value);
+    return out;
+  }, [maxH]);
+
   const ridge = points.reduce((best, p) => (p.h > best.h ? p : best), points[0]);
   const x = (t: number) => left + t * (right - left);
   const y = (h: number) => bottom - (clamp(h, 0, maxH) / maxH) * (bottom - top);
+  const ridgeLabelY = Math.max(13, y(ridge.h) - 16);
   const area = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.t).toFixed(1)},${y(p.h).toFixed(1)}`).join(' ');
   const north = points[0];
   const south = points[points.length - 1];
@@ -183,7 +328,7 @@ function QinlingSection({ dividerLat }: { dividerLat: number }) {
   return (
     <svg className="cn8b-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="沿 108°E 的秦岭南北剖面">
       <rect x={0} y={0} width={W} height={H} fill="#fffdf6" opacity="0.6" rx="6" />
-      {[0, 1000, 2000, 3000].map((value) => (
+      {ticks.map((value) => (
         <g key={value}>
           <line x1={left} x2={right} y1={y(value)} y2={y(value)} stroke={INK} strokeOpacity="0.1" strokeWidth="0.6" />
           <text x={left - 6} y={y(value) + 4} fontSize="9.5" fill={SOFT} textAnchor="end">
@@ -204,13 +349,14 @@ function QinlingSection({ dividerLat }: { dividerLat: number }) {
         冬季风带来的冷空气
       </text>
       <path
-        d={`M${x(ridge.t) - 6},${y(ridge.h) - 22} q12,-16 26,-4`}
+        d={`M${x(ridge.t)},${y(ridge.h) - 5} L${x(ridge.t) - 8},${ridgeLabelY + 4}`}
         fill="none"
         stroke="#5f9ad8"
-        strokeWidth="2"
+        strokeWidth="1.6"
         strokeDasharray="4 3"
       />
-      <text x={x(ridge.t) + 4} y={y(ridge.h) - 26} fontSize="11" fill={INK} textAnchor="middle">
+      {/* 脊线标注靠左 + textAnchor=end：峰顶靠右时也不会被 860 宽的画布裁掉 */}
+      <text x={x(ridge.t) - 12} y={ridgeLabelY} fontSize="11" fill={INK} textAnchor="end" className="cn8-label">
         秦岭 · 约 {Math.round(ridge.h)} m
       </text>
       {QINLING_SECTION.marks.map((mark) => {
@@ -325,6 +471,14 @@ export default function RegionsLab() {
     return pointsToPath(proj, pts);
   }, [extra.dividerLat, proj]);
 
+  /** 步骤 1 的 1 月 0°C 等温线（与图例一一对应） */
+  const janZero = useMemo(() => isoLineAt(janTempC, 0, 100, 123, 34), []);
+  const janZeroLine = useMemo(() => pointsToPath(proj, janZero), [proj, janZero]);
+  const janZeroLabel = useMemo(() => {
+    const tail = janZero[janZero.length - 1];
+    return tail ? proj.project(tail[0], tail[1]) : null;
+  }, [proj, janZero]);
+
   const routeStop = CROSS_CHINA_ROUTE[routeIndex % CROSS_CHINA_ROUTE.length];
   const sideStats = useMemo(() => qhSideStats(extra.dividerLat), [extra.dividerLat]);
   const activeRegion = extra.selectedRegion ? REGION_BY_KEY.get(extra.selectedRegion as GeoRegionKey) ?? null : null;
@@ -375,6 +529,7 @@ export default function RegionsLab() {
         }}
       >
         <Graticule proj={proj} opacity={0.1} />
+        <ForeignLand proj={proj} width={STAGE_W} height={STAGE_H} />
         <LandLayer proj={proj} fill="none" stroke="#5a4630" strokeWidth={1.1} />
         {step === 0 || step === 3
           ? DIVIDER_LINES.map((line) => (
@@ -388,6 +543,16 @@ export default function RegionsLab() {
               />
             ))
           : null}
+        {step === 1 ? (
+          <g>
+            <path d={janZeroLine} fill="none" stroke="#b23a38" strokeWidth={2} strokeDasharray="7 5" strokeLinecap="round" />
+            {janZeroLabel ? (
+              <text x={janZeroLabel[0] - 4} y={janZeroLabel[1] - 6} fontSize="10.5" fill="#b23a38" textAnchor="end" className="cn8-label">
+                1 月 0°C 等温线
+              </text>
+            ) : null}
+          </g>
+        ) : null}
         {step === 1 || step === 2 ? (
           <g>
             <path d={dividerLine} fill="none" stroke="#fffdf6" strokeWidth={5} strokeLinecap="round" opacity={0.85} />

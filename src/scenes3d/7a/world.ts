@@ -466,6 +466,13 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
   const camPos = new V3(0, 0, 8);
   let curl = 0;
   let selKind = 0;
+  /** spin：卷成地球后缓慢自转的角度 */
+  let spinAngle = 0;
+  const spinAxis = new V3(0, 1, 0);
+  /** play：落点珠雨从 0 落满的进度计时 */
+  let playClock = 0;
+  /** 当前实际绘制的落点颗数（play 时为动画值） */
+  let shownSamples = 0;
 
   const regionAt = (lon: number, lat: number): { kind: 1 | 2; def: RegionDef } | null => {
     const onLand = sampleField(fields.land, lon, lat) > 0.5;
@@ -553,9 +560,18 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       const target = typeof state.curlProgress === 'number' ? clamp(state.curlProgress, 0, 1) : viewCurl(view);
       curl = lerp(curl, target, 1 - Math.exp(-dt / 0.35));
       sharedU.uCurl.value = curl;
-      sharedU.uRelief.value = lerp(0.085, 0.06, curl);
-      sharedU.uSelLift.value = lerp(sharedU.uSelLift.value, selKind ? 0.09 : 0, 0.14);
+      // pop：把地形浮雕与选中大洲/大洋的抬升夸张化（立体凸起 ↔ 平铺地图）
+      const pop = bool(state.pop, false);
+      sharedU.uRelief.value = lerp(0.085, 0.06, curl) * (pop ? 2.4 : 1);
+      sharedU.uSelLift.value = lerp(sharedU.uSelLift.value, selKind ? (pop ? 0.24 : 0.09) : 0, 0.14);
       reliefU.uDim.value = dark ? 0.92 : 1;
+
+      // spin：卷成地球后自动自转（平面地图不转）
+      if (bool(state.spin, false) && curl > 0.6) spinAngle += dt * 0.28;
+      relief.rotation.y = spinAngle;
+      beads.rotation.y = spinAngle;
+      proxy.rotation.y = spinAngle;
+      proxy.updateMatrixWorld();
 
       const continent = str(state.selectedContinent, '');
       const ocean = str(state.selectedOcean, '');
@@ -563,8 +579,18 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       setSelection(def ? (OCEANS.includes(def) ? 2 : 1) : 0, def);
 
       const samples = clamp(Math.round(num(state.sampleCount, state.step === 0 ? 1600 : 900)), 0, beadMax);
-      beadGeo.setDrawRange(0, samples);
-      beads.visible = samples > 0;
+      // play：落点珠雨从 0 颗一颗颗落满（4s 落满 + 2s 停留循环）
+      if (bool(state.play, false)) {
+        playClock += dt;
+        const base = samples > 0 ? samples : Math.min(beadMax, 1600);
+        const cycle = (playClock % 6) / 4;
+        shownSamples = Math.round(base * clamp(cycle, 0, 1));
+      } else {
+        playClock = 0;
+        shownSamples = samples;
+      }
+      beadGeo.setDrawRange(0, shownSamples);
+      beads.visible = shownSamples > 0;
       beadU.uTime.value = elapsed;
       beadU.uPx.value = Math.min(2.5, renderer.getPixelRatio());
       beadU.uDim.value = dark ? 0.95 : 1;
@@ -577,6 +603,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       const selKey = str(state.selectedContinent, '') || str(state.selectedOcean, '');
       const place = (def: RegionDef, kind: 1 | 2, index: number): void => {
         const p = morphCPU(def.center[0] * DEG, def.center[1] * DEG, curl, scratch);
+        if (spinAngle !== 0) p.applyAxisAngle(spinAxis, spinAngle);
         const facing = curl > 0.5 ? scratch.clone().normalize().dot(camPos.clone().normalize()) : 1;
         if (facing < 0.08) return;
         const at = helper.scr(p);
@@ -597,7 +624,9 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       const ocean = str(state.selectedOcean, '');
       const def = CONTINENTS.find((item) => item.key === continent) ?? OCEANS.find((item) => item.key === ocean);
       if (def) {
-        const at = helper.scr(morphCPU(def.center[0] * DEG, def.center[1] * DEG, curl, scratch));
+        const selPoint = morphCPU(def.center[0] * DEG, def.center[1] * DEG, curl, scratch);
+        if (spinAngle !== 0) selPoint.applyAxisAngle(spinAxis, spinAngle);
+        const at = helper.scr(selPoint);
         if (at) {
           helper.note(
             'sel',
@@ -614,7 +643,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       const samples = clamp(Math.round(num(state.sampleCount, state.step === 0 ? 1600 : 900)), 0, beadMax);
       helper.hand(
         'ratio',
-        `落点 ${samples} 颗 · 陆地约 ${(landRatio * 100).toFixed(0)}%，海洋约 ${((1 - landRatio) * 100).toFixed(0)}%`,
+        `落点 ${shownSamples || samples} 颗 · 陆地约 ${(landRatio * 100).toFixed(0)}%，海洋约 ${((1 - landRatio) * 100).toFixed(0)}%`,
         helper.VW * 0.5,
         helper.VH - helper.fs * 9.5,
         { color: '#2f261e', size: 0.84, op: alpha * 0.9 },

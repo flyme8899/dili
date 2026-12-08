@@ -12,10 +12,11 @@ import type {
   Scene3DModule,
   World3DLabelHelper,
 } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   DEFAULT_CAM,
   addWorldLights,
+  boolOf,
   buildChinaTerrain,
   chinaOverviewPose,
   disposeObject3D,
@@ -26,6 +27,7 @@ import {
   poseAt,
   strOf,
   tagLonLat,
+  xzToLonLat,
 } from './_helpersC';
 
 export interface TyphoonState extends BaseLab3DState {
@@ -380,11 +382,15 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TyphoonSta
         lights.applyTheme(dark);
         cloudMat.color.set(dark ? '#8a98a8' : '#dfe8f2');
       }
-      time += dt;
+      const playing = boolOf(state, 'play', false);
+      time += playing ? dt : 0;
       const mode = resolveMode(state);
       setMode(mode);
 
-      const progress = Math.max(0, Math.min(1, numOf(state, 'typhoonProgress', 0.45)));
+      let progress = Math.max(0, Math.min(1, numOf(state, 'typhoonProgress', 0.45)));
+      if (playing && mode === 'disasterMap') {
+        progress = (progress + dt * 0.04) % 1;
+      }
       const pos = pathPoint(progress);
       const { x, z } = lonLatToXZ(pos.lon, pos.lat);
       const y = terrain.sampleY(pos.lon, pos.lat) + 0.8;
@@ -510,16 +516,13 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TyphoonSta
     },
 
     pick(raycaster, state, engine: LabEngine3DBridge<TyphoonState>) {
-      if (resolveMode(state) !== 'disasterMap') return;
+      if (resolveMode(state, strOf(state, 'view', '')) !== 'disasterMap') return;
       const hit = raycaster.intersectObject(terrain.mesh, false)[0];
       if (!hit) return;
-      // 点击东南沿海加快台风进程示意
-      const p = hit.point;
-      const se = lonLatToXZ(118, 24);
-      if (Math.hypot(p.x - se.x, p.z - se.z) < 3) {
-        const next = Math.min(1, numOf(state, 'typhoonProgress', 0.45) + 0.08);
-        engine.patchState?.({ typhoonProgress: next, disasterType: 'typhoon' });
-      }
+      const lp = hit.point.clone();
+      terrain.root.worldToLocal(lp);
+      const { lon, lat } = xzToLonLat(lp.x, lp.z);
+      engine.pickAt3d?.(lon, lat);
     },
 
     dispose() {
@@ -538,6 +541,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TyphoonSta
         (arm.material as THREE.Material).dispose();
       }
       cloudMat.dispose();
+      releaseWorldResources(scene);
     },
   };
 

@@ -424,7 +424,7 @@ export default function ShapeLab() {
             <g transform="translate(52 296)">
               <rect x="0" y="0" width="322" height="82" rx="9" fill="#fbf7ec" stroke="#cdbfa8" />
               <text x="12" y="22" fontSize="10" fill="#b23a38">换个尺度看</text>
-              <text x="12" y="42" fontSize="9" fill="#4a3f34">地球表面积 ≈ 7.1 万个标准足球场</text>
+              <text x="12" y="42" fontSize="9" fill="#4a3f34">地球表面积 ≈ 700 亿个标准足球场</text>
               <text x="12" y="60" fontSize="9" fill="#4a3f34">赤道周长 ≈ 400 个 100 km 马拉松</text>
               <text x="12" y="76" fontSize="8" fill="#6f6150">数据取近似值，用于建立尺度感。</text>
             </g>

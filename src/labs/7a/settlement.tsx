@@ -75,6 +75,31 @@ const SITES: readonly SiteDef[] = [
 
 const CONDITIONS = ['地形平坦', '水源充足', '洪水安全', '耕地肥沃', '气候适宜', '交通便利'] as const;
 
+const customSiteAt = (x: number, z: number, name: string): SiteDef => {
+  const flat = clamp(Math.round(5 - Math.max(0, z - 1.5) * 0.45 - Math.max(0, -z) * 0.9), 1, 5);
+  const water = clamp(Math.round(5 - Math.abs(z - 2.5) * 0.8 - Math.abs(x) * 0.05), 1, 5);
+  const flood = clamp(Math.round(5 - Math.max(0, z) * 1.5), 1, 5);
+  const farm = clamp(Math.round(5 - Math.max(0, -z) * 0.9 - Math.max(0, z - 1) * 0.35 - Math.abs(x) * 0.04), 1, 5);
+  const climate = clamp(Math.round(4 - Math.abs(z - 2) * 0.25 - Math.abs(x) * 0.03), 1, 5);
+  const traffic = clamp(Math.round(5 - Math.abs(x) * 0.18 - Math.max(0, -z) * 0.5), 1, 5);
+  const scores: [number, number, number, number, number, number] = [flat, water, flood, farm, climate, traffic];
+  const summary =
+    flood <= 2
+      ? '靠河近、取水方便，但地势低，洪水风险高。'
+      : flood >= 4 && flat >= 4
+        ? '地势较高又较平坦，洪水风险低，但取水要多走一段路。'
+        : '位置居中，需在取水、耕地和防洪之间权衡。';
+  return {
+    key: 'custom',
+    zh: name || '自选地块',
+    x,
+    z,
+    factor: 0.5,
+    scores,
+    summary,
+  };
+};
+
 interface HeritageDef {
   key: string;
   zh: string;
@@ -214,12 +239,19 @@ export default function SettlementLab() {
   const floodToggle = boolOf(state, 'floodToggle', false);
   const heritageKey = strOf(state, 'heritageKey', '');
   const step = state.step;
-  const selectedSite = SITES.find((site) => site.key === siteChoice) ?? SITES[0];
+  const customX = numOf(state, 'siteX', 0);
+  const customZ = numOf(state, 'siteZ', 0);
+  const customName = strOf(state, 'siteName', '自选地块');
+  const customSite = useMemo<SiteDef>(
+    () => customSiteAt(customX, customZ, customName),
+    [customX, customZ, customName],
+  );
+  const selectedSite = siteChoice === 'custom' ? customSite : SITES.find((site) => site.key === siteChoice) ?? SITES[0];
   const selectedHeritage = HERITAGES.find((item) => item.key === heritageKey) ?? HERITAGES[0];
   const progress = clamp((urbanYear - 1950) / 75, 0, 1);
   const worldRate = urbanRate(urbanYear);
   const chinaRate = cnRate(urbanYear);
-  const flooded = floodToggle && siteChoice !== 'hill';
+  const flooded = floodToggle && (siteChoice === 'custom' ? customSite.scores[2] <= 2 : siteChoice !== 'hill');
 
   useEffect(() => {
     if (state.step === 0) {
@@ -462,8 +494,11 @@ export default function SettlementLab() {
             const nearest = SITES.reduce((best, site) =>
               Math.hypot(site.x - worldX, site.z - worldZ) < Math.hypot(best.x - worldX, best.z - worldZ) ? site : best,
             SITES[0]);
-            patch({ siteChoice: 'custom', siteX: Math.round(worldX * 10) / 10, siteZ: Math.round(worldZ * 10) / 10, siteName: `自选 · ${nearest.zh}附近` });
-            setHint(`自选地块：靠近${nearest.zh}，综合条件约 ${nearest.scores.reduce((sum, value) => sum + value, 0)} / 30。`);
+            const px = Math.round(worldX * 10) / 10;
+            const pz = Math.round(worldZ * 10) / 10;
+            const picked = customSiteAt(px, pz, `自选 · ${nearest.zh}附近`);
+            patch({ siteChoice: 'custom', siteX: px, siteZ: pz, siteName: picked.zh });
+            setHint(`${picked.zh}：${picked.summary} 综合条件约 ${picked.scores.reduce((sum, value) => sum + value, 0)} / 30。`);
           }}
           style={{ cursor: 'crosshair' }}
         >
@@ -500,6 +535,21 @@ export default function SettlementLab() {
               </g>
             );
           })}
+          {siteChoice === 'custom'
+            ? (() => {
+                const x = 330 + (customSite.x / 12) * 330;
+                const y = 190 + (customSite.z / 8) * 190;
+                return (
+                  <g>
+                    <circle cx={x} cy={y} r="12" fill="#b23a38" stroke="#fffdf6" strokeWidth="2" />
+                    <circle cx={x} cy={y} r="3.4" fill="#fff8ec" />
+                    <text x={Math.min(x + 16, 520)} y={clamp(y - 14, 44, 368)} fontSize="10" fill="#b23a38">
+                      {customSite.zh}
+                    </text>
+                  </g>
+                );
+              })()
+            : null}
           {floodToggle ? (
             <g>
               <path d="M10,286 Q120,264 230,294 T450,284 T650,302 L650,338 Q480,320 340,336 T10,328 Z" fill="#8a4f6e" fillOpacity="0.32" stroke="#8a4f6e" strokeWidth="1" strokeDasharray="5 3" />
@@ -588,7 +638,7 @@ export default function SettlementLab() {
                   : selectedHeritage.zh}
           </b>
           <span className="lv-mono">
-            {step === 2 ? (flooded ? '洪水风险高' : '洪水风险可控') : `${Math.round(urbanYear)} 年`}
+            {step === 2 ? `${selectedSite.zh} · ${flooded ? '洪水风险高' : '洪水风险可控'}` : `${Math.round(urbanYear)} 年`}
           </span>
         </div>
       </div>

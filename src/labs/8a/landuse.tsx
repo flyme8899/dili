@@ -56,6 +56,7 @@ const VIEWS: readonly TheaterViewOption[] = [
 interface LanduseExtra extends Record<string, unknown> {
   zoneMode: string;
   landType: string;
+  landFilter: string;
   terraceStep: number;
   show400mm: boolean;
 }
@@ -63,15 +64,16 @@ interface LanduseExtra extends Record<string, unknown> {
 const INITIAL_EXTRA: LanduseExtra = {
   zoneMode: 'china',
   landType: 'all',
+  landFilter: 'all',
   terraceStep: 0,
   show400mm: true,
 };
 
 const STEP_DEFAULTS: Record<number, Partial<LanduseExtra>> = {
-  0: { zoneMode: 'china', landType: 'all', terraceStep: 0, show400mm: false },
-  1: { zoneMode: 'china', landType: 'all', terraceStep: 0, show400mm: true },
-  2: { zoneMode: 'terrace', landType: 'all', terraceStep: 0 },
-  3: { zoneMode: 'northwest', landType: '宜耕', terraceStep: 0 },
+  0: { zoneMode: 'china', landType: 'all', landFilter: 'all', terraceStep: 0, show400mm: false },
+  1: { zoneMode: 'china', landType: 'all', landFilter: 'all', terraceStep: 0, show400mm: true },
+  2: { zoneMode: 'terrace', landType: 'all', landFilter: 'all', terraceStep: 0 },
+  3: { zoneMode: 'northwest', landType: '宜耕', landFilter: 'all', terraceStep: 0 },
 };
 
 const STEP_VIEWS: Record<number, string> = { 0: 'china', 1: 'china', 2: 'terrace', 3: 'northwest' };
@@ -108,6 +110,7 @@ function readExtra(state: LabEngineState): LanduseExtra {
   return {
     zoneMode: typeof state.zoneMode === 'string' ? state.zoneMode : 'china',
     landType: typeof state.landType === 'string' ? state.landType : 'all',
+    landFilter: typeof state.landFilter === 'string' ? state.landFilter : 'all',
     terraceStep: typeof state.terraceStep === 'number' ? Math.max(0, Math.min(4, Math.round(state.terraceStep))) : 0,
     show400mm: typeof state.show400mm === 'boolean' ? state.show400mm : true,
   };
@@ -346,7 +349,7 @@ export default function LanduseLab() {
     [engine],
   );
 
-  const filter = extra.landType;
+  const filter = extra.landFilter;
   const activeBand = NORTHWEST_BANDS.find((band) => band.name === extra.landType) ?? null;
 
   const stage = (
@@ -472,8 +475,8 @@ export default function LanduseLab() {
           <ControlSection title="土地利用类型" note="只高亮一种">
             <PresetPills
               items={LAND_FILTERS.map((item) => ({ key: item.key, label: item.name }))}
-              active={extra.landType}
-              onSelect={(key) => patch({ landType: key })}
+              active={extra.landFilter}
+              onSelect={(key) => patch({ landFilter: key })}
             />
             <ToggleSwitch
               checked={extra.show400mm}
@@ -516,7 +519,17 @@ export default function LanduseLab() {
 
         <div className="n-readouts">
           <Readout label="场景" value={extra.zoneMode === 'china' ? '全国' : extra.zoneMode === 'terrace' ? '梯田' : '西北'} tone="blue" />
-          <Readout label="类型" value={extra.landType === 'all' ? '全部' : extra.landType} tone="green" />
+          <Readout
+            label="类型"
+            value={
+              extra.zoneMode === 'northwest'
+                ? extra.landType
+                : extra.landFilter === 'all'
+                  ? '全部'
+                  : extra.landFilter
+            }
+            tone="green"
+          />
           <Readout label="梯田步骤" value={extra.terraceStep} unit="步" tone="amber" />
         </div>
 

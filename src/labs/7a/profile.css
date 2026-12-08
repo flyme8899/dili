@@ -2,6 +2,10 @@
   min-height: 520px;
 }
 
+.pf-stage .lv-svg {
+  max-height: calc(100vh - 250px);
+}
+
 .pf-row {
   display: flex;
   flex-wrap: wrap;

@@ -131,6 +131,8 @@ export interface LessonBookProps {
   /** 需要在剧场里覆盖图例等字段时传入。 */
   theaterState?: LabEngineState;
   onTogglePlay?: () => void;
+  playActive?: boolean;
+  playLabels?: readonly [offLabel: string, onLabel: string];
 }
 
 export function LessonBook({
@@ -143,6 +145,8 @@ export function LessonBook({
   bridge,
   theaterState,
   onTogglePlay,
+  playActive,
+  playLabels,
 }: LessonBookProps) {
   const { page, steps, views, state, engine } = runtime;
   return (
@@ -197,6 +201,8 @@ export function LessonBook({
           onClose={() => engine.finishClose()}
           onToggleTeacher={() => (state.teachVisible ? engine.closeTeacher() : runtime.showTeacher())}
           onTogglePlay={() => (onTogglePlay ? onTogglePlay() : engine.togglePlay?.())}
+          playActive={playActive}
+          playLabels={playLabels}
         />
       ) : null}
     </>

@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   DEFAULT_CAM,
   addWorldLights,
@@ -229,10 +229,16 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<LoessState
       const objs = lfMeshes.map((l) => l.mesh);
       const hit = raycaster.intersectObjects(objs, false)[0];
       if (hit) {
-        engine.patchState?.({ landformType: String(hit.object.userData.landformKey ?? 'all') });
+        const key = String(hit.object.userData.landformKey ?? 'all');
+        const lf = landforms.find((l) => l.key === key);
+        engine.patchState?.({ landformType: key });
+        if (lf) engine.pickAt3d?.(lf.lon, lf.lat, key);
         return;
       }
-      if (basinRoot.visible) engine.patchState?.({ hasTerrace: !boolOf(state, 'hasTerrace', false) });
+      if (basinRoot.visible) {
+        engine.patchState?.({ hasTerrace: !boolOf(state, 'hasTerrace', false) });
+        engine.pickAt3d?.(109.2, 37.1, 'basin');
+      }
     },
 
     dispose() {
@@ -242,6 +248,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<LoessState
       mudMat.dispose();
       disposeObject3D(plateauRoot);
       disposeObject3D(basinRoot);
+      releaseWorldResources(scene);
     },
   };
 

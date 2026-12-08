@@ -163,6 +163,16 @@ function hypsoColor(h: number): RasterColor {
 
 const TIER_COLOR: Record<1 | 2 | 3, string> = { 1: '#7a4f9a', 2: '#a07848', 3: '#5f9a58' };
 
+function placeNote(name: string): string {
+  const place = LANDFORM_PLACES.find((item) => item.name === name);
+  if (place) return place.note;
+  const range = STAIR_RANGES.first.concat(STAIR_RANGES.second).find((item) => item.name === name);
+  if (range) return '分界山脉';
+  const hydro = HYDRO_SITES.find((item) => item.id === name);
+  if (hydro) return hydro.note;
+  return '在 3D 剧场里点中的地物';
+}
+
 // ───────────────────────── 底图叠加 ─────────────────────────
 function TerrainOverlay({
   proj,
@@ -211,7 +221,7 @@ function TerrainOverlay({
   return (
     <svg
       ref={svgRef}
-      className="cn8-svg"
+      className="cn8-svg cn8-drag"
       viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
       role="img"
       aria-label="中国分层设色地形图"
@@ -224,7 +234,7 @@ function TerrainOverlay({
           Math.max(1, Math.hypot(sliceB[1] - sliceA[1], sliceB[0] - sliceA[0]));
         if (dist < 18) {
           event.currentTarget.setPointerCapture(event.pointerId);
-          onSlicePos(-1);
+          onSlicePos(extra.slicePos);
         }
       }}
       onPointerMove={(event) => {
@@ -380,6 +390,7 @@ function ProfileChart({
     }
     return out;
   }, [axis, pos]);
+  const showMonsoon = axis === 'lat' && pos >= 20 && pos <= 45;
 
   const x = (t: number) => left + t * (right - left);
   const y = (h: number) => bottom - (clamp(h, 0, maxH) / maxH) * (bottom - top);
@@ -407,7 +418,7 @@ function ProfileChart({
             y={y(Math.max(p.h, next.h))}
             width={Math.max(1, x(next.t) - x(p.t))}
             height={Math.max(1, bottom - y(Math.max(p.h, next.h)))}
-            fill={p.land ? TIER_COLOR[level] : '#9fc0d4'}
+            fill={p.land ? TIER_COLOR[level] : '#d8d3c8'}
             opacity="0.88"
           />
         );
@@ -439,6 +450,7 @@ function ProfileChart({
             );
           })
         : null}
+      {showMonsoon ? (
       <g opacity="0.75">
         <path d={`M${right - 20},${top + 6} L${right - 120},${top + 6}`} stroke={GREEN} strokeWidth="1.4" strokeDasharray="5 4" />
         <path d={`M${right - 120},${top + 6} l8,-4 l0,8 z`} fill={GREEN} />
@@ -446,6 +458,7 @@ function ProfileChart({
           夏季风湿润气流深入内陆
         </text>
       </g>
+      ) : null}
     </svg>
   );
 }
@@ -769,13 +782,7 @@ export default function StepsLab() {
         {placePick ? (
           <div className="cn8-panel">
             <h5>已选中：{placePick}</h5>
-            <p className="cn8-note">
-              {LANDFORM_PLACES.find((item) => item.name === placePick)?.note ??
-                STAIR_RANGES.first.concat(STAIR_RANGES.second).find((item) => item.name === placePick)
-                  ? '分界山脉'
-                  : HYDRO_SITES.find((item) => item.id === placePick)?.note ??
-                    '在 3D 剧场里点中的地物'}
-            </p>
+            <p className="cn8-note">{placeNote(placePick)}</p>
           </div>
         ) : null}
       </NotesBody>

@@ -2,7 +2,7 @@
  * `/asia` 世界第一大洲 · 2D 交互（Wave 2-2D-A）
  * 3D 联动：boundaryFocus · subregion · showLatBands · view(asia|ural|suez|bering)
  */
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import { ControlSection, PresetPills, Readout, ToggleSwitch } from '@/components/lab/ConsolePanel';
 import { pageBySlug } from '@/data/catalog';
@@ -63,10 +63,17 @@ const STEP_VIEWS: Record<number, string> = {
 };
 
 function ellPath(cx: number, cy: number, rx: number, ry: number, sx = 1): string {
-  return `M ${cx - rx * sx} ${cy} a ${rx * sx} ${ry} ${rx} ${ry} 0 1 0 ${rx * sx * 2} 0 a ${rx * sx} ${ry} ${rx} ${ry} 0 1 0 ${-rx * sx * 2} 0`;
+  const rxs = rx * sx;
+  return `M ${cx - rxs} ${cy} a ${rxs} ${ry} 0 1 0 ${rxs * 2} 0 a ${rxs} ${ry} 0 1 0 ${-rxs * 2} 0`;
 }
 
+const CONTINENT_KEYS = CONTINENT_SHAPES.map((c) => c.key);
+const BOUNDARY_KEYS = ASIA_BOUNDARIES.map((b) => b.key);
+const SUBREGION_KEYS = ASIA_SUBREGIONS.map((r) => r.key);
+
 export default function AsiaLab() {
+  const playRef = useRef<() => void>(() => undefined);
+  const onResetRef = useRef<() => void>(() => undefined);
   const onPick = useCallback(
     (lon: number, lat: number, hitId?: string) => {
       if (hitId === 'asia') return;
@@ -82,6 +89,8 @@ export default function AsiaLab() {
     stepDefaults: STEP_DEFAULTS,
     stepViews: STEP_VIEWS,
     onPick,
+    onPlay: () => playRef.current(),
+    onReset: () => onResetRef.current(),
     legend: (step): ReadonlyArray<LegendItem> => {
       if (step === 0) return [['叠图面积', GOLD, 'fill'], ['当前洲', RED, 'line']];
       if (step === 1) return [['回归线', '#e5b45a', 'line'], ['极圈', BLUE, 'dash']];
@@ -90,8 +99,41 @@ export default function AsiaLab() {
     },
   });
 
-  const { runtime, bridge, displayState } = lab;
-  const { state, patchExtra, paused2d } = runtime;
+  const { runtime, bridge, displayState, togglePlay } = lab;
+  const { state, patchExtra, paused2d, engine } = runtime;
+  const patchRef = useRef(patchExtra);
+  patchRef.current = patchExtra;
+  playRef.current = () => engine.togglePlay?.();
+  onResetRef.current = () => {
+    patchRef.current(STEP_DEFAULTS[state.step] ?? STEP_DEFAULTS[0]);
+    engine.setView(STEP_VIEWS[state.step] ?? 'asia');
+  };
+
+  useEffect(() => {
+    if (!state.play) return undefined;
+    let idx = 0;
+    const timer = window.setInterval(() => {
+      if (state.step === 0) {
+        const key = CONTINENT_KEYS[idx % CONTINENT_KEYS.length];
+        patchRef.current({ overlayContinent: key });
+        idx += 1;
+      } else if (state.step === 2) {
+        const key = BOUNDARY_KEYS[idx % BOUNDARY_KEYS.length];
+        const view = key === 'eurasia' ? 'ural' : key === 'africa' ? 'suez' : 'bering';
+        patchRef.current({ boundaryFocus: key });
+        engine.setView(view);
+        idx += 1;
+      } else if (state.step === 3) {
+        const key = SUBREGION_KEYS[idx % SUBREGION_KEYS.length];
+        patchRef.current({ subregion: key });
+        idx += 1;
+      } else {
+        patchRef.current({ showLatBands: idx % 2 === 0 });
+        idx += 1;
+      }
+    }, state.step === 1 ? 1200 : 1600);
+    return () => window.clearInterval(timer);
+  }, [state.play, state.step, engine]);
   const overlay = strOf(state, 'overlayContinent', '');
   const boundaryFocus = strOf(state, 'boundaryFocus', '');
   const subregion = strOf(state, 'subregion', '');
@@ -187,7 +229,15 @@ export default function AsiaLab() {
               if (!p) return null;
               const on = !boundaryFocus || boundaryFocus === b.key;
               return (
-                <g key={b.key} style={{ cursor: 'pointer' }} onClick={() => patchExtra({ boundaryFocus: b.key, view: b.key === 'eurasia' ? 'ural' : b.key === 'africa' ? 'suez' : 'bering' })}>
+                <g
+                  key={b.key}
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => {
+                    const vk = b.key === 'eurasia' ? 'ural' : b.key === 'africa' ? 'suez' : 'bering';
+                    patchExtra({ boundaryFocus: b.key });
+                    engine.setView(vk);
+                  }}
+                >
                   <circle cx={p[0]} cy={p[1]} r={on ? 38 : 24} fill="none" stroke={RED} strokeWidth={on ? 2.4 : 1} opacity={on ? 0.95 : 0.4} />
                   <circle cx={p[0]} cy={p[1]} r="4" fill={RED} />
                   <text x={p[0]} y={p[1] - 44} textAnchor="middle" fontSize="11" fill={INK} style={svgLabel}>
@@ -230,6 +280,7 @@ export default function AsiaLab() {
   const notes = (
     <>
       <LessonNotesHead step={state.step} total={STEPS.length} title={STEPS[state.step]} lead={page.sub} />
+      <div className="n-body">
       <ControlSection title="控制台">
         {state.step === 0 ? (
           <>
@@ -247,9 +298,11 @@ export default function AsiaLab() {
             <PresetPills
               items={ASIA_BOUNDARIES.map((b) => ({ key: b.key, label: b.name }))}
               active={boundaryFocus}
-              onSelect={(key) =>
-                patchExtra({ boundaryFocus: key, view: key === 'eurasia' ? 'ural' : key === 'africa' ? 'suez' : 'bering' })
-              }
+              onSelect={(key) => {
+                const vk = key === 'eurasia' ? 'ural' : key === 'africa' ? 'suez' : 'bering';
+                patchExtra({ boundaryFocus: key });
+                engine.setView(vk);
+              }}
             />
           </>
         ) : null}
@@ -265,13 +318,29 @@ export default function AsiaLab() {
         ) : null}
         <ToggleSwitch label="显示纬度带" checked={showLatBands} onChange={(v) => patchExtra({ showLatBands: v })} />
         <Readout label="3D 视角" value={state.view} />
+        <PresetPills
+          items={VIEWS.map(([key, label]) => ({ key, label }))}
+          active={state.view}
+          onSelect={(key) => engine.setView(key)}
+        />
       </ControlSection>
-      <LessonPager step={state.step} total={STEPS.length} onStep={runtime.setStep} />
       <LessonPoints page={page} step={state.step} />
       <LessonThink page={page} />
       <LessonQuiz page={page} />
+      </div>
+      <LessonPager step={state.step} total={STEPS.length} onStep={runtime.setStep} />
     </>
   );
 
-  return <AsiaLessonBook runtime={runtime} views={VIEWS} bridge={bridge} displayState={displayState} stage={stage} notes={notes} />;
+  return (
+    <AsiaLessonBook
+      runtime={runtime}
+      views={VIEWS}
+      bridge={bridge}
+      displayState={displayState}
+      stage={stage}
+      notes={notes}
+      onTogglePlay={togglePlay}
+    />
+  );
 }

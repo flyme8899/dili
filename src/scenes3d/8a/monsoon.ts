@@ -9,7 +9,7 @@ import type {
   LabEngine3DBridge,
   World3DLabelHelper,
 } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   CHINA_LABELS,
   SANDBOX_CAM,
@@ -28,6 +28,8 @@ import {
   lonToX,
   numOf,
   strOf,
+  xToLon,
+  zToLat,
 } from './_helpersB';
 
 export interface MonsoonState extends BaseLab3DState {
@@ -221,7 +223,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MonsoonSta
     cam: SANDBOX_CAM,
     poseKey: (state) => `${state.view}|${seasonOf(state)}|${numOf(state, 'month', 7)}`,
     pose: (state, view) => {
-      const key = view || (seasonOf(state) === 'winter' ? 'winter' : 'rainbelt');
+      const v = view || strOf(state, 'view', '');
+      if (v === 'overview') return defaultChinaPose('overview', 0.9);
+      if (v === 'eastAsia') return defaultChinaPose('eastAsia', 0.9);
+      const key = v || (seasonOf(state) === 'winter' ? 'winter' : 'rainbelt');
       return defaultChinaPose(key, 0.9);
     },
     update(state, dt, elapsed) {
@@ -233,14 +238,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MonsoonSta
         cloudMat.color.set(dark ? '#9aa8b4' : '#e8eef2');
       }
 
-      let month = numOf(state, 'month', 7);
-      if (boolOf(state, 'play', false) || state.play) {
-        animMonth = (animMonth + dt * 1.6) % 12;
-        if (animMonth <= 0) animMonth += 12;
-        month = animMonth < 1 ? 12 : animMonth;
-      } else {
-        animMonth = month;
-      }
+      const month = numOf(state, 'month', 7);
+      animMonth = month;
+      void dt;
       const season = seasonOf({ ...state, month });
       updateRibbons(season, elapsed);
 
@@ -303,8 +303,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MonsoonSta
     pick(raycaster, _state, engine: LabEngine3DBridge<MonsoonState>) {
       const hit = raycaster.intersectObject(terrain.mesh, false)[0];
       if (!hit) return;
-      const lon = ((hit.point.x / 22) + 0.5) * 70 + 70;
-      const lat = ((-hit.point.z / 16) + 0.5) * 40 + 15;
+      const lon = xToLon(hit.point.x);
+      const lat = zToLat(hit.point.z);
       engine.pickAt3d?.(lon, lat, 'monsoon');
     },
     hover(raycaster) {
@@ -326,6 +326,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MonsoonSta
       (iso400.material as THREE.Material).dispose();
       barrier.geometry.dispose();
       (barrier.material as THREE.Material).dispose();
+      releaseWorldResources(scene);
     },
   };
 }

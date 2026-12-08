@@ -30,9 +30,10 @@ export {
   tagLonLat,
   xzToLonLat,
   CN,
-} from '../8a/_helpersC';
+  COS_MID_LAT,
+} from './_helpersC';
 
-import { lerp, smoothstep, strOf as strOfInner } from '../8a/_helpersC';
+import { lerp, smoothstep, strOf as strOfInner } from './_helpersC';
 
 export function resolveSceneMode<T extends string>(
   state: BaseLab3DState,

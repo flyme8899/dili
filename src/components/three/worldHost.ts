@@ -217,12 +217,27 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
       prepared = mine;
       const { world, host } = await mine;
       const { renderer, canvas } = sharedRenderer;
+      renderer.localClippingEnabled = false;
       const engine: LabEngine3DBridge<TState> = ctx.engine;
       const state = (): TState => engine.state;
 
-      // ── 相机 ──
+      // ── 视口尺寸与相机 ──
+      let vw = ctx.win.clientWidth || window.innerWidth;
+      let vh = ctx.win.clientHeight || window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const portraitDistScale = (): number => (vw > 0 && vw < vh ? clamp(vh / vw, 1, 1.45) : 1);
+      let lastPortraitScale = portraitDistScale();
+
       const spec: World3DCameraSpec = world.cam;
-      const camera = new THREE.PerspectiveCamera(spec.fov, 1, spec.near, spec.far);
+      const effectiveSpec: World3DCameraSpec = {
+        ...spec,
+        dist: [spec.dist[0], spec.dist[1] * 1.45],
+      };
+      const adaptPose = (next: { target: THREE.Vector3; az: number; el: number; dist: number }) => {
+        const k = portraitDistScale();
+        return k > 1 ? { ...next, dist: Math.min(effectiveSpec.dist[1], next.dist * k) } : next;
+      };
+      const camera = new THREE.PerspectiveCamera(spec.fov, vw / Math.max(1, vh), spec.near, spec.far);
       const pose: WorldPoseState = { az: 0, el: 30, dist: spec.dist[1] * 0.5, target: new THREE.Vector3() };
       const applyPose = (next: { target: THREE.Vector3; az: number; el: number; dist: number }): void => {
         pose.az = next.az;
@@ -230,7 +245,7 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
         pose.dist = next.dist;
         pose.target.copy(next.target);
       };
-      applyPose(world.pose(state(), state().view));
+      applyPose(adaptPose(world.pose(state(), state().view)));
 
       // ── 天空渐变背景（挂在 .th-bg 上，渲染器保持透明）+ 明暗主题联动 ──
       const bg = ctx.win.querySelector<HTMLElement>('.th-bg');
@@ -257,21 +272,32 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
       themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
       // ── 画布挂载 ──
-      let vw = ctx.win.clientWidth || window.innerWidth;
-      let vh = ctx.win.clientHeight || window.innerHeight;
-      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      let rigRef: ReturnType<typeof createWorldPanZoom> | null = null;
       const resize = (): void => {
-        vw = ctx.win.clientWidth || window.innerWidth;
-        vh = ctx.win.clientHeight || window.innerHeight;
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const nextW = ctx.win.clientWidth || window.innerWidth;
+        const nextH = ctx.win.clientHeight || window.innerHeight;
+        const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+        if (!nextW || !nextH) return;
+        vw = nextW;
+        vh = nextH;
+        dpr = nextDpr;
         renderer.setPixelRatio(dpr);
         renderer.setSize(vw, vh, false);
-        canvas.style.width = `${vw}px`;
-        canvas.style.height = `${vh}px`;
+        canvas.style.width = '100%';
+        canvas.style.height = '100%';
         camera.aspect = vw / Math.max(1, vh);
         camera.updateProjectionMatrix();
+        const nextPortraitScale = portraitDistScale();
+        if (Math.abs(nextPortraitScale - lastPortraitScale) > 0.02) {
+          lastPortraitScale = nextPortraitScale;
+          if (rigRef && !state().freeCam) {
+            rigRef.flyTo(adaptPose(world.pose(state(), state().view)), 320);
+          }
+        }
       };
       resize();
+      const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => resize()) : null;
+      resizeObserver?.observe(ctx.win);
       canvas.style.opacity = '0';
       canvas.classList.remove('over-globe', 'grabbing', 'panning');
       const before = ctx.win.querySelector('.th-vig');
@@ -315,18 +341,19 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
       const rig = createWorldPanZoom({
         canvas,
         camera,
-        spec,
+        spec: effectiveSpec,
         pose,
         groundY: 0,
         onUserInput: () => {
           if (!state().freeCam) engine.leaveView();
         },
         onDoubleClick: () => {
-          rig.flyTo(world.pose(state(), state().view), 900);
+          rig.flyTo(adaptPose(world.pose(state(), state().view)), 900);
         },
         panMode: () => document.querySelector('.theater.panmode') !== null,
         signal: abort.signal,
       });
+      rigRef = rig;
       rig.set(pose);
 
       // ── 拾取 ──
@@ -366,6 +393,7 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
         { signal: abort.signal },
       );
       window.addEventListener('resize', resize, { signal: abort.signal });
+      ctx.win.addEventListener('transitionend', resize, { signal: abort.signal });
 
       // ── 帧循环 ──
       const root = ctx.bookStage.closest<HTMLElement>('#root') ?? document.getElementById('root');
@@ -390,6 +418,9 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
         const dt = dtMs / 1000;
         const elapsed = Math.max(0, (now - started) / 1000);
         const current = state();
+        const curW = ctx.win.clientWidth || window.innerWidth;
+        const curH = ctx.win.clientHeight || window.innerHeight;
+        if (curW > 0 && curH > 0 && (curW !== vw || curH !== vh)) resize();
 
         // 机位联动
         const poseKey = world.poseKey ? world.poseKey(current) : `${current.view}`;
@@ -398,7 +429,7 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
           lastPoseKey = poseKey;
           lastViewSeq = current.viewSeq;
           lastResetSeq = current.resetSeq;
-          const next = world.pose(current, current.view);
+          const next = adaptPose(world.pose(current, current.view));
           if (snap) rig.set(next);
           else rig.flyTo(next, 900);
         }
@@ -460,6 +491,7 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
       const teardown = (): void => {
         if (tornDown) return;
         tornDown = true;
+        renderer.localClippingEnabled = false;
         try {
           world.dispose?.();
         } catch {
@@ -494,6 +526,7 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
           destroyed = true;
           cancelAnimationFrame(raf);
           abort.abort();
+          resizeObserver?.disconnect();
           themeObserver.disconnect();
           rig.dispose();
           if (owns) {

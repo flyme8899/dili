@@ -75,6 +75,15 @@ type DeltaMode = (typeof MODES)[number];
 
 const TOWN_KEYS: readonly DeltaTownKey[] = ['zhouzhuang', 'wuzhen', 'suzhou', 'shanghai'];
 
+/** 港口标注避让：南京港 / 南通港与城市同名同位，统一下移左置，宁波舟山港贴右框 */
+const PORT_LABEL: Record<string, { readonly dx: number; readonly dy: number; readonly anchor: 'start' | 'end' }> = {
+  shanghai: { dx: -8, dy: 15, anchor: 'end' },
+  nantong: { dx: -8, dy: 15, anchor: 'end' },
+  zhangjiagang: { dx: -8, dy: 15, anchor: 'end' },
+  nanjing: { dx: -8, dy: 15, anchor: 'end' },
+  ningbo: { dx: 8, dy: -8, anchor: 'start' },
+};
+
 interface DeltaExtra extends Record<string, unknown> {
   sceneMode: DeltaMode;
   boatProgress: number;
@@ -145,6 +154,10 @@ function WaterTownDiagram({ progress, year }: { progress: number; year: number }
   const W = 640;
   const boatX = 40 + progress * (W - 120);
   const scale = skylineHeight(year);
+  // 楼高封顶 + 标注夹逼：2025 年最高楼与「上海 · 年份」标注均不得顶出 viewBox 上缘
+  const towerH = (i: number) => Math.min(92, (24 + i * 15) * scale);
+  const tallest = Math.max(...[0, 1, 2, 3, 4].map(towerH));
+  const labelY = Math.max(-104, -tallest - 8);
   return (
     <svg viewBox="0 0 640 170" role="img" aria-label="江南水乡河道示意">
       <rect x={0} y={0} width={640} height={170} fill="#f3ead7" />
@@ -186,10 +199,10 @@ function WaterTownDiagram({ progress, year }: { progress: number; year: number }
       {/* 上海天际线 */}
       <g transform="translate(520,112)">
         {[0, 1, 2, 3, 4].map((i) => {
-          const h = (24 + i * 15) * scale;
+          const h = towerH(i);
           return <rect key={i} x={i * 20} y={-h} width={14} height={h} fill="#d0dce8" stroke="#2b67a3" strokeWidth={0.7} />;
         })}
-        <text x={44} y={-88 * scale - 6} fontSize="10" textAnchor="middle" fill="#2b67a3">
+        <text x={44} y={labelY} fontSize="10" textAnchor="middle" fill="#2b67a3">
           上海 · {year}
         </text>
       </g>
@@ -214,11 +227,19 @@ export default function DeltaLab() {
 
   const [playing, setPlaying] = useState(false);
   const accRef = useRef(0);
+  const boatDir = useRef(1);
   const setPlayRef = useRef(engineApi.setPlay);
   setPlayRef.current = engineApi.setPlay;
   useEffect(() => {
     setPlayRef.current(playing);
   }, [playing]);
+
+  // 3D 剧场切视角时同步 2D 场景模式（否则 2D 舞台与剧场机位脱节）
+  useEffect(() => {
+    if (MODES.includes(state.view as DeltaMode) && state.view !== extra.sceneMode) {
+      patch({ sceneMode: state.view as DeltaMode });
+    }
+  }, [state.view, extra.sceneMode, patch]);
 
   const town = DELTA_TOWN_BY_KEY.get(extra.selectedTown) ?? DELTA_TOWNS[0];
   const progress = extra.boatProgress;
@@ -226,12 +247,24 @@ export default function DeltaLab() {
   const yearRow = cityYearRow(year);
   const boat = pointAtProgress(BOAT_PATH, progress);
   const bridgesPassed = BOAT_BRIDGES.filter((b) => progress >= b.at).length;
+  /** 面板可见性：步骤或场景模式任一命中即显示（模式切换时 2D 舞台有反应） */
+  const showArrowBow = state.step === 0 || (extra.sceneMode === 'deltaMap' && state.step > 1);
+  const showTowns = state.step === 1 || (extra.sceneMode === 'waterTown' && state.step !== 1);
+  const showBoat = state.step === 2 || (extra.sceneMode === 'boatView' && state.step !== 2);
 
   usePlayLoop(playing, (dt) => {
     accRef.current += dt;
     if (state.step === 2) {
-      const next = progress + dt * 0.12;
-      patch({ boatProgress: next > 1 ? 0 : next });
+      // 到上海后原路返回，不再瞬移回周庄
+      let next = progress + boatDir.current * dt * 0.12;
+      if (next >= 1) {
+        next = 1;
+        boatDir.current = -1;
+      } else if (next <= 0) {
+        next = 0;
+        boatDir.current = 1;
+      }
+      patch({ boatProgress: next });
       return;
     }
     if (state.step === 3) {
@@ -335,7 +368,7 @@ export default function DeltaLab() {
                 </g>
               ))}
               {/* 箭与弓 */}
-              {state.step === 0 ? (
+              {showArrowBow ? (
                 <>
                   <path
                     d={YANGTZE_DELTA.map((item, i) => `${i === 0 ? 'M' : 'L'}${proj.x(item.pt[0]).toFixed(1)},${proj.y(item.pt[1]).toFixed(1)}`).join(' ')}
@@ -360,14 +393,22 @@ export default function DeltaLab() {
                   />
                   <text className="cnb-hand" x={proj.x(119.3)} y={proj.y(32.7)}>长江 = 箭</text>
                   <text className="cnb-hand" x={proj.x(122.0)} y={proj.y(31.9)}>海岸 = 弓</text>
-                  {DELTA_PORTS.map((port) => (
+                  {DELTA_PORTS.map((port) => {
+                    const place = PORT_LABEL[port.id] ?? { dx: -8, dy: 15, anchor: 'end' as const };
+                    return (
                     <g key={port.id}>
                       <rect x={proj.x(port.lon) - 4} y={proj.y(port.lat) - 4} width={8} height={8} fill={port.kind === '海' ? '#2b67a3' : '#b23a38'} stroke="#fffdf6" strokeWidth={1} />
-                      <text className="cnb-city-label" x={proj.x(port.lon) + 7} y={proj.y(port.lat) + 4}>
+                      <text
+                        className="cnb-city-label"
+                        x={proj.x(port.lon) + place.dx}
+                        y={proj.y(port.lat) + place.dy}
+                        textAnchor={place.anchor}
+                      >
                         {port.name}
                       </text>
                     </g>
-                  ))}
+                    );
+                  })}
                 </>
               ) : null}
               {/* 城市 */}
@@ -392,7 +433,7 @@ export default function DeltaLab() {
                 );
               })}
               {/* 航线与乌篷船 */}
-              {state.step >= 1 ? (
+              {state.step >= 1 || extra.sceneMode !== 'deltaMap' ? (
                 <>
                   <path
                     d={BOAT_PATH.map(([lon, lat], i) => `${i === 0 ? 'M' : 'L'}${proj.x(lon).toFixed(1)},${proj.y(lat).toFixed(1)}`).join(' ')}
@@ -420,7 +461,7 @@ export default function DeltaLab() {
         </LocalMap>
       </B8MapWrap>
 
-      {state.step === 0 ? (
+      {showArrowBow ? (
         <div className="cnb-grid2">
           <Panel title="箭与弓：江海交汇的区位">
             <KeyValue
@@ -454,7 +495,7 @@ export default function DeltaLab() {
         </div>
       ) : null}
 
-      {state.step === 1 ? (
+      {showTowns ? (
         <div className="cnb-grid2">
           <Panel title={`${town.name} · 水乡古镇`}>
             <HintLine>{town.blurb}</HintLine>
@@ -481,7 +522,7 @@ export default function DeltaLab() {
         </div>
       ) : null}
 
-      {state.step === 2 ? (
+      {showBoat ? (
         <div className="cnb-grid2">
           <Panel title="乌篷船 · 从周庄到上海">
             <WaterTownDiagram progress={progress} year={year} />

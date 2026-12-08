@@ -892,9 +892,10 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
   };
 
   const symbolAOf = (state: WeatherState, elapsed: number): string => {
+    // play=true（自动巡览）时正常轮播 18 种天气符号，不被默认的 symbolA 屏蔽
+    if (state.play) return SYMBOLS[Math.floor(elapsed / 2.6) % SYMBOLS.length].key;
     const explicit = strOf(state, 'symbolA', '');
     if (explicit) return explicit;
-    if (state.play) return SYMBOLS[Math.floor(elapsed / 2.6) % SYMBOLS.length].key;
     return state.step === 1 ? 'rain2' : 'cloudy';
   };
   const symbolBOf = (state: WeatherState): string => strOf(state, 'symbolB', 'fog');
@@ -978,8 +979,8 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       const fromRad = windDir * DEG;
       const toX = -Math.sin(fromRad);
       const toZ = Math.cos(fromRad);
-      // 风向标箭头指向风的来向
-      const targetVane = Math.atan2(-Math.sin(fromRad), -Math.cos(fromRad)) + Math.PI / 2;
+      // 风向标箭头指向风的来向（+X = 东，-Z = 北；rotation.y = θ 时箭头朝 (cos θ, 0, -sin θ)）
+      const targetVane = Math.atan2(toZ, -toX);
       let delta = targetVane - vaneAngle;
       while (delta > Math.PI) delta -= Math.PI * 2;
       while (delta < -Math.PI) delta += Math.PI * 2;
@@ -987,8 +988,9 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       vane.rotation.y = vaneAngle + Math.sin(elapsed * (2 + windLevel)) * 0.05 * (0.3 + windSpeed);
       cupAngle += dt * (0.4 + windLevel * 1.5);
       anemometer.rotation.y = cupAngle;
-      sock.rotation.z = -Math.PI / 2 + (1 - windSpeed) * 0.9 + Math.sin(elapsed * 3) * 0.06 * (0.4 + windSpeed);
-      sock.rotation.y = Math.atan2(toZ, toX);
+      // 风向袋：锥尖顺风飘（rotation.z 先把锥轴放平并随风小下垂，再由 rotation.y 定方位）
+      sock.rotation.z = -Math.PI / 2 - (1 - windSpeed) * 0.9 + Math.sin(elapsed * 3) * 0.06 * (0.4 + windSpeed);
+      sock.rotation.y = Math.atan2(-toZ, toX);
 
       // 树冠随风弯曲
       for (let index = 0; index < trees.length; index += 1) {

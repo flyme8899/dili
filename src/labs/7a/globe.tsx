@@ -64,7 +64,9 @@ const STEP_DEFAULTS: Record<number, Partial<GlobeExtra>> = {
     hemi: false,
     angles: false,
     splitNS: false,
+    splitEW: false,
     latAngle: false,
+    lonAngle: false,
     pin: null,
     chalShow: false,
     cam: { lam: 0, k: 1, cy: 0.5, desk: 1 },
@@ -76,7 +78,9 @@ const STEP_DEFAULTS: Record<number, Partial<GlobeExtra>> = {
     bands: false,
     hemi: true,
     angles: false,
+    splitNS: false,
     splitEW: false,
+    latAngle: false,
     lonAngle: false,
     pin: null,
     chalShow: false,
@@ -143,8 +147,19 @@ const LEGENDS: Record<number, readonly [string, string, 'line' | 'dot' | 'fill']
 
 const round1 = (value: number): number => Math.round(value * 10) / 10;
 
+const normalizeCam = (value: unknown): GlobeCam => {
+  const cam = (value && typeof value === 'object' ? value : {}) as Partial<GlobeCam>;
+  const numberOr = (field: unknown, fallback: number): number =>
+    typeof field === 'number' && Number.isFinite(field) ? field : fallback;
+  return {
+    lam: numberOr(cam.lam, INITIAL_EXTRA.cam.lam),
+    k: numberOr(cam.k, INITIAL_EXTRA.cam.k),
+    cy: numberOr(cam.cy, INITIAL_EXTRA.cam.cy),
+    desk: numberOr(cam.desk, INITIAL_EXTRA.cam.desk),
+  };
+};
+
 function readExtra(state: LabEngineState): GlobeExtra {
-  const cam = state.cam as GlobeCam | undefined;
   const pin = state.pin as GlobePin | null | undefined;
   return {
     lat: typeof state.lat === 'number' ? state.lat : INITIAL_EXTRA.lat,
@@ -160,10 +175,7 @@ function readExtra(state: LabEngineState): GlobeExtra {
     pin: pin && typeof pin === 'object' && typeof pin.lat === 'number' && typeof pin.lon === 'number' ? pin : null,
     chal: typeof state.chal === 'number' ? state.chal : 0,
     chalShow: typeof state.chalShow === 'boolean' ? state.chalShow : true,
-    cam:
-      cam && typeof cam === 'object' && typeof cam.lam === 'number'
-        ? cam
-        : INITIAL_EXTRA.cam,
+    cam: normalizeCam(state.cam),
   };
 }
 
@@ -233,8 +245,7 @@ export default function GlobeLab() {
 
   const bridge = useMemo<LabEngine3DBridge<LabEngineState>>(() => {
     const currentCam = (): GlobeCam => {
-      const cam = engineApi.engine.state.cam as GlobeCam | undefined;
-      return cam && typeof cam.lam === 'number' ? cam : INITIAL_EXTRA.cam;
+      return normalizeCam(engineApi.engine.state.cam);
     };
     return {
       ...engineApi.engine,

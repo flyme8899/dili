@@ -10,6 +10,7 @@
   gap: 8px;
   min-height: 440px;
   padding: 4px 4px 8px;
+  overflow: hidden;
   user-select: none;
   touch-action: none;
 }
@@ -38,6 +39,12 @@
   min-height: 0;
   padding: 0;
   pointer-events: none;
+}
+
+@media (max-height: 720px) {
+  .lv-stage {
+    min-height: 320px;
+  }
 }
 
 .mz-paper.is-custom .lv-svg {

@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   DEFAULT_CAM,
   addWorldLights,
@@ -16,7 +16,6 @@ import {
   lonLatToXZ,
   numOf,
   poseAt,
-  resolveSceneMode,
   strOf,
   tagLonLat,
 } from './_helpersB';
@@ -86,8 +85,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TaiwanStat
   yushan.position.set(yp.x, heightToY(3952) + 0.05, yp.z);
   scene.add(yushan);
 
+  const straitPos = lonLatToXZ(119.6, 24.0);
+
   const straitWater = new THREE.Mesh(
-    new THREE.BoxGeometry(5.8, 0.12, 3.6),
+    new THREE.BoxGeometry(2.6, 0.12, 2.8),
     new THREE.MeshStandardMaterial({
       color: '#4a90b8',
       transparent: true,
@@ -96,18 +97,42 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TaiwanStat
       metalness: 0.35,
     }),
   );
-  straitWater.position.set(-1.2, heightToY(-40), 0.2);
+  straitWater.position.set(straitPos.x, heightToY(-40), straitPos.z);
   scene.add(straitWater);
 
   const landBridge = new THREE.Mesh(
-    new THREE.BoxGeometry(5.6, 0.08, 2.8),
+    new THREE.BoxGeometry(2.6, 0.08, 2.8),
     new THREE.MeshStandardMaterial({ color: '#8a9a6a', roughness: 0.88 }),
   );
-  landBridge.position.set(-1.2, heightToY(-80), 0.2);
+  landBridge.position.set(straitPos.x, heightToY(-55), straitPos.z);
   landBridge.visible = false;
   scene.add(landBridge);
 
   const popBars: THREE.Mesh[] = [];
+  const econLights = new THREE.Group();
+  for (const [lon, lat, period] of [
+    [120.25, 23.9, '1950s'],
+    [120.55, 24.1, '1970s'],
+    [121.0, 24.5, '1990s'],
+    [121.25, 25.0, '2020s'],
+  ] as const) {
+    const { x, z } = lonLatToXZ(lon, lat);
+    const dot = new THREE.Mesh(
+      new THREE.SphereGeometry(0.09, 8, 8),
+      new THREE.MeshStandardMaterial({
+        color: '#ffb860',
+        emissive: '#ff8040',
+        emissiveIntensity: 0.85,
+        transparent: true,
+        opacity: 0.9,
+      }),
+    );
+    dot.position.set(x, heightToY(chinaHeight(lon, lat)) + 0.22, z);
+    dot.userData.econPeriod = period;
+    econLights.add(dot);
+  }
+  scene.add(econLights);
+
   for (const [lon, lat, h] of [
     [120.2, 23.0, 0.25],
     [120.65, 23.5, 0.4],
@@ -135,7 +160,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TaiwanStat
     cam: DEFAULT_CAM,
 
     poseKey(state) {
-      return `${numOf(state, 'sectionX', 0.5).toFixed(2)}|${numOf(state, 'seaLevelM', 0).toFixed(0)}|${state.view}`;
+      return `${state.view}|${numOf(state, 'seaLevelM', 0) < -40 ? 1 : 0}`;
     },
 
     pose(state, viewKey) {
@@ -160,19 +185,33 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TaiwanStat
       time += dt;
 
       const sx = clamp(numOf(state, 'sectionX', 0.5), 0, 1);
-      const sliceX = (sx - 0.5) * 4.8;
-      slicePlane.position.set(sliceX, heightToY(800) * 0.5 + 0.2, 0);
+      const sliceLon = 119.8 + sx * 2.4;
+      const slicePos = lonLatToXZ(sliceLon, 23.8);
+      slicePlane.position.set(slicePos.x, heightToY(800) * 0.5 + 0.2, slicePos.z);
       slicePlane.rotation.y = Math.PI / 2;
 
       const seaM = clamp(numOf(state, 'seaLevelM', 0), -120, 0);
       const expose = clamp((-seaM) / 120, 0, 1);
       const waterY = heightToY(seaM);
-      straitWater.position.y = waterY;
+      straitWater.position.set(straitPos.x, waterY, straitPos.z);
       straitWater.scale.y = 0.35 + (1 - expose) * 0.65;
       (straitWater.material as THREE.MeshStandardMaterial).opacity = 0.35 + (1 - expose) * 0.45;
       landBridge.visible = expose > 0.12;
-      landBridge.position.y = waterY - 0.06;
+      landBridge.position.set(straitPos.x, heightToY(-55), straitPos.z);
       landBridge.scale.y = 0.4 + expose * 0.8;
+
+      const econPeriod = strOf(state, 'econPeriod', '2020s');
+      econLights.visible = econPeriod.length > 0;
+      for (const child of econLights.children) {
+        const mesh = child as THREE.Mesh;
+        const key = String(mesh.userData.econPeriod ?? '');
+        const on = key === econPeriod;
+        mesh.visible = on;
+        if (mesh.material instanceof THREE.MeshStandardMaterial) {
+          mesh.material.emissiveIntensity = on ? 1.1 : 0.15;
+          mesh.material.opacity = on ? 1 : 0.4;
+        }
+      }
 
       const showPop = state.showPop !== false;
       for (const b of popBars) b.visible = showPop;
@@ -189,11 +228,11 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TaiwanStat
       });
       tagLonLat(helper, 'ys', '玉山 3952m', 120.95, 23.47, () => heightToY(3952), { size: 0.88, op: alpha, key: '#eef2f6' });
       const seaM = numOf(state, 'seaLevelM', 0);
-      const anchor = helper.scr(new THREE.Vector3(slicePlane.position.x, heightToY(1200), 0));
+      const anchor = helper.scr(new THREE.Vector3(slicePlane.position.x, heightToY(1200), slicePlane.position.z));
       if (anchor) {
         helper.hand('slice', `东西剖切 ${Math.round(sx * 100)}%`, anchor.x, anchor.y, { color: '#8ab0ff', size: 0.85, op: alpha });
       }
-      const s = helper.scr(new THREE.Vector3(-1.2, waterLabelY(seaM), 0.2));
+      const s = helper.scr(new THREE.Vector3(straitPos.x, waterLabelY(seaM), straitPos.z));
       if (s) {
         helper.tag('sea', `海平面 ${seaM} m${seaM < -30 ? ' · 海峡成陆' : ''}`, s.x, s.y, {
           key: '#4a90b8',
@@ -203,20 +242,19 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TaiwanStat
       }
       const period = strOf(state, 'econPeriod', '');
       if (period) {
-        const p = helper.scr(new THREE.Vector3(0, 2.2, 0));
+        const p = helper.scr(new THREE.Vector3(yp.x, heightToY(2000), yp.z));
         if (p) helper.note('econ', p.x, p.y - 12, p.x, p.y - 36, `外向型经济 · ${period}`, { op: alpha * 0.9 });
       }
     },
 
-    pick(raycaster, state, engine: LabEngine3DBridge<TaiwanState>) {
+    pick(raycaster, _state, engine: LabEngine3DBridge<TaiwanState>) {
       const hit = raycaster.intersectObject(island, false)[0];
       if (!hit) return;
-      const x = hit.point.x;
-      const sx = clamp(x / 4.8 + 0.5, 0, 1);
-      engine.patchState?.({ sectionX: sx });
+      engine.pickAt3d?.(hit.point.x, hit.point.z, 'taiwan');
     },
 
     dispose() {
+      releaseWorldResources(scene);
       terrain.dispose();
       island.geometry.dispose();
       (island.material as THREE.Material).dispose();

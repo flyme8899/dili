@@ -1,12 +1,13 @@
 /**
  * `/contour` 一座小岛（Pattern A · 1:1 复刻原站 c-Bh2rozOp.js）。
  *
- * - PMREM 烘焙 Sky 大气散射环境 + 主阳光（4096/2048 阴影）+ 半球光，曝光 0.74；
+ * - PMREM 烘焙 Sky 大气散射环境 + 主阳光（4096/2048 实时阴影 + customDepthMaterial）+ 半球光，曝光 0.74；
  * - 330 × g 细分高度场 + 顶点属性 aH/aG/aAO/aCv/aM + 2048 宽河道湿度贴图；
- * - PBR 多生物群落着色器（浅滩、海底海草礁石、草原→灌丛→树林→高山草甸、冲沟、农田、河面波纹、水下焦散）；
- * - uHs/uHk 控制 3D 实景 ↔ 2D 纸面等高线图 1500ms 变形；uTint 六档分层设色；fwidth(h) 实时等高线；
- * - 双通道 Beer-Lambert 海水箱（乘法透射 + 加法反射/波光/泡沫）、地质剖面箱壁与半透明水墙；
- * - InstancedMesh 树林、30 栋渔村小屋、灯塔、木栈桥、4 艘船、2 面可拖拽测量小旗、海拔探针、高度标尺杆。
+ * - PBR 多生物群落着色器（UV 域噪声/冲沟/农田/河面波纹/水下焦散、实时 view-space uSunV）；
+ * - uHs/uHk 控制 3D 实景 ↔ 2D 纸面/分层设色等高线图 1500ms 平滑变形；fwidth(h) 实时等高线；
+ * - 双通道 Beer-Lambert 海水箱（随水位动态透明）+ 地质剖面箱壁 + 动态水位半透明水墙 + 动态边框；
+ * - 微缩 InstancedMesh 阔叶林/针叶松/30 栋渔村小屋、灯塔、木栈桥、4 艘船、第 1 步可拖拽双旗、
+ *   第 4 步海拔探针、左角高度标尺杆 + SVG 投影线/相对高度标注/甲乙路线/山体五部位/防剧透测验标点。
  */
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
@@ -17,7 +18,7 @@ import type {
   Scene3DModule,
   Scene3DMountContext,
 } from '@/contracts/scene3d';
-import { canvas2d, clamp, createLabelLayer, lerp, rng, smooth, yieldFrame } from '@/components/three/room3d';
+import { canvas2d, clamp, createLabelLayer, lerp, smooth, yieldFrame } from '@/components/three/room3d';
 import { createWorldPanZoom, type WorldPoseState } from '@/components/three/cameraRig';
 import {
   ISLAND_BOX,
@@ -36,31 +37,50 @@ import {
   heightToY,
   islandHeight,
   islandRivers,
-  islandSlope,
-  nearRiver,
   raycastHeightfield,
   scatterTrees,
   scatterVillage,
   uvToX,
   uvToZ,
-  xToU,
-  zToV,
+  type HouseInstance,
+  type TreeInstance,
 } from '@/components/three/terrainUtils';
-import { ISLAND_PEAK, ISLAND_PEAK2, ISLAND_SADDLE, ISLAND_RIDGE, ISLAND_VALLEY, ISLAND_CLIFF } from '@/data/island';
 import {
-  createBoat,
-  createFlag,
-  createHouse,
-  createLighthouse,
-  createPier,
-  createProbe,
-  createRuler,
-  createTreeGeometries,
-  type FlagModel,
-} from '@/components/three/props';
+  ISLAND_CLIFF,
+  ISLAND_PARTS,
+  ISLAND_PEAK,
+  ISLAND_PEAK2,
+  ISLAND_RIDGE,
+  ISLAND_SADDLE,
+  ISLAND_VALLEY,
+  bandForHeight,
+} from '@/data/island';
+import { CONTOUR_ROUTES, LANDFORM_SPOTS, LANDMARK_MAP, PART_MARKS, type SnapLandmarkKey } from '@/labs/7a/contourStage';
+import { createRuler } from '@/components/three/props';
 
 const V3 = THREE.Vector3;
 const DEG = Math.PI / 180;
+const BOX_W = (ISLAND_BOX.u1 - ISLAND_BOX.u0) * ISLAND_WORLD;
+const BOX_D = (ISLAND_BOX.v1 - ISLAND_BOX.v0) * ISLAND_WORLD;
+const BCU = (ISLAND_BOX.u0 + ISLAND_BOX.u1) / 2;
+const BCV = (ISLAND_BOX.v0 + ISLAND_BOX.v1) / 2;
+const CORNERS_UV: ReadonlyArray<readonly [number, number]> = [
+  [ISLAND_BOX.u0, ISLAND_BOX.v0],
+  [ISLAND_BOX.u1, ISLAND_BOX.v0],
+  [ISLAND_BOX.u1, ISLAND_BOX.v1],
+  [ISLAND_BOX.u0, ISLAND_BOX.v1],
+];
+const CORNERS_XZ: ReadonlyArray<readonly [number, number]> = [
+  [-BOX_W / 2, -BOX_D / 2],
+  [BOX_W / 2, -BOX_D / 2],
+  [BOX_W / 2, BOX_D / 2],
+  [-BOX_W / 2, BOX_D / 2],
+];
+
+const RED = '#b23a38';
+const BLUE = '#2b67a3';
+const GREEN = '#3d7a4f';
+const INK = '#2f261e';
 
 // ───────────────────────── GLSL（原站 va / 地形 / 水面 / 水墙） ─────────────────────────
 const NOISE_GLSL = `
@@ -173,8 +193,10 @@ const TERRAIN_FS_COLOR = `#include <color_fragment>
       sb = mix(sb, mix(uWeed, uReef, n3) * (0.8 + 0.4 * n4), pt);
       c = mix(sb, rk, rock * 0.6) * (0.92 + 0.16 * n4);
     }
-    c = mix(c, tintC(h), uTint * 0.92);
-    c = mix(c, h < 0.0 ? uMapSea : uPaper, uMap);
+    vec3 tc = tintC(h);
+    c = mix(c, tc, uTint * 0.92);
+    vec3 flatCol = mix(h < 0.0 ? uMapSea : uPaper, tc, uTint * 0.9);
+    c = mix(c, flatCol, uMap);
     c = mix(c, uBlue * 0.8, gRiver * max(uMap, uTint));
     diffuseColor.rgb = c;
   }`;
@@ -213,15 +235,16 @@ const TERRAIN_FS_OPAQUE = `{
     }
     float lam = 0.62 + 0.55 * max(dot(normal, uSunV), 0.0);
     outgoingLight = mix(outgoingLight, diffuseColor.rgb * 1.75 * lam, uTint * (1.0 - uMap));
-    outgoingLight = mix(outgoingLight, diffuseColor.rgb * (h < 0.0 ? 1.45 : 2.3), uMap);
+    vec3 flatLit = mix(diffuseColor.rgb * (h < 0.0 ? 1.45 : 2.3), diffuseColor.rgb * 1.9, uTint);
+    outgoingLight = mix(outgoingLight, flatLit, uMap);
     if (uI > 0.0 && uMark > 0.0) {
       float k = h / uI, lev = floor(k + 0.5) * uI, px = abs(k - floor(k + 0.5)) * uI / fw;
       float show = step(0.5, lev) * step(lev, uMark + 0.5), idx = step(abs(mod(lev, 500.0)), 0.5);
       float w = 0.55 + 0.4 * idx;
-      vec3 lc = mix(uLineR, uLineM * mix(1.0, 1.6, uMap), max(uMap, uTint));
-      outgoingLight = mix(outgoingLight, lc, (1.0 - smoothstep(w, w + 0.9, px)) * show * (h < uW ? 0.35 : 0.9));
+      vec3 lc = mix(uLineR, uLineM * mix(1.0, 1.5, uMap), max(uMap, uTint));
+      outgoingLight = mix(outgoingLight, lc, (1.0 - smoothstep(w, w + 0.9, px)) * show * (h < uW ? 0.4 : 0.9));
     }
-    outgoingLight = mix(outgoingLight, uInk, (1.0 - smoothstep(0.7, 1.6, abs(h) / fw)) * uMap * 0.9);
+    outgoingLight = mix(outgoingLight, uInk, (1.0 - smoothstep(0.7, 1.6, abs(h) / fw)) * max(uMap, uTint * 0.45) * 0.9);
     outgoingLight = mix(outgoingLight, uBlue, (1.0 - smoothstep(0.6, 1.6, abs(h - uW) / fw)) * uShore);
   }
   #include <opaque_fragment>`;
@@ -322,17 +345,25 @@ const WALL_FS = `
   #endif
   }`;
 
-// ───────────────────────── 视图与参数 ─────────────────────────
+// ───────────────────────── 视图与状态解析 ─────────────────────────
 const FOV = 30;
 const VIEW_SPEC: Record<string, { az: number; el: number; dist: number }> = {
-  side: { az: 0, el: 9, dist: 80 },
-  tilt: { az: 36, el: 34, dist: 86 },
-  top: { az: 0, el: 89.5, dist: 120 },
-  section: { az: 0, el: 4, dist: 70 },
+  side: { az: 0, el: 10, dist: 56 },
+  tilt: { az: 36, el: 34, dist: 62 },
+  top: { az: 0, el: 89.5, dist: 66 },
+  section: { az: 0, el: 6, dist: 54 },
 };
-const VIEW_ALIASES: Record<string, string> = { overview: 'side', front: 'side', tilt: 'tilt', top: 'top', section: 'section', side: 'side' };
-const MORPH_MS = 1500;
+const VIEW_ALIASES: Record<string, string> = {
+  overview: 'side',
+  front: 'side',
+  tilt: 'tilt',
+  top: 'top',
+  section: 'section',
+  side: 'side',
+};
 const SUN_DIR = new V3(-0.66, 0.58, 0.48).normalize();
+const SIGMA_BASE = new V3(0.06, 0.016, 0.009);
+const STEP_KEYS = ['alt', 'line', 'part', 'tint'] as const;
 
 interface ContourState {
   step: number;
@@ -341,15 +372,27 @@ interface ContourState {
   water: number;
   interval: number;
   mark: number;
-  tint: number;
+  allLines: boolean;
+  routes: boolean;
+  tint: boolean;
+  kinds: boolean;
   part: string | null;
-  flagA: [number, number] | null;
-  flagB: [number, number] | null;
+  flagA: [number, number];
+  flagB: [number, number];
+  snapA: string | null;
+  snapB: string | null;
   probe: [number, number] | null;
+  quizMark: string | null;
+  quizAnswerPart: string | null;
+  quizAnswered: boolean;
 }
 
-const num = (value: unknown, fallback: number): number => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
-const bool = (value: unknown, fallback: boolean): boolean => (typeof value === 'boolean' ? value : fallback);
+const num = (value: unknown, fallback: number): number =>
+  typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+const bool = (value: unknown, fallback: boolean): boolean =>
+  typeof value === 'boolean' ? value : fallback;
+const strOrNull = (value: unknown): string | null =>
+  typeof value === 'string' && value.length > 0 ? value : null;
 const uvPair = (value: unknown): [number, number] | null => {
   if (Array.isArray(value) && value.length >= 2 && typeof value[0] === 'number' && typeof value[1] === 'number') {
     return [value[0], value[1]];
@@ -357,24 +400,57 @@ const uvPair = (value: unknown): [number, number] | null => {
   return null;
 };
 
-const STEP_KEYS = ['alt', 'line', 'part', 'tint'] as const;
-
 function readState(state: BaseLab3DState): ContourState {
   const step = clamp(Math.round(num(state.step, 0)), 0, STEP_KEYS.length - 1);
   const key = STEP_KEYS[step];
   return {
     step,
     key,
-    pop: bool(state.pop, key !== 'tint'),
+    pop: bool(state.pop, true),
     water: num(state.water, 0),
     interval: num(state.interval, 100),
-    mark: num(state.mark, key === 'line' || key === 'part' ? 9999 : 0),
-    tint: num(state.tint, key === 'tint' ? 1 : 0),
-    part: typeof state.part === 'string' ? state.part : null,
+    mark: num(state.mark, step >= 2 ? 9999 : 0),
+    allLines: bool(state.allLines, false),
+    routes: bool(state.routes, false),
+    tint: num(state.tint, key === 'tint' ? 1 : 0) > 0.5,
+    kinds: bool(state.kinds, false),
+    part: strOrNull(state.part),
     flagA: uvPair(state.flagA) ?? [ISLAND_PEAK.u, ISLAND_PEAK.v],
-    flagB: uvPair(state.flagB) ?? [ISLAND_VILLAGE.u, ISLAND_VILLAGE.v],
+    flagB: uvPair(state.flagB) ?? [ISLAND_PEAK2.u, ISLAND_PEAK2.v],
+    snapA: strOrNull(state.snapA),
+    snapB: strOrNull(state.snapB),
     probe: uvPair(state.probe),
+    quizMark: strOrNull(state.quizMark),
+    quizAnswerPart: strOrNull(state.quizAnswerPart),
+    quizAnswered: bool(state.quizAnswered, false),
   };
+}
+
+function leftmostCorner(azRad: number): readonly [number, number] {
+  const rx = Math.cos(azRad);
+  const rz = -Math.sin(azRad);
+  let best = CORNERS_UV[0];
+  let bestScore = Infinity;
+  for (const corner of CORNERS_UV) {
+    const score = (corner[0] - BCU) * rx + (corner[1] - BCV) * rz;
+    if (score < bestScore) {
+      bestScore = score;
+      best = corner;
+    }
+  }
+  return best;
+}
+
+const RIDGE_UV: ReadonlyArray<readonly [number, number]> = ISLAND_RIDGE.map((p) => [p.u, p.v]);
+const VALLEY_UV: ReadonlyArray<readonly [number, number]> = ISLAND_VALLEY.map((p) => [p.u, p.v]);
+const CLIFF_UV: ReadonlyArray<readonly [number, number]> = ISLAND_CLIFF.map((p) => [p.u, p.v]);
+
+function partPoints(key: string): ReadonlyArray<readonly [number, number]> {
+  if (key === 'peak') return [[ISLAND_PEAK.u, ISLAND_PEAK.v], [ISLAND_PEAK2.u, ISLAND_PEAK2.v]];
+  if (key === 'ridge') return RIDGE_UV;
+  if (key === 'valley') return VALLEY_UV.slice(1);
+  if (key === 'saddle') return [[ISLAND_SADDLE.u, ISLAND_SADDLE.v]];
+  return CLIFF_UV;
 }
 
 // ───────────────────────── 贴图 ─────────────────────────
@@ -386,7 +462,10 @@ function riverTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, width, height);
   ctx.lineCap = ctx.lineJoin = 'round';
-  const toPx = (point: readonly [number, number]): [number, number] => [(point[0] - ISLAND_BOX.u0) * scale, (point[1] - ISLAND_BOX.v0) * scale];
+  const toPx = (point: readonly [number, number]): [number, number] => [
+    (point[0] - ISLAND_BOX.u0) * scale,
+    (point[1] - ISLAND_BOX.v0) * scale,
+  ];
   const stroke = (widthFactor: number, color: (alpha: number) => string, extra = 0): void => {
     for (const river of islandRivers()) {
       for (let i = 1; i < river.pts.length; i += 1) {
@@ -422,7 +501,8 @@ function strataTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
     [0.52, '#8a7254'],
     [0.76, '#6d6254'],
   ];
-  const boundary = (base: number, x: number): number => base * 256 + Math.sin(x * 0.012 + base * 9) * 5 + Math.sin(x * 0.041 + base * 3) * 2.5;
+  const boundary = (base: number, x: number): number =>
+    base * 256 + Math.sin(x * 0.012 + base * 9) * 5 + Math.sin(x * 0.041 + base * 3) * 2.5;
   layers.forEach(([base, color], index) => {
     ctx.beginPath();
     ctx.moveTo(0, 256);
@@ -502,7 +582,7 @@ function depthTexture(size = 256): THREE.DataTexture {
       const gu = (islandHeight(u + 0.002, v) - islandHeight(u - 0.002, v)) / 0.004;
       const gv = (islandHeight(u, v + 0.002) - islandHeight(u, v - 0.002)) / 0.004;
       const index = (j * size + i) * 4;
-      data[index] = toHalf(h);
+      data[index] = toHalf(Math.max(h, ISLAND_ZF));
       data[index + 1] = toHalf(gu / 1000);
       data[index + 2] = toHalf(gv / 1000);
       data[index + 3] = toHalf(1);
@@ -517,32 +597,43 @@ function depthTexture(size = 256): THREE.DataTexture {
 }
 
 // ───────────────────────── 舞台 ─────────────────────────
-interface ContourStage {
+interface WallFace {
+  readonly w: number;
+  readonly bed: THREE.Mesh;
+  readonly water: THREE.Group;
+  readonly su: Record<string, { value: unknown }>;
+}
+
+interface ContourStage3D {
   canvas: HTMLCanvasElement;
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
-  terrain: THREE.Mesh;
   terrainU: Record<string, { value: unknown }>;
   waterU: Record<string, { value: unknown }>;
-  wallU: Record<string, { value: unknown }>;
   waterGroup: THREE.Group;
-  wallGroup: THREE.Group;
-  trees: THREE.InstancedMesh[];
-  treeData: Array<{ u: number; v: number; z: number; k: number; ry: number; mesh: number; index: number }>;
-  houses: THREE.Group;
-  boats: THREE.Group[];
+  faces: WallFace[];
+  edges: THREE.LineSegments;
+  crowns: THREE.InstancedMesh;
+  cones: THREE.InstancedMesh;
+  leafy: TreeInstance[];
+  pines: TreeInstance[];
+  houseWalls: THREE.InstancedMesh;
+  houseRoofs: THREE.InstancedMesh;
+  houseData: HouseInstance[];
   lighthouse: THREE.Group;
-  pier: THREE.Group;
-  flags: { A: FlagModel; B: FlagModel };
-  probe: THREE.Group;
-  ruler: THREE.Mesh;
+  pier: THREE.Mesh;
+  boats: THREE.Group[];
+  flags: [THREE.Group, THREE.Group];
+  pin: THREE.Group;
+  staff: THREE.Mesh;
+  mapCv: HTMLCanvasElement;
+  mapTex: THREE.CanvasTexture;
   mapSheet: THREE.Mesh;
-  sun: THREE.DirectionalLight;
-  shadowSize: number;
+  mapPainted: boolean;
 }
 
-let stagePromise: Promise<ContourStage> | null = null;
+let stagePromise: Promise<ContourStage3D> | null = null;
 
 const blendFor = (pass: 0 | 1): THREE.ShaderMaterialParameters => ({
   transparent: true,
@@ -557,7 +648,11 @@ const blendFor = (pass: 0 | 1): THREE.ShaderMaterialParameters => ({
   toneMapped: pass === 1,
 });
 
-async function buildStage(): Promise<ContourStage> {
+function stdMat(color: string, extra: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({ color, roughness: 0.9, metalness: 0, ...extra });
+}
+
+async function buildStage(): Promise<ContourStage3D> {
   const canvas = document.createElement('canvas');
   canvas.className = 'th-gl';
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -569,6 +664,9 @@ async function buildStage(): Promise<ContourStage> {
   renderer.toneMappingExposure = ISLAND_EXPOSURE;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+
   const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   const shadowSize = coarse ? 2048 : 4096;
 
@@ -588,7 +686,6 @@ async function buildStage(): Promise<ContourStage> {
   const envScene = new THREE.Scene();
   envScene.add(sky);
   const envRT = pmrem.fromScene(envScene, 0.02);
-  // 烘焙完成后立即释放临时的 Sky 几何/材质，避免残留显存
   sky.geometry.dispose();
   (sky.material as THREE.Material).dispose();
   pmrem.dispose();
@@ -621,23 +718,23 @@ async function buildStage(): Promise<ContourStage> {
 
   const colorU = (hex: string): { value: THREE.Color } => ({ value: new THREE.Color(hex) });
   const terrainU: Record<string, { value: unknown }> = {
-    uHs: { value: 1 },
+    uHs: { value: ISLAND_EXPOSURE },
     uHk: { value: 1 },
     uKZL: { value: ISLAND_KZL },
     uZF: { value: ISLAND_ZF },
     uZB: { value: ISLAND_ZB },
     uY0: { value: ISLAND_Y0 },
-    uBox: { value: new THREE.Vector4(x0, x1, z0, z1) },
+    uBox: { value: new THREE.Vector4(ISLAND_BOX.u0, ISLAND_BOX.u1, ISLAND_BOX.v0, ISLAND_BOX.v1) },
     uMap: { value: 0 },
     uTint: { value: 0 },
     uW: { value: 0 },
     uI: { value: 100 },
-    uMark: { value: 0 },
+    uMark: { value: -1 },
     uShore: { value: 0 },
     uTime: { value: 0 },
-    uDetail: { value: 1 },
+    uDetail: { value: 0.15 },
     uSunV: { value: SUN_DIR.clone() },
-    uGlintV: { value: new V3(0.06, 0.016, 0.009) },
+    uGlintV: { value: new V3(0, 1, 0) },
     uSunCol: { value: new THREE.Color('#fff0da') },
     uSand: colorU('#e8dcb8'),
     uSandWet: colorU('#c9b88f'),
@@ -661,20 +758,29 @@ async function buildStage(): Promise<ContourStage> {
     uSkyH: colorU('#7fb0d6'),
     uPaper: colorU('#fbf7ec'),
     uMapSea: colorU('#cfe3ec'),
-    uLineR: colorU('#8a5a2b'),
-    uLineM: colorU('#7a4a20'),
-    uBlue: colorU('#2b67a3'),
-    uInk: colorU('#2f261e'),
-    uTc: { value: ['#a9cadb', '#c9e0e8', '#9fcb8a', '#cfdc95', '#ecd38f', '#d39f69'].map((hex) => new THREE.Color(hex)) },
+    uLineR: colorU('#fff6dc'),
+    uLineM: colorU('#8a5a32'),
+    uBlue: colorU(BLUE),
+    uInk: colorU(INK),
+    uTc: {
+      value: ['#a9cadb', '#c9e0e8', '#9fcb8a', '#cfdc95', '#ecd38f', '#d39f69'].map((hex) =>
+        new THREE.Color(hex).multiplyScalar(0.78),
+      ),
+    },
     uFld: {
-      value: ISLAND_FIELDS.map((item) => new THREE.Vector4(uvToX(item.c[0]), uvToZ(item.c[1]), item.w * ISLAND_WORLD, item.h * ISLAND_WORLD)),
+      value: ISLAND_FIELDS.map((item) => new THREE.Vector4(item.c[0], item.c[1], item.w, item.h)),
     },
     uFldA: { value: ISLAND_FIELDS.map((item) => new THREE.Vector2(Math.cos(item.a), Math.sin(item.a))) },
     uFldC: { value: ISLAND_FIELDS.map((item) => new THREE.Color(item.col)) },
     uRiver: { value: riverTexture(renderer) },
   };
 
-  const terrainMaterial = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.93, metalness: 0, envMapIntensity: 0.75 });
+  const terrainMaterial = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    roughness: 0.93,
+    metalness: 0,
+    envMapIntensity: 0.75,
+  });
   terrainMaterial.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, terrainU);
     shader.vertexShader = `${TERRAIN_VS_HEAD}\n${shader.vertexShader}`
@@ -687,14 +793,27 @@ async function buildStage(): Promise<ContourStage> {
       .replace('#include <aomap_fragment>', TERRAIN_FS_AO)
       .replace('#include <opaque_fragment>', TERRAIN_FS_OPAQUE);
   };
-  terrainMaterial.customProgramCacheKey = () => 'contour-terrain';
+  terrainMaterial.customProgramCacheKey = () => 'contour-terrain-v2';
+
+  const terrainDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  terrainDepthMaterial.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, terrainU);
+    shader.vertexShader =
+      `attribute float aH; uniform float uHs, uHk, uKZL, uZF, uZB, uY0;\n${shader.vertexShader}`.replace(
+        '#include <begin_vertex>',
+        'vec3 transformed = vec3(position.x, uY0 + (max(aH, uZF) - uZB) * uKZL * uHs + 0.03 * (1.0 - uHk), position.z);',
+      );
+  };
+  terrainDepthMaterial.customProgramCacheKey = () => 'contour-terrain-depth-v2';
+
   const terrain = new THREE.Mesh(field.geometry, terrainMaterial);
+  terrain.customDepthMaterial = terrainDepthMaterial;
   terrain.castShadow = true;
   terrain.receiveShadow = true;
   terrain.frustumCulled = false;
   scene.add(terrain);
 
-  // 海水（双通道）
+  // 海水（双通道 Beer-Lambert）
   const depth = depthTexture(256);
   const waterU: Record<string, { value: unknown }> = {
     uTime: { value: 0 },
@@ -702,13 +821,13 @@ async function buildStage(): Promise<ContourStage> {
     uOpacity: { value: 1 },
     uMap: { value: 0 },
     uL: { value: ISLAND_WORLD },
-    uBCU: { value: 0.5 },
-    uBCV: { value: 0.53 },
+    uBCU: { value: BCU },
+    uBCV: { value: BCV },
     uGlintK: { value: 1 },
     uSun: { value: SUN_DIR.clone() },
-    uGlint: { value: new V3(0.06, 0.016, 0.009) },
-    uSunCol: { value: new THREE.Color('#fff0da') },
-    uSigma: { value: new V3(0.03, 0.012, 0.008) },
+    uGlint: { value: new V3(0, 1, 0) },
+    uSunCol: { value: new THREE.Color('#fff2d6') },
+    uSigma: { value: SIGMA_BASE.clone() },
     uScatter: { value: new V3(0.05, 0.22, 0.28) },
     uScatter2: { value: new V3(0.12, 0.42, 0.46) },
     uSkyZ: { value: new THREE.Color('#cfe2ee') },
@@ -718,7 +837,7 @@ async function buildStage(): Promise<ContourStage> {
     uDepthBox: { value: new THREE.Vector4(ISLAND_BOX.u0, ISLAND_BOX.u1, ISLAND_BOX.v0, ISLAND_BOX.v1) },
     uDepthN: { value: new THREE.Vector2(256, 256) },
   };
-  const waterGeometry = new THREE.PlaneGeometry(x1 - x0, z1 - z0, 1, 1);
+  const waterGeometry = new THREE.PlaneGeometry(BOX_W, BOX_D, 1, 1);
   waterGeometry.rotateX(-Math.PI / 2);
   waterGeometry.translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
   const waterGroup = new THREE.Group();
@@ -730,76 +849,80 @@ async function buildStage(): Promise<ContourStage> {
       ...blendFor(pass),
     });
     const mesh = new THREE.Mesh(waterGeometry, material);
-    mesh.renderOrder = 5 + pass;
+    mesh.renderOrder = 2 + pass * 0.5;
     mesh.frustumCulled = false;
     waterGroup.add(mesh);
   }
   scene.add(waterGroup);
 
-  // 地质箱壁 + 水墙
-  const strata = strataTexture(renderer);
-  const wallGroup = new THREE.Group();
-  const wallU: Record<string, { value: unknown }> = {
-    uTop: { value: 0 },
-    uFloor: { value: ISLAND_Y0 },
-    uTime: { value: 0 },
-    uOpacity: { value: 1 },
-    uDim: { value: 1 },
-    uMpu: { value: 1 },
-    uSigma: waterU.uSigma,
-    uScatter: waterU.uScatter,
-    uScatter2: waterU.uScatter2,
-  };
-  const wallHeight = -ISLAND_Y0;
-  const sides: Array<{ w: number; x: number; z: number; ry: number }> = [
-    { w: x1 - x0, x: (x0 + x1) / 2, z: z1, ry: 0 },
-    { w: x1 - x0, x: (x0 + x1) / 2, z: z0, ry: Math.PI },
-    { w: z1 - z0, x: x1, z: (z0 + z1) / 2, ry: Math.PI / 2 },
-    { w: z1 - z0, x: x0, z: (z0 + z1) / 2, ry: -Math.PI / 2 },
+  // 地质箱壁（地层）+ 动态水位透明水墙
+  const strataBase = strataTexture(renderer);
+  const sideDefs: ReadonlyArray<{ w: number; x: number; z: number; ry: number; dim: number }> = [
+    { w: BOX_W, x: (x0 + x1) / 2, z: z1, ry: 0, dim: 1 },
+    { w: BOX_W, x: (x0 + x1) / 2, z: z0, ry: Math.PI, dim: 1 },
+    { w: BOX_D, x: x1, z: (z0 + z1) / 2, ry: Math.PI / 2, dim: 0.86 },
+    { w: BOX_D, x: x0, z: (z0 + z1) / 2, ry: -Math.PI / 2, dim: 0.86 },
   ];
-  const strataMaterial = new THREE.MeshStandardMaterial({ map: strata, roughness: 0.95 });
-  for (const side of sides) {
-    const geometry = new THREE.PlaneGeometry(side.w, wallHeight);
-    const wall = new THREE.Mesh(geometry, strataMaterial);
-    wall.position.set(side.x, ISLAND_Y0 + wallHeight / 2, side.z);
-    wall.rotation.y = side.ry;
-    wall.receiveShadow = true;
-    wallGroup.add(wall);
+  const unitPlane = new THREE.PlaneGeometry(1, 1);
+  const faces: WallFace[] = sideDefs.map((side) => {
+    const tex = strataBase.clone();
+    tex.needsUpdate = true;
+    tex.repeat.set(side.w / 14, 1);
+    const bed = new THREE.Mesh(
+      unitPlane,
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        roughness: 0.95,
+        color: new THREE.Color(side.dim, side.dim, side.dim),
+      }),
+    );
+    bed.castShadow = true;
+    bed.receiveShadow = true;
+    bed.rotation.y = side.ry;
+    bed.position.set(side.x, ISLAND_Y0, side.z);
+    scene.add(bed);
+
+    const su: Record<string, { value: unknown }> = {
+      uTop: { value: 0 },
+      uFloor: { value: ISLAND_Y0 },
+      uTime: { value: 0 },
+      uOpacity: { value: 1 },
+      uDim: { value: side.dim },
+      uMpu: { value: 8000 / ISLAND_WORLD },
+      uSigma: waterU.uSigma,
+      uScatter: waterU.uScatter,
+      uScatter2: waterU.uScatter2,
+    };
+    const water = new THREE.Group();
     for (const pass of [0, 1] as const) {
-      const material = new THREE.ShaderMaterial({
-        uniforms: wallU,
-        vertexShader: WATER_VS,
-        fragmentShader: WALL_FS,
-        ...blendFor(pass),
-      });
-      const waterWall = new THREE.Mesh(geometry, material);
-      waterWall.position.set(side.x, ISLAND_Y0 + wallHeight / 2, side.z);
-      waterWall.rotation.y = side.ry;
-      waterWall.renderOrder = 7 + pass;
-      wallGroup.add(waterWall);
+      const wMesh = new THREE.Mesh(
+        unitPlane,
+        new THREE.ShaderMaterial({
+          uniforms: su,
+          vertexShader: WATER_VS,
+          fragmentShader: WALL_FS,
+          ...blendFor(pass),
+        }),
+      );
+      wMesh.renderOrder = 3 + pass * 0.5;
+      water.add(wMesh);
     }
-  }
-  // 细墨线边框
-  const framePoints: THREE.Vector3[] = [];
-  const top = 0.02;
-  const corners = [
-    new V3(x0, top, z0),
-    new V3(x1, top, z0),
-    new V3(x1, top, z1),
-    new V3(x0, top, z1),
-  ];
-  for (let i = 0; i < 4; i += 1) {
-    framePoints.push(corners[i], corners[(i + 1) % 4]);
-    framePoints.push(new V3(corners[i].x, ISLAND_Y0, corners[i].z), new V3(corners[(i + 1) % 4].x, ISLAND_Y0, corners[(i + 1) % 4].z));
-    framePoints.push(corners[i], new V3(corners[i].x, ISLAND_Y0, corners[i].z));
-  }
-  const frame = new THREE.LineSegments(
-    new THREE.BufferGeometry().setFromPoints(framePoints),
-    new THREE.LineBasicMaterial({ color: '#2f261e', transparent: true, opacity: 0.55 }),
+    water.rotation.y = side.ry;
+    water.position.set(side.x, 0, side.z);
+    scene.add(water);
+    return { w: side.w, bed, water, su };
+  });
+
+  // 动态水箱墨线边框（底面 + 海床线 + 实时水面 + 4 条棱边）
+  const edgeGeo = new THREE.BufferGeometry();
+  edgeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(120), 3));
+  const edges = new THREE.LineSegments(
+    edgeGeo,
+    new THREE.LineBasicMaterial({ color: INK, transparent: true, opacity: 0.45, toneMapped: false }),
   );
-  frame.renderOrder = 9;
-  wallGroup.add(frame);
-  scene.add(wallGroup);
+  edges.frustumCulled = false;
+  edges.renderOrder = 4;
+  scene.add(edges);
 
   // 绘图桌
   const desk = new THREE.Mesh(
@@ -811,93 +934,151 @@ async function buildStage(): Promise<ContourStage> {
   desk.receiveShadow = true;
   scene.add(desk);
 
-  // 树林（InstancedMesh）
-  const treeGeometries = createTreeGeometries();
-  const treeMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
+  await yieldFrame();
+
+  // 微缩树林（对齐原站 Icosahedron + Cone + 每实例自然绿）
   const limit = coarse ? 6000 : 14000;
-  const trees = scatterTrees(limit);
-  const broadleaf = trees.filter((tree) => !tree.pine);
-  const pines = trees.filter((tree) => tree.pine);
-  const meshes: THREE.InstancedMesh[] = [];
-  const treeData: ContourStage['treeData'] = [];
-  const dummy = new THREE.Object3D();
-  for (const [list, geometry, meshIndex] of [
-    [broadleaf, treeGeometries.broadleaf, 0],
-    [pines, treeGeometries.pine, 1],
-  ] as const) {
-    const mesh = new THREE.InstancedMesh(geometry, treeMaterial, Math.max(1, list.length));
+  const allTrees = scatterTrees(limit, field.fields.mAt);
+  const leafy = allTrees.filter((tree) => !tree.pine);
+  const pines = allTrees.filter((tree) => tree.pine);
+  const makeInstanced = (
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    count: number,
+  ): THREE.InstancedMesh => {
+    const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, count));
+    mesh.count = count;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    mesh.count = list.length;
-    list.forEach((tree, index) => {
-      treeData.push({ u: tree.u, v: tree.v, z: tree.z, k: tree.k, ry: tree.ry, mesh: meshIndex, index });
-      dummy.position.set(uvToX(tree.u), heightToY(tree.z), uvToZ(tree.v));
-      dummy.rotation.set(0, tree.ry, 0);
-      dummy.scale.setScalar(0.55 * tree.k);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(index, dummy.matrix);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    meshes.push(mesh);
+    mesh.frustumCulled = false;
     scene.add(mesh);
-  }
+    return mesh;
+  };
+  const crowns = makeInstanced(
+    new THREE.IcosahedronGeometry(1, 0),
+    stdMat('#ffffff', { roughness: 0.95, flatShading: true }),
+    leafy.length,
+  );
+  const cones = makeInstanced(
+    new THREE.ConeGeometry(1, 1, 5).translate(0, 0.5, 0),
+    stdMat('#ffffff', { roughness: 0.95, flatShading: true }),
+    pines.length,
+  );
+  const broadleafColors = ['#2f4d24', '#3a5a2b', '#456632', '#334f26', '#4d6b35'].map((c) => new THREE.Color(c));
+  const pineColors = ['#2a4425', '#30502b', '#263d22'].map((c) => new THREE.Color(c));
+  leafy.forEach((t, i) => crowns.setColorAt(i, broadleafColors[Math.floor(t.shade * broadleafColors.length) % broadleafColors.length]));
+  pines.forEach((t, i) => cones.setColorAt(i, pineColors[Math.floor(t.shade * pineColors.length) % pineColors.length]));
+  if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
+  if (cones.instanceColor) cones.instanceColor.needsUpdate = true;
 
-  // 渔村、灯塔、栈桥、船只
-  const houses = new THREE.Group();
-  for (const house of scatterVillage()) {
-    const model = createHouse(house.roof, house.s * 0.42);
-    model.position.set(uvToX(house.u), heightToY(house.z), uvToZ(house.v));
-    model.rotation.y = house.ry;
-    houses.add(model);
-  }
-  scene.add(houses);
-  const lighthouse = createLighthouse().group;
-  lighthouse.scale.setScalar(0.55);
+  // 微缩渔村（InstancedMesh 墙 + 屋顶，与原站 1:1 比例）
+  const houseData = scatterVillage();
+  const houseWalls = makeInstanced(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), stdMat('#efe8d8'), houseData.length);
+  const roofGeo = new THREE.CylinderGeometry(1, 1, 1, 3, 1);
+  roofGeo.rotateZ(Math.PI / 2);
+  roofGeo.rotateX(-Math.PI / 2);
+  roofGeo.translate(0, 0.5, 0);
+  const houseRoofs = makeInstanced(roofGeo, stdMat('#ffffff', { flatShading: true }), houseData.length);
+  houseData.forEach((h, i) => {
+    houseWalls.setColorAt(i, new THREE.Color('#efe8d8'));
+    houseRoofs.setColorAt(i, new THREE.Color(h.roof));
+  });
+  if (houseWalls.instanceColor) houseWalls.instanceColor.needsUpdate = true;
+  if (houseRoofs.instanceColor) houseRoofs.instanceColor.needsUpdate = true;
+
+  // 微缩灯塔（约 0.22 单位高）
+  const lighthouse = new THREE.Group();
+  lighthouse.add(new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, 0.16, 12).translate(0, 0.08, 0), stdMat('#f4f1ea')));
+  lighthouse.add(new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.029, 0.035, 12).translate(0, 0.07, 0), stdMat(RED)));
+  lighthouse.add(
+    new THREE.Mesh(
+      new THREE.CylinderGeometry(0.02, 0.02, 0.03, 10).translate(0, 0.175, 0),
+      stdMat('#fff3c4', { emissive: '#ffe6a0', emissiveIntensity: 0.6 }),
+    ),
+  );
+  lighthouse.add(new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.035, 10).translate(0, 0.207, 0), stdMat(RED)));
+  lighthouse.traverse((obj) => {
+    obj.castShadow = true;
+  });
   scene.add(lighthouse);
-  const pier = createPier(1.4);
-  const pierMid = ISLAND_PIER[0];
-  pier.position.set(uvToX((ISLAND_PIER[0][0] + ISLAND_PIER[1][0]) / 2), heightToY(islandHeight(pierMid[0], pierMid[1])), uvToZ((ISLAND_PIER[0][1] + ISLAND_PIER[1][1]) / 2));
-  pier.rotation.y = Math.atan2(uvToX(ISLAND_PIER[1][0]) - uvToX(ISLAND_PIER[0][0]), uvToZ(ISLAND_PIER[1][1]) - uvToZ(ISLAND_PIER[0][1]));
-  pier.scale.setScalar(0.9);
+
+  // 微缩木栈桥
+  const pier = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), stdMat('#9a7a55'));
+  pier.castShadow = true;
+  pier.receiveShadow = true;
   scene.add(pier);
-  const boats: THREE.Group[] = [];
-  const boatSpots: Array<[number, number, boolean]> = [
-    [0.47, 0.9, false],
-    [0.52, 0.93, true],
-    [0.4, 0.93, false],
-    [0.58, 0.9, true],
-  ];
-  for (const [u, v, sail] of boatSpots) {
-    const boat = createBoat(sail);
-    boat.position.set(uvToX(u), 0, uvToZ(v));
-    boat.scale.setScalar(1.2);
-    boats.push(boat);
-    scene.add(boat);
-  }
 
-  // 小旗、探针、标尺
-  const flags = { A: createFlag('#b23a38'), B: createFlag('#2b67a3') };
-  flags.A.group.scale.setScalar(0.5);
-  flags.B.group.scale.setScalar(0.5);
-  scene.add(flags.A.group, flags.B.group);
-  const probe = createProbe();
-  probe.scale.setScalar(0.45);
-  probe.visible = false;
-  scene.add(probe);
-  const ruler = createRuler(renderer);
-  ruler.scale.set(1, 1, 1);
-  ruler.visible = false;
-  scene.add(ruler);
+  // 微缩 4 艘船
+  const makeBoat = (hullColor: string, sail: boolean): THREE.Group => {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.022, 0.035).translate(0, 0.011, 0), stdMat(hullColor)));
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.02, 0.025).translate(-0.015, 0.03, 0), stdMat('#f4f1ea')));
+    if (sail) {
+      g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.002, 0.002, 0.12, 5).translate(0, 0.07, 0), stdMat('#4a3f34')));
+      const sailMesh = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.1, 3).translate(0.016, 0.075, 0), stdMat('#fbfaf6'));
+      sailMesh.scale.z = 0.12;
+      g.add(sailMesh);
+    }
+    g.traverse((obj) => {
+      obj.castShadow = true;
+    });
+    scene.add(g);
+    return g;
+  };
+  const boats = [makeBoat('#2f6f9a', false), makeBoat('#b5523b', false), makeBoat('#f4f1ea', true), makeBoat('#2f6f9a', true)];
 
-  // 伴生 2D 纸面小地图
+  // 测量双旗（第 1 步专用）
+  const makeFlag = (color: string): THREE.Group => {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 1, 8).translate(0, 0.5, 0), stdMat('#5a4a3a')));
+    const cloth = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.42, 0.26, 8, 1).translate(0.21, 0, 0),
+      new THREE.MeshStandardMaterial({ color, side: THREE.DoubleSide, roughness: 0.8 }),
+    );
+    cloth.position.y = 0.86;
+    g.add(cloth);
+    g.add(new THREE.Mesh(new THREE.SphereGeometry(0.05, 14, 10), stdMat(color)));
+    g.traverse((obj) => {
+      obj.castShadow = true;
+    });
+    g.visible = false;
+    scene.add(g);
+    return g;
+  };
+  const flags: [THREE.Group, THREE.Group] = [makeFlag(RED), makeFlag(BLUE)];
+
+  // 海拔探针（第 4 步专用）
+  const pin = new THREE.Group();
+  pin.add(new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.008, 0.7, 8).translate(0, 0.35, 0), stdMat('#b9b2a6', { metalness: 0.4, roughness: 0.4 })));
+  pin.add(new THREE.Mesh(new THREE.SphereGeometry(0.12, 20, 14).translate(0, 0.76, 0), stdMat(RED, { roughness: 0.4 })));
+  pin.traverse((obj) => {
+    obj.castShadow = true;
+  });
+  pin.visible = false;
+  scene.add(pin);
+
+  // 左角标尺杆
+  const staff = createRuler(renderer, 1100);
+  staff.visible = false;
+  scene.add(staff);
+
+  // 桌边伴生 2D 等高线纸图
+  const [mapCv] = canvas2d(1100, 1200);
+  const mapTex = new THREE.CanvasTexture(mapCv);
+  mapTex.colorSpace = THREE.SRGBColorSpace;
+  mapTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const mapSheet = new THREE.Mesh(
-    new THREE.PlaneGeometry(9, 9 * ((ISLAND_BOX.v1 - ISLAND_BOX.v0) / (ISLAND_BOX.u1 - ISLAND_BOX.u0))),
-    new THREE.MeshBasicMaterial({ color: '#fffdf6', transparent: true, opacity: 0.96 }),
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ map: mapTex, transparent: true, toneMapped: false, depthWrite: false }),
   );
   mapSheet.rotation.x = -Math.PI / 2;
-  mapSheet.position.set(x1 + 7.5, ISLAND_Y0 + 0.01, (z0 + z1) / 2);
+  mapSheet.renderOrder = -1;
   mapSheet.visible = false;
   scene.add(mapSheet);
+
+  camera.position.set(0, 42, 46);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
 
   await yieldFrame();
   if (renderer.compileAsync) await renderer.compileAsync(scene, camera);
@@ -908,24 +1089,28 @@ async function buildStage(): Promise<ContourStage> {
     renderer,
     scene,
     camera,
-    terrain,
     terrainU,
     waterU,
-    wallU,
     waterGroup,
-    wallGroup,
-    trees: meshes,
-    treeData,
-    houses,
-    boats,
+    faces,
+    edges,
+    crowns,
+    cones,
+    leafy,
+    pines,
+    houseWalls,
+    houseRoofs,
+    houseData,
     lighthouse,
     pier,
+    boats,
     flags,
-    probe,
-    ruler,
+    pin,
+    staff,
+    mapCv,
+    mapTex,
     mapSheet,
-    sun,
-    shadowSize,
+    mapPainted: false,
   };
 }
 
@@ -937,23 +1122,27 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
     renderer,
     scene,
     camera,
-    terrain,
     terrainU,
     waterU,
-    wallU,
     waterGroup,
-    wallGroup,
-    trees,
-    treeData,
-    houses,
-    boats,
+    faces,
+    edges,
+    crowns,
+    cones,
+    leafy,
+    pines,
+    houseWalls,
+    houseRoofs,
+    houseData,
     lighthouse,
     pier,
+    boats,
     flags,
-    probe,
-    ruler,
+    pin,
+    staff,
+    mapCv,
+    mapTex,
     mapSheet,
-    sun,
   } = stage;
   const engine: LabEngine3DBridge<BaseLab3DState> = ctx.engine;
   const rawState = (): BaseLab3DState => engine.state;
@@ -961,13 +1150,17 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
   let vw = ctx.win.clientWidth || window.innerWidth;
   let vh = ctx.win.clientHeight || window.innerHeight;
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
   const resize = (): void => {
-    vw = ctx.win.clientWidth || window.innerWidth;
-    vh = ctx.win.clientHeight || window.innerHeight;
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const nextW = Math.max(1, ctx.win.clientWidth || window.innerWidth);
+    const nextH = Math.max(1, ctx.win.clientHeight || window.innerHeight);
+    const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+    vw = nextW;
+    vh = nextH;
+    dpr = nextDpr;
     renderer.setPixelRatio(dpr);
     renderer.setSize(vw, vh, false);
-    camera.aspect = vw / Math.max(1, vh);
+    camera.aspect = vw / vh;
     camera.updateProjectionMatrix();
   };
   resize();
@@ -978,18 +1171,64 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
   const abort = new AbortController();
   const signal = abort.signal;
 
-  // 相机
-  const viewOf = (view: string): { az: number; el: number; dist: number } => VIEW_SPEC[VIEW_ALIASES[view] ?? 'side'];
-  const pose: WorldPoseState = { az: 0, el: 9, dist: 80, target: new V3(0, 0, 0) };
+  // ResizeObserver 实时跟随右侧控制台展开/收起过渡，彻底杜绝画面压扁
+  let resizeObserver: ResizeObserver | null = null;
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => resize());
+    resizeObserver.observe(ctx.win);
+  }
+  ctx.win.addEventListener('transitionend', resize, { signal });
+  window.addEventListener('resize', resize, { signal });
+
+  // 伴生纸面等高线图（绘制一次）
+  if (!stage.mapPainted && engine.paintMap) {
+    try {
+      const rect = engine.paintMap(mapCv);
+      const rw = Math.max(0.05, rect.x1 - rect.x0);
+      const rh = Math.max(0.05, rect.y1 - rect.y0);
+      mapTex.offset.set(rect.x0, 1 - rect.y1);
+      mapTex.repeat.set(rw, rh);
+      mapTex.needsUpdate = true;
+      const sheetW = BOX_W * 0.56;
+      const sheetH = (sheetW * (rh * mapCv.height)) / Math.max(1, rw * mapCv.width);
+      mapSheet.scale.set(sheetW, sheetH, 1);
+      mapSheet.position.set(BOX_W / 2 + 1.8 + sheetW / 2, ISLAND_Y0 + 0.005, BOX_D / 2 - sheetH / 2 + 0.8);
+      mapSheet.rotation.z = -0.08;
+      mapSheet.visible = true;
+      stage.mapPainted = true;
+    } catch {
+      mapSheet.visible = false;
+    }
+  }
+
+  // 相机：窄屏或斜视收窄时自动拉开观察距离，保证完整水箱与左角标尺不裁切
+  const viewOf = (view: string): { az: number; el: number; dist: number } => {
+    const base = VIEW_SPEC[VIEW_ALIASES[view] ?? 'side'] ?? VIEW_SPEC.side;
+    const aspect = vw / Math.max(1, vh);
+    const halfTan = Math.tan((FOV * DEG) / 2);
+    const span = base.az !== 0 ? 44 : 32;
+    const minDistForWidth = span / Math.max(0.15, 2 * halfTan * aspect);
+    return { az: base.az, el: base.el, dist: Math.max(base.dist, clamp(minDistForWidth, base.dist, 145)) };
+  };
+
+  const initialView = viewOf(rawState().view);
+  const pose: WorldPoseState = {
+    az: initialView.az,
+    el: initialView.el,
+    dist: initialView.dist,
+    target: new V3(0, 0, 0),
+  };
+
   const applyView = (view: string, snap: boolean): void => {
     const spec = viewOf(view);
     if (snap) rig.set({ az: spec.az, el: spec.el, dist: spec.dist, target: new V3(0, 0, 0) });
-    else rig.flyTo({ az: spec.az, el: spec.el, dist: spec.dist, target: new V3(0, 0, 0) }, 900);
+    else rig.flyTo({ az: spec.az, el: spec.el, dist: spec.dist, target: new V3(0, 0, 0) }, 850);
   };
+
   const rig = createWorldPanZoom({
     canvas,
     camera,
-    spec: { fov: FOV, near: 0.5, far: 600, dist: [26, 220], el: [-6, 89.5], az: [-180, 180], pan: 16, panMode: 'ground' },
+    spec: { fov: FOV, near: 0.5, far: 600, dist: [24, 240], el: [-6, 89.5], az: [-180, 180], pan: 16, panMode: 'ground' },
     pose,
     groundY: 0,
     onUserInput: () => {
@@ -1001,145 +1240,328 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
   });
   applyView(rawState().view, true);
 
-  // 形变状态
-  const morph = { hs: 1, hk: 1, map: 0, tint: 0, from: { hs: 1, hk: 1, map: 0 }, to: { hs: 1, hk: 1, map: 0 }, t0: 0, dur: MORPH_MS };
-  let water = 0;
-  let waterMark = 0;
-  let lineT = 0;
-  const setMorphTarget = (target: { hs: number; hk: number; map: number }, duration = MORPH_MS): void => {
-    morph.from = { hs: morph.hs, hk: morph.hk, map: morph.map };
-    morph.to = target;
-    morph.t0 = performance.now();
-    morph.dur = duration;
+  // 形变与水位状态
+  let se = rawState().pop === false ? 0 : 1;
+  let Y = smooth(0, 1, se);
+  let Ke = Y * ISLAND_EXPOSURE;
+  let water = readState(rawState()).water;
+  const ye = (z: number): number => heightToY(z, Ke, Y);
+  const worldAt = (u: number, v: number, z: number, dy = 0): THREE.Vector3 => new V3(uvToX(u), ye(z) + dy, uvToZ(v));
+
+  // 实例矩阵更新辅助
+  const mat4 = new THREE.Matrix4();
+  const quat = new THREE.Quaternion();
+  const posV = new V3();
+  const sclV = new V3();
+  const euler = new THREE.Euler();
+  const setInst = (
+    mesh: THREE.InstancedMesh,
+    idx: number,
+    x: number,
+    y: number,
+    z: number,
+    sx: number,
+    sy: number,
+    sz: number,
+    ry = 0,
+  ): void => {
+    posV.set(x, y, z);
+    quat.setFromEuler(euler.set(0, ry, 0));
+    sclV.set(sx, sy, sz);
+    mat4.compose(posV, quat, sclV);
+    mesh.setMatrixAt(idx, mat4);
   };
 
-  // 小旗与探针（内部状态）
-  const flagUV: Record<'A' | 'B', [number, number]> = {
-    A: [ISLAND_PEAK.u, ISLAND_PEAK.v],
-    B: [ISLAND_VILLAGE.u, ISLAND_VILLAGE.v],
+  const boatSpecs: Array<[number, number, number]> = [
+    [0.462, 0.866, 1.3],
+    [0.447, 0.874, 1.7],
+    [0.74, 0.87, 0.4],
+    [0.2, 0.2, 2.6],
+  ];
+
+  let propKey = '';
+  let edgeKey = '';
+  let shadowKey = '';
+
+  const updateProps = (elapsed: number, view: ContourState): void => {
+    const tintHide = view.step === 3 && view.tint;
+    const hScale = heightExaggeration(clamp((Y - 0.55) / 0.45, 0, 1));
+    const treeScale = tintHide ? 0 : hScale;
+    const key = `${Ke.toFixed(4)}|${Y.toFixed(3)}|${water.toFixed(1)}|${tintHide ? 1 : 0}`;
+    const dryFactor = (z: number): number => (z < water + 3 ? 0 : 1);
+
+    if (key !== propKey) {
+      propKey = key;
+      for (let i = 0; i < leafy.length; i += 1) {
+        const t = leafy[i];
+        const k = treeScale * dryFactor(t.z) * t.k + 1e-5;
+        setInst(crowns, i, uvToX(t.u), ye(t.z) + 0.034 * k, uvToZ(t.v), 0.044 * k, 0.036 * k, 0.044 * k, t.ry);
+      }
+      for (let i = 0; i < pines.length; i += 1) {
+        const t = pines[i];
+        const k = treeScale * dryFactor(t.z) * t.k + 1e-5;
+        setInst(cones, i, uvToX(t.u), ye(t.z) - 0.005, uvToZ(t.v), 0.026 * k, 0.1 * k, 0.026 * k, t.ry);
+      }
+      for (let i = 0; i < houseData.length; i += 1) {
+        const h = houseData[i];
+        const k = hScale * dryFactor(h.z) * h.s + 1e-5;
+        const baseY = ye(h.z) - 0.005;
+        setInst(houseWalls, i, uvToX(h.u), baseY, uvToZ(h.v), 0.05 * k, 0.03 * k, 0.034 * k, h.ry);
+        setInst(houseRoofs, i, uvToX(h.u), baseY + 0.03 * k, uvToZ(h.v), 0.056 * k, 0.018 * k, 0.022 * k, h.ry);
+      }
+      crowns.instanceMatrix.needsUpdate = true;
+      cones.instanceMatrix.needsUpdate = true;
+      houseWalls.instanceMatrix.needsUpdate = true;
+      houseRoofs.instanceMatrix.needsUpdate = true;
+
+      const lightZ = islandHeight(ISLAND_LIGHT.u, ISLAND_LIGHT.v);
+      const ls = hScale * dryFactor(lightZ);
+      lighthouse.visible = ls > 0.01;
+      if (lighthouse.visible) {
+        lighthouse.position.copy(worldAt(ISLAND_LIGHT.u, ISLAND_LIGHT.v, lightZ, -0.01));
+        lighthouse.scale.setScalar(ls + 1e-5);
+      }
+
+      const ps = hScale * (water < 3 ? 1 : 0);
+      pier.visible = ps > 0.01;
+      if (pier.visible) {
+        const p0 = worldAt(ISLAND_PIER[0][0], ISLAND_PIER[0][1], 3);
+        const p1 = worldAt(ISLAND_PIER[1][0], ISLAND_PIER[1][1], 3);
+        pier.position.copy(p0).lerp(p1, 0.5);
+        pier.rotation.y = Math.atan2(p1.x - p0.x, p1.z - p0.z);
+        pier.scale.set(0.035 * ps, 0.012, p0.distanceTo(p1) * ps + 1e-5);
+      }
+    }
+
+    // 4 艘船随水面轻晃，两艘远洋帆船缓缓巡游
+    boatSpecs[2][0] = 0.74 + Math.sin(elapsed * 0.05) * 0.04;
+    boatSpecs[3][0] = 0.2 + Math.cos(elapsed * 0.04) * 0.03;
+    for (let i = 0; i < boats.length; i += 1) {
+      const boat = boats[i];
+      const [bu, bv, rot] = boatSpecs[i];
+      const allowed = i < 2 ? (water < 3 ? 1 : 0) : 1;
+      boat.visible = hScale * allowed > 0.01;
+      if (boat.visible) {
+        boat.position.set(uvToX(bu), ye(water) + 0.002, uvToZ(bv));
+        boat.rotation.set(Math.sin(elapsed * 1.3 + i) * 0.05, rot, Math.sin(elapsed * 1.1 + i * 2) * 0.06);
+        boat.scale.setScalar(hScale * 1.6);
+      }
+    }
   };
-  let probeUV: [number, number] | null = null;
-  let dragging: 'A' | 'B' | null = null;
+
+  const updateBoxWalls = (elapsed: number): number => {
+    const floorY = ye(ISLAND_ZF);
+    const waterY = Math.max(floorY + 0.001, ye(water) - 0.004 * Y);
+    const waterOpacity = smooth(0.12, 0.6, Y);
+
+    waterGroup.position.y = waterY;
+    waterGroup.visible = waterOpacity > 0.005;
+    waterU.uOpacity.value = waterOpacity;
+
+    const showWalls = Y > 0.04;
+    for (const face of faces) {
+      face.bed.visible = showWalls;
+      face.water.visible = showWalls && waterOpacity > 0.005;
+      face.bed.scale.set(face.w, Math.max(0.001, floorY - ISLAND_Y0), 1);
+      face.bed.position.y = (floorY + ISLAND_Y0) / 2;
+      face.water.scale.set(face.w, Math.max(0.001, waterY - floorY), 1);
+      face.water.position.y = (waterY + floorY) / 2;
+      face.su.uTop.value = waterY;
+      face.su.uFloor.value = floorY;
+      face.su.uTime.value = elapsed;
+      face.su.uOpacity.value = waterOpacity;
+    }
+
+    edges.visible = showWalls;
+    const ek = `${ISLAND_Y0.toFixed(4)}|${floorY.toFixed(4)}|${waterY.toFixed(4)}`;
+    if (ek !== edgeKey) {
+      edgeKey = ek;
+      const attr = edges.geometry.attributes.position as THREE.BufferAttribute;
+      let cursor = 0;
+      const ys = [ISLAND_Y0, floorY, waterY];
+      for (let level = 0; level < 3; level += 1) {
+        const y = ys[level];
+        for (let i = 0; i < 4; i += 1) {
+          const a = CORNERS_XZ[i];
+          const b = CORNERS_XZ[(i + 1) % 4];
+          attr.setXYZ(cursor++, a[0], y, a[1]);
+          attr.setXYZ(cursor++, b[0], y, b[1]);
+        }
+      }
+      for (let i = 0; i < 4; i += 1) {
+        const c = CORNERS_XZ[i];
+        attr.setXYZ(cursor++, c[0], ISLAND_Y0, c[1]);
+        attr.setXYZ(cursor++, c[0], waterY, c[1]);
+      }
+      attr.needsUpdate = true;
+      edges.geometry.setDrawRange(0, cursor);
+    }
+    return waterY;
+  };
+
+  // 拾取与拖拽交互
   const scratch = new V3();
+  const project = (world: THREE.Vector3): [number, number] | null => {
+    scratch.copy(world).project(camera);
+    if (scratch.z > 1) return null;
+    return [((scratch.x + 1) / 2) * vw, ((1 - scratch.y) / 2) * vh];
+  };
+
   const pickTerrain = (clientX: number, clientY: number): { u: number; v: number; height: number } | null => {
     const rect = canvas.getBoundingClientRect();
-    const ndc = new THREE.Vector2(((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1, 1 - ((clientY - rect.top) / Math.max(1, rect.height)) * 2);
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+      1 - ((clientY - rect.top) / Math.max(1, rect.height)) * 2,
+    );
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(ndc, camera);
-    return raycastHeightfield(raycaster.ray.origin, raycaster.ray.direction, morph.hs, morph.hk);
+    return raycastHeightfield(raycaster.ray.origin, raycaster.ray.direction, Ke, Y);
+  };
+
+  let dragging: 'A' | 'B' | null = null;
+  let lastFlagPos: [number, number] | null = null;
+  let downPos: [number, number] | null = null;
+
+  const hitFlag = (clientX: number, clientY: number): 'A' | 'B' | null => {
+    const view = readState(rawState());
+    if (view.step !== 0 || Y < 0.5) return null;
+    const rect = canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    for (const key of ['B', 'A'] as const) {
+      const pt = key === 'A' ? view.flagA : view.flagB;
+      const base = project(worldAt(pt[0], pt[1], islandHeight(pt[0], pt[1])));
+      const top = project(worldAt(pt[0], pt[1], islandHeight(pt[0], pt[1]), 0.95));
+      if (!base || !top) continue;
+      if (Math.hypot(sx - top[0], sy - top[1]) < 26 || Math.hypot(sx - base[0], sy - base[1]) < 18) return key;
+    }
+    return null;
+  };
+
+  const hitPart = (clientX: number, clientY: number): string | null => {
+    const view = readState(rawState());
+    if (view.step !== 2 || view.quizMark) return null;
+    const rect = canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    let best: string | null = null;
+    let bestD = 30;
+    for (const info of ISLAND_PARTS) {
+      for (const [u, v] of partPoints(info.key)) {
+        const pt = project(worldAt(u, v, islandHeight(u, v)));
+        if (!pt) continue;
+        const d = Math.hypot(pt[0] - sx, pt[1] - sy);
+        if (d < bestD) {
+          bestD = d;
+          best = info.key;
+        }
+      }
+    }
+    return best;
   };
 
   canvas.addEventListener(
     'pointerdown',
     (event) => {
-      const rect = canvas.getBoundingClientRect();
-      let best: 'A' | 'B' | null = null;
-      let bestDistance = 46;
-      for (const key of ['A', 'B'] as const) {
-        const world = new V3(uvToX(flagUV[key][0]), heightToY(islandHeight(flagUV[key][0], flagUV[key][1]), morph.hs, morph.hk) + 0.4, uvToZ(flagUV[key][1]));
-        scratch.copy(world).project(camera);
-        const sx = ((scratch.x + 1) / 2) * rect.width + rect.left;
-        const sy = ((1 - scratch.y) / 2) * rect.height + rect.top;
-        const distance = Math.hypot(sx - event.clientX, sy - event.clientY);
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          best = key;
+      downPos = [event.clientX, event.clientY];
+      const fl = hitFlag(event.clientX, event.clientY);
+      if (fl) {
+        dragging = fl;
+        const view = readState(rawState());
+        lastFlagPos = fl === 'A' ? view.flagA : view.flagB;
+        try {
+          canvas.setPointerCapture(event.pointerId);
+        } catch {
+          // ignore
         }
-      }
-      if (best) {
-        dragging = best;
-        canvas.setPointerCapture(event.pointerId);
         canvas.classList.add('grabbing');
         event.stopPropagation();
       }
     },
     { signal, capture: true },
   );
+
   canvas.addEventListener(
     'pointermove',
     (event) => {
-      if (!dragging) return;
+      if (!dragging) {
+        const over = Boolean(hitFlag(event.clientX, event.clientY) || hitPart(event.clientX, event.clientY));
+        canvas.classList.toggle('over-globe', over);
+        return;
+      }
       const hit = pickTerrain(event.clientX, event.clientY);
       if (!hit) return;
-      flagUV[dragging] = [hit.u, hit.v];
-      engine.setFlagAt?.(dragging, [hit.u, hit.v], false);
+      lastFlagPos = [hit.u, hit.v];
+      engine.setFlagAt?.(dragging, lastFlagPos, false);
     },
     { signal },
   );
+
   const endDrag = (): void => {
     if (!dragging) return;
-    engine.setFlagAt?.(dragging, flagUV[dragging], true);
+    if (lastFlagPos) engine.setFlagAt?.(dragging, lastFlagPos, true);
     dragging = null;
+    lastFlagPos = null;
     canvas.classList.remove('grabbing');
   };
   canvas.addEventListener('pointerup', endDrag, { signal });
   canvas.addEventListener('pointercancel', endDrag, { signal });
+
   canvas.addEventListener(
     'click',
     (event) => {
       if (dragging) return;
-      const hit = pickTerrain(event.clientX, event.clientY);
-      if (!hit) return;
-      probeUV = [hit.u, hit.v];
-      engine.probeAt?.([hit.u, hit.v]);
+      if (downPos && Math.hypot(event.clientX - downPos[0], event.clientY - downPos[1]) > 8) return;
       const view = readState(rawState());
-      if (view.key === 'part') {
-        const parts: Array<[string, readonly [number, number]]> = [
-          ['peak', [ISLAND_PEAK.u, ISLAND_PEAK.v]],
-          ['ridge', [ISLAND_RIDGE[2].u, ISLAND_RIDGE[2].v]],
-          ['valley', [ISLAND_VALLEY[2].u, ISLAND_VALLEY[2].v]],
-          ['saddle', [ISLAND_SADDLE.u, ISLAND_SADDLE.v]],
-          ['cliff', [ISLAND_CLIFF[2].u, ISLAND_CLIFF[2].v]],
-        ];
-        let nearest = parts[0];
-        let distance = Infinity;
-        for (const part of parts) {
-          const d = Math.hypot(part[1][0] - hit.u, part[1][1] - hit.v);
-          if (d < distance) {
-            distance = d;
-            nearest = part;
-          }
-        }
-        if (distance < 0.06) engine.pickPart?.(nearest[0]);
+      if (view.step === 2) {
+        const picked = hitPart(event.clientX, event.clientY);
+        if (picked) engine.pickPart?.(picked);
+        return;
+      }
+      if (view.step === 3) {
+        const hit = pickTerrain(event.clientX, event.clientY);
+        if (hit) engine.probeAt?.([hit.u, hit.v]);
       }
     },
     { signal },
   );
-  window.addEventListener('resize', resize, { signal });
 
-  // 伴生地图
-  const paintMap = engine.paintMap;
-  if (paintMap) {
-    const sheetCanvas = document.createElement('canvas');
-    sheetCanvas.width = 512;
-    sheetCanvas.height = Math.round((512 * (ISLAND_BOX.v1 - ISLAND_BOX.v0)) / (ISLAND_BOX.u1 - ISLAND_BOX.u0));
-    try {
-      paintMap(sheetCanvas);
-      const texture = new THREE.CanvasTexture(sheetCanvas);
-      texture.colorSpace = THREE.SRGBColorSpace;
-      (mapSheet.material as THREE.MeshBasicMaterial).map = texture;
-      (mapSheet.material as THREE.MeshBasicMaterial).needsUpdate = true;
-      mapSheet.visible = true;
-    } catch {
-      mapSheet.visible = false;
-    }
-  }
-
-  // 标注
+  // 标注层与 SVG 辅助
   const labels = createLabelLayer({ layer: ctx.layer, svg: ctx.svg });
-  const { tag, hand, dotAt, note } = labels;
-  const project = (x: number, y: number, z: number): [number, number] | null => {
-    scratch.set(x, y, z).project(camera);
-    if (scratch.z > 1) return null;
-    return [((scratch.x + 1) / 2) * vw, ((1 - scratch.y) / 2) * vh];
+  const { tag, hand, dotAt } = labels;
+
+  const drawLine = (
+    id: string,
+    pts: ReadonlyArray<readonly [number, number]>,
+    color: string,
+    width = 1.4,
+    op = 0.9,
+    dash: string | null = null,
+  ): void => {
+    if (pts.length < 2) return;
+    labels.line(id, pts, { color, width, op });
+    const node = labels.shape(id, 'polyline');
+    if (dash) node.setAttribute('stroke-dasharray', dash);
+    else node.removeAttribute('stroke-dasharray');
+    node.setAttribute('stroke-linecap', 'round');
+    node.setAttribute('stroke-linejoin', 'round');
   };
-  const PARTS: Array<{ key: string; name: string; color: string; uv: readonly [number, number] }> = [
-    { key: 'peak', name: '山峰', color: '#b23a38', uv: [ISLAND_PEAK.u, ISLAND_PEAK.v] },
-    { key: 'ridge', name: '山脊', color: '#c06f17', uv: [ISLAND_RIDGE[2].u, ISLAND_RIDGE[2].v] },
-    { key: 'valley', name: '山谷', color: '#2b67a3', uv: [ISLAND_VALLEY[2].u, ISLAND_VALLEY[2].v] },
-    { key: 'saddle', name: '鞍部', color: '#7b4fa0', uv: [ISLAND_SADDLE.u, ISLAND_SADDLE.v] },
-    { key: 'cliff', name: '陡崖', color: '#3d4a52', uv: [ISLAND_CLIFF[2].u, ISLAND_CLIFF[2].v] },
-  ];
+
+  const drawDim = (
+    id: string,
+    a: readonly [number, number],
+    b: readonly [number, number],
+    color: string,
+    op: number,
+  ): void => {
+    drawLine(`${id}-l`, [a, b], color, 1.5, op);
+    const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    labels.head(`${id}-a`, b[0], b[1], angle, 7, color, op);
+    labels.head(`${id}-b`, a[0], a[1], angle + Math.PI, 7, color, op);
+  };
+
+  const surfacePt = (u: number, v: number, dy = 0.06): [number, number] | null =>
+    project(worldAt(u, v, Math.max(islandHeight(u, v), water), dy));
 
   // 帧循环
   let raf = 0;
@@ -1151,73 +1573,63 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
   const started = lastFrame;
   let lastViewSeq = rawState().viewSeq;
   let lastResetSeq = rawState().resetSeq;
-  let lastStep = -1;
-  let lastPop = true;
-  let lastWater = -1e9;
-  let treesDirty = true;
+  const camRight = new V3();
+  const camUp = new V3();
+  const glintAnchor = new V3();
+  const glintVec = new V3();
 
   const frame = (now: number): void => {
     if (destroyed) return;
     raf = requestAnimationFrame(frame);
-    const dtMs = Math.min(64, now - lastFrame);
+
+    // 实时尺寸防漂移检测
+    const curW = Math.max(1, ctx.win.clientWidth || window.innerWidth);
+    const curH = Math.max(1, ctx.win.clientHeight || window.innerHeight);
+    if (curW !== vw || curH !== vh) resize();
+
+    const rawDtMs = Math.max(0, now - lastFrame);
+    const dtMs = Math.min(64, rawDtMs);
+    const animDtMs = Math.min(280, rawDtMs);
     lastFrame = now;
     const elapsed = (now - started) / 1000;
-    const view = readState(rawState());
+    const raw = rawState();
+    const view = readState(raw);
 
-    if (rawState().viewSeq !== lastViewSeq || rawState().resetSeq !== lastResetSeq) {
-      lastViewSeq = rawState().viewSeq;
-      lastResetSeq = rawState().resetSeq;
-      applyView(rawState().view, false);
-    }
-    if (view.step !== lastStep || view.pop !== lastPop) {
-      const entering = view.step !== lastStep;
-      lastStep = view.step;
-      lastPop = view.pop;
-      const flat = !view.pop;
-      setMorphTarget({ hs: flat ? 0.02 : 1, hk: flat ? 1 : 1, map: flat ? 1 : 0 }, entering ? MORPH_MS : 900);
-      if (entering) {
-        waterMark = 0;
-        lineT = 0;
-      }
+    if (raw.viewSeq !== lastViewSeq || raw.resetSeq !== lastResetSeq) {
+      lastViewSeq = raw.viewSeq;
+      lastResetSeq = raw.resetSeq;
+      applyView(raw.view, false);
     }
 
-    // 形变
-    const k = clamp((now - morph.t0) / morph.dur, 0, 1);
-    const eased = k * k * (3 - 2 * k);
-    morph.hs = lerp(morph.from.hs, morph.to.hs, eased);
-    morph.hk = lerp(morph.from.hk, morph.to.hk, eased);
-    morph.map = lerp(morph.from.map, morph.to.map, eased);
-    const hs = heightExaggeration(morph.hs) * morph.hs;
+    // 平滑 3D ↔ 2D 纸面压平变形（1500ms）
+    const targetSe = view.pop ? 1 : 0;
+    if (targetSe > se) se = Math.min(targetSe, se + animDtMs / 1500);
+    else if (targetSe < se) se = Math.max(targetSe, se - animDtMs / 1500);
+    Y = smooth(0, 1, se);
+    Ke = Y * ISLAND_EXPOSURE;
 
-    // 海水：等高线步骤里循环涨落，留下等高线
-    let waterTarget = view.water;
-    if (view.key === 'line') {
-      lineT += dtMs / 1000;
-      const cycle = (lineT % 9) / 9;
-      waterTarget = cycle < 0.6 ? (cycle / 0.6) * 500 : (1 - (cycle - 0.6) / 0.4) * 500;
-      waterMark = Math.max(waterMark, waterTarget);
-    } else {
-      waterMark = Math.max(view.mark, 0);
-    }
-    water += (waterTarget - water) * (1 - Math.exp(-dtMs / 220));
+    // 水位完全跟随用户状态（第 2 步无硬编码循环）
+    const waterTarget = view.step === 1 ? view.water : 0;
+    water += (waterTarget - water) * (1 - Math.exp(-animDtMs / 160));
+    if (Math.abs(waterTarget - water) < 0.08) water = waterTarget;
 
     rig.update(dtMs / 1000);
 
     // 入场 / 退场
     let alpha = 1;
     if (phase === 'enter') {
-      const t = clamp((now - phaseT0) / 900, 0, 1);
-      alpha = smooth(0, 0.8, t);
-      if (t > 0.4) ctx.bookStage.classList.add('lifted');
+      const t = clamp((now - phaseT0) / 800, 0, 1);
+      alpha = smooth(0, 0.75, t);
+      if (t > 0.35) ctx.bookStage.classList.add('lifted');
       if (t >= 1) {
         phase = 'open';
         ctx.onPhase('open');
         engine.setPaused2d(true);
       }
     } else if (phase === 'exit') {
-      const t = clamp((now - phaseT0) / 700, 0, 1);
+      const t = clamp((now - phaseT0) / 600, 0, 1);
       alpha = 1 - smooth(0, 0.8, t);
-      if (t > 0.5) ctx.bookStage.classList.remove('lifted');
+      if (t > 0.45) ctx.bookStage.classList.remove('lifted');
       if (t >= 1) {
         const done = exitDone;
         exitDone = null;
@@ -1229,138 +1641,366 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
     const opacity = alpha.toFixed(3);
     if (canvas.style.opacity !== opacity) canvas.style.opacity = opacity;
 
-    // Uniforms
-    terrainU.uHs.value = hs;
-    terrainU.uHk.value = morph.hk;
-    terrainU.uMap.value = morph.map;
-    terrainU.uTint.value = view.tint;
-    terrainU.uW.value = water;
-    terrainU.uI.value = view.interval;
-    terrainU.uMark.value = waterMark;
-    terrainU.uShore.value = view.key === 'line' ? 1 : 0;
+    // 着色器 Uniforms（完整对齐原站）
+    const mapBlend = 1 - smooth(0.05, 0.85, Y);
+    const activeW = water * smooth(0.05, 0.4, Y);
+    const activeMark =
+      view.step === 0
+        ? Y < 0.98
+          ? 1e9
+          : -1
+        : view.step === 1
+          ? view.allLines || Y < 0.98
+            ? 1e9
+            : view.mark
+          : 1e9;
+
+    terrainU.uHs.value = Ke;
+    terrainU.uHk.value = Y;
+    terrainU.uW.value = activeW;
+    terrainU.uMap.value = mapBlend;
+    terrainU.uTint.value = view.step === 3 && view.tint ? 1 : 0;
+    terrainU.uI.value = view.step === 1 ? view.interval : 100;
+    terrainU.uMark.value = activeMark;
+    terrainU.uShore.value = view.step === 1 && water > 1 ? 1 : 0;
     terrainU.uTime.value = elapsed;
-    terrainU.uDetail.value = 1;
+    terrainU.uDetail.value = 0.15;
+
     waterU.uTime.value = elapsed;
-    waterU.uW.value = water;
-    waterU.uMap.value = morph.map;
-    waterU.uOpacity.value = 1 - morph.map * 0.999;
-    wallU.uTime.value = elapsed;
-    wallU.uTop.value = heightToY(water, hs, morph.hk);
-    wallU.uOpacity.value = 1 - morph.map;
+    waterU.uW.value = activeW;
+    waterU.uMap.value = mapBlend;
+    (waterU.uSigma.value as THREE.Vector3).copy(SIGMA_BASE).multiplyScalar(lerp(1, 0.3, smooth(0, 120, water)));
 
-    const waterY = heightToY(water, hs, morph.hk);
-    waterGroup.position.y = waterY;
-    waterGroup.visible = morph.map < 0.98;
-    wallGroup.visible = morph.map < 0.98;
+    const waterY = updateBoxWalls(elapsed);
+    updateProps(elapsed, view);
 
-    // 树木：被海水淹没的自动隐去；压平成地图时整体隐藏
-    const showTrees = morph.map < 0.4;
-    for (const mesh of trees) mesh.visible = showTrees;
-    if (showTrees && (treesDirty || Math.abs(water - lastWater) > 0.5)) {
-      treesDirty = false;
-      lastWater = water;
-      const dummy = new THREE.Object3D();
-      for (const tree of treeData) {
-        const y = heightToY(tree.z, hs, morph.hk);
-        const scale = tree.z < water - 2 ? 0 : 0.55 * tree.k * (0.35 + 0.65 * morph.hs);
-        dummy.position.set(uvToX(tree.u), y, uvToZ(tree.v));
-        dummy.rotation.set(0, tree.ry, 0);
-        dummy.scale.setScalar(scale);
-        dummy.updateMatrix();
-        trees[tree.mesh].setMatrixAt(tree.index, dummy.matrix);
+    // 视图空间阳光方向与波光方向（修复背面发黑与缺失高光）
+    camera.updateMatrixWorld();
+    (terrainU.uSunV.value as THREE.Vector3).copy(SUN_DIR).transformDirection(camera.matrixWorldInverse);
+    camRight.setFromMatrixColumn(camera.matrixWorld, 0).setY(0).normalize();
+    camUp.setFromMatrixColumn(camera.matrixWorld, 1).setY(0).normalize();
+    glintAnchor.set(0, waterY, 0).addScaledVector(camRight, -BOX_W * 0.62).addScaledVector(camUp, BOX_D * 0.7);
+    glintVec.copy(camera.position).sub(glintAnchor).normalize();
+    (waterU.uGlint.value as THREE.Vector3).set(-glintVec.x, glintVec.y, -glintVec.z);
+    (terrainU.uGlintV.value as THREE.Vector3)
+      .copy(waterU.uGlint.value as THREE.Vector3)
+      .transformDirection(camera.matrixWorldInverse);
+
+    // 旗帜（仅第 1 步）、探针（仅第 4 步）、左角标尺杆（第 1–2 步）
+    const popF = smooth(0.6, 1, Y);
+    const flagPairs: ReadonlyArray<[THREE.Group, readonly [number, number], number]> = [
+      [flags[0], view.flagA, 0],
+      [flags[1], view.flagB, 1],
+    ];
+    for (const [fg, fuv, idx] of flagPairs) {
+      fg.visible = view.step === 0 && popF > 0.02;
+      if (!fg.visible) continue;
+      fg.position.copy(worldAt(fuv[0], fuv[1], islandHeight(fuv[0], fuv[1])));
+      fg.scale.setScalar(heightExaggeration(popF) + 1e-4);
+      const cloth = fg.children[1] as THREE.Mesh;
+      const posAttr = cloth.geometry.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < posAttr.count; i += 1) {
+        const px = posAttr.getX(i);
+        posAttr.setZ(i, Math.sin(px * 11 - elapsed * 4 + idx) * 0.03 * px * 2);
       }
-      for (const mesh of trees) mesh.instanceMatrix.needsUpdate = true;
+      posAttr.needsUpdate = true;
     }
 
-    // 渔村 / 灯塔 / 栈桥 / 船只随形变
-    const landScale = 0.35 + 0.65 * morph.hs;
-    houses.visible = lighthouse.visible = pier.visible = morph.map < 0.5;
-    lighthouse.position.set(uvToX(ISLAND_LIGHT.u), heightToY(islandHeight(ISLAND_LIGHT.u, ISLAND_LIGHT.v), hs, morph.hk), uvToZ(ISLAND_LIGHT.v));
-    pier.position.y = heightToY(islandHeight(ISLAND_PIER[0][0], ISLAND_PIER[0][1]), hs, morph.hk);
-    boats.forEach((boat, index) => {
-      boat.visible = morph.map < 0.5;
-      boat.position.y = waterY + Math.sin(elapsed * 1.3 + index * 1.7) * 0.02;
-      boat.rotation.z = Math.sin(elapsed * 0.9 + index) * 0.06;
-      boat.rotation.x = Math.sin(elapsed * 0.7 + index * 2.1) * 0.04;
-    });
-
-    // 小旗 / 探针 / 标尺
-    for (const key of ['A', 'B'] as const) {
-      const [u, v] = flagUV[key];
-      const model = flags[key];
-      const h = islandHeight(u, v);
-      model.group.position.set(uvToX(u), heightToY(h, hs, morph.hk), uvToZ(v));
-      model.group.scale.setScalar(0.5 * (0.4 + 0.6 * morph.hs));
-      model.group.visible = morph.map < 0.6;
-      model.uniforms.uTime.value = elapsed;
+    pin.visible = view.step === 3 && Boolean(view.probe) && popF > 0.02;
+    if (pin.visible && view.probe) {
+      pin.position.copy(worldAt(view.probe[0], view.probe[1], islandHeight(view.probe[0], view.probe[1])));
+      pin.scale.setScalar(popF + 1e-4);
     }
-    if (probeUV) {
-      const h = islandHeight(probeUV[0], probeUV[1]);
-      probe.position.set(uvToX(probeUV[0]), heightToY(h, hs, morph.hk), uvToZ(probeUV[1]));
-      probe.visible = morph.map < 0.6;
-    } else probe.visible = false;
-    const [flagAU, flagAV] = flagUV.A;
-    ruler.position.set(uvToX(flagAU) + 0.5, heightToY(islandHeight(flagAU, flagAV), hs, morph.hk), uvToZ(flagAV) + 0.5);
-    ruler.scale.set(1, Math.max(0.001, (heightToY(1100, hs, morph.hk) - heightToY(0, hs, morph.hk))), 1);
-    ruler.visible = view.key === 'alt' && morph.map < 0.6;
+
+    const cornerUV = leftmostCorner(pose.az * DEG);
+    staff.visible = view.step <= 1 && popF > 0.02 && pose.el < 80;
+    if (staff.visible) {
+      const y0 = ye(0);
+      const yTop = ye(1100);
+      staff.position.set(
+        uvToX(cornerUV[0]) + (cornerUV[0] < BCU ? -0.14 : 0.14),
+        y0,
+        uvToZ(cornerUV[1]) + (cornerUV[1] > BCV ? 0.14 : -0.14),
+      );
+      staff.scale.set(popF, Math.max(0.001, yTop - y0), popF);
+    }
+
+    if (stage.mapPainted) {
+      mapSheet.visible = Y > 0.25;
+      (mapSheet.material as THREE.MeshBasicMaterial).opacity = smooth(0.25, 0.7, Y);
+    }
+
+    // 按需更新阴影贴图（避免每帧重算 4096 阴影）
+    const nextShadow = `${propKey}|${view.step}|${popF.toFixed(2)}|${view.flagA.join(',')}|${view.flagB.join(',')}|${view.probe?.join(',') ?? ''}`;
+    if (nextShadow !== shadowKey) {
+      shadowKey = nextShadow;
+      renderer.shadowMap.needsUpdate = true;
+    }
 
     renderer.render(scene, camera);
 
-    // 标注
-    const fs = clamp(Math.min(vw, vh) * 0.022, 12, 22);
+    // ───────────────────────── 3D 屏幕标注与 SVG 叠加层 ─────────────────────────
+    const fs = clamp(Math.min(vw, vh) * 0.02, 12, 20);
     ctx.layer.style.setProperty('--fs', `${fs.toFixed(2)}px`);
-    const center = project(0, 0, 0);
-    labels.begin(fs, vw, center ? [center[0], center[1], Math.max(40, vh * 0.3)] : undefined);
-    for (const key of ['A', 'B'] as const) {
-      const [u, v] = flagUV[key];
-      const h = islandHeight(u, v);
-      const at = project(uvToX(u), heightToY(h, hs, morph.hk) + 0.55, uvToZ(v));
-      if (at && morph.map < 0.6) {
-        tag(`flag-${key}`, `${key} ${Math.round(h)} 米`, at[0], at[1] - fs * 1.4, {
-          dot: key === 'A' ? '#b23a38' : '#2b67a3',
-          size: 0.9,
+    const center = project(new V3(0, 0, 0));
+    labels.begin(fs, vw, center ? [center[0], center[1], Math.max(40, vh * 0.32)] : undefined);
+
+    const labelOp = alpha;
+    const elFade = smooth(80, 66, pose.el);
+    const showRuler = view.step <= 1 && popF * elFade > 0.05;
+    const rulerPt = (z: number): [number, number] | null => project(worldAt(cornerUV[0], cornerUV[1], z));
+
+    // 左角标尺刻度
+    if (showRuler) {
+      for (let z = 0; z <= 1000; z += 200) {
+        const pt = rulerPt(z);
+        if (pt) {
+          hand(`sn${z}`, String(z), pt[0] - fs * 0.6, pt[1], {
+            size: 0.72,
+            weight: 500,
+            align: 'right',
+            op: labelOp * popF * elFade,
+            color: '#4a3f34',
+          });
+        }
+      }
+      const p1000 = rulerPt(1000);
+      const topPt = rulerPt(1100);
+      if (topPt) {
+        const unitY = p1000 ? Math.min(topPt[1], p1000[1] - fs * 0.95) : topPt[1];
+        hand('snm', '米', topPt[0] - fs * 0.6, unitY, {
+          size: 0.72,
+          weight: 500,
+          align: 'right',
+          op: labelOp * popF * elFade,
+          color: '#4a3f34',
         });
       }
     }
-    if (probeUV) {
-      const h = islandHeight(probeUV[0], probeUV[1]);
-      const at = project(uvToX(probeUV[0]), heightToY(h, hs, morph.hk) + 0.7, uvToZ(probeUV[1]));
-      if (at && morph.map < 0.6) tag('probe', `海拔 ${Math.round(h)} 米`, at[0], at[1] - fs * 1.4, { dot: '#b23a38', size: 0.9 });
-    }
-    if (view.key === 'part') {
-      for (const part of PARTS) {
-        const h = islandHeight(part.uv[0], part.uv[1]);
-        const at = project(uvToX(part.uv[0]), heightToY(h, hs, morph.hk) + 0.15, uvToZ(part.uv[1]));
-        if (!at) continue;
-        const active = view.part === part.key;
-        dotAt(`part-${part.key}`, at[0], at[1], 1);
-        tag(`part-t-${part.key}`, part.name, at[0], at[1] - fs * 1.5, { key: part.color, size: active ? 1.05 : 0.9, op: active ? 1 : 0.85 });
+
+    // 第 1 步：海拔与相对高度（投影虚线 + 双色标尺箭头 + 绿色相对高度 + 旗帜胶囊）
+    if (view.step === 0 && popF > 0.05) {
+      const zA =
+        view.snapA && view.snapA in LANDMARK_MAP
+          ? LANDMARK_MAP[view.snapA as SnapLandmarkKey].z
+          : Math.round(islandHeight(view.flagA[0], view.flagA[1]));
+      const zB =
+        view.snapB && view.snapB in LANDMARK_MAP
+          ? LANDMARK_MAP[view.snapB as SnapLandmarkKey].z
+          : Math.round(islandHeight(view.flagB[0], view.flagB[1]));
+      const nameA = view.snapA && view.snapA in LANDMARK_MAP ? LANDMARK_MAP[view.snapA as SnapLandmarkKey].name : null;
+      const nameB = view.snapB && view.snapB in LANDMARK_MAP ? LANDMARK_MAP[view.snapB as SnapLandmarkKey].name : null;
+      const gap = fs * 0.72;
+      const sea0 = rulerPt(0);
+
+      const items: ReadonlyArray<['A' | 'B', string, number, string | null, readonly [number, number], number]> = [
+        ['A', RED, zA, nameA, view.flagA, 0],
+        ['B', BLUE, zB, nameB, view.flagB, 1],
+      ];
+      for (const [k, col, zVal, nm, pt, idx] of items) {
+        const realZ = islandHeight(pt[0], pt[1]);
+        const foot = project(worldAt(pt[0], pt[1], realZ));
+        const tip = project(worldAt(pt[0], pt[1], realZ, 1.0));
+        const rAt = rulerPt(realZ);
+        if (showRuler && foot && sea0 && rAt) {
+          drawLine(`ld${k}`, [foot, [rAt[0] + gap * 3.1, rAt[1]]], col, 1.2, labelOp * popF * 0.85, '5 5');
+          drawDim(`dm${k}`, [sea0[0] + gap * (idx + 1), sea0[1]], [rAt[0] + gap * (idx + 1), rAt[1]], col, labelOp * popF);
+        }
+        if (tip) {
+          tag(`ft${k}`, nm ? `${nm} 海拔 ${zVal} 米` : `海拔约 ${zVal} 米`, tip[0], tip[1] - fs * 1.1, {
+            size: 0.85,
+            color: col,
+            border: col,
+            op: labelOp * popF,
+          });
+        }
       }
-    } else {
-      for (const [key, name, uv] of [
-        ['peak', '主峰', [ISLAND_PEAK.u, ISLAND_PEAK.v]],
-        ['peak2', '东峰', [ISLAND_PEAK2.u, ISLAND_PEAK2.v]],
-      ] as const) {
-        const h = islandHeight(uv[0], uv[1]);
-        const at = project(uvToX(uv[0]), heightToY(h, hs, morph.hk) + 0.12, uvToZ(uv[1]));
-        if (at && view.key === 'alt' && morph.map < 0.6) {
-          note(`pk-${key}`, at[0], at[1], at[0] + fs * 3, at[1] - fs * 2.2, `${name} ${Math.round(h)} 米`, { key: '#3d2c12', size: 0.86 });
+
+      if (showRuler && sea0 && Math.abs(zA - zB) > 4) {
+        const hiUV = zA >= zB ? view.flagA : view.flagB;
+        const loUV = zA >= zB ? view.flagB : view.flagA;
+        const hiZ = islandHeight(hiUV[0], hiUV[1]);
+        const loZ = islandHeight(loUV[0], loUV[1]);
+        const rLo = rulerPt(loZ);
+        const rHi = rulerPt(hiZ);
+        if (rLo && rHi) {
+          const xBase = sea0[0] + gap * 3.1;
+          const xHi = xBase + (rHi[0] - rLo[0]);
+          drawDim('rel', [xBase, rLo[1]], [xHi, rHi[1]], GREEN, labelOp * popF);
+          tag('relt', `相对高度 ${Math.abs(zA - zB)} 米`, xHi + fs * 0.65, (rLo[1] + rHi[1]) / 2, {
+            size: 0.82,
+            color: GREEN,
+            border: GREEN,
+            align: 'left',
+            op: labelOp * popF,
+          });
+        }
+      }
+
+      if (showRuler && sea0) {
+        const leftX = sea0[0] - fs * 0.6;
+        const flip = leftX < fs * 6.5;
+        tag('sea0', '海平面 0 米', flip ? Math.max(12, sea0[0] - fs * 0.4) : leftX, sea0[1] + fs * 1.4, {
+          size: 0.78,
+          color: BLUE,
+          border: BLUE,
+          align: flip ? 'left' : 'right',
+          op: labelOp * popF,
+        });
+      }
+    }
+
+    // 第 2 步：等高线水位胶囊 + 甲乙两条爬山路线
+    if (view.step === 1 && popF > 0.05) {
+      const wlPt = showRuler ? rulerPt(water) : project(worldAt(ISLAND_BOX.u0, ISLAND_BOX.v0, water));
+      if (wlPt) {
+        tag('wl', water <= 0.5 ? '海面 0 米' : `海面涨到 ${Math.round(water)} 米`, wlPt[0] + fs * 0.9, wlPt[1], {
+          size: 0.86,
+          color: BLUE,
+          border: BLUE,
+          align: 'left',
+          op: labelOp * popF,
+        });
+      }
+      if (view.routes) {
+        for (const route of CONTOUR_ROUTES) {
+          const pts: Array<[number, number]> = [];
+          for (let i = 0; i <= 24; i += 1) {
+            const t = i / 24;
+            const p = surfacePt(lerp(route.from[0], route.to[0], t), lerp(route.from[1], route.to[1], t), 0.06);
+            if (p) pts.push(p);
+          }
+          if (pts.length >= 2) {
+            drawLine(`rt${route.key}`, pts, route.tone, 2.6, labelOp, '7 5');
+            const mid = pts[Math.floor(pts.length / 2)];
+            tag(
+              `rtt${route.key}`,
+              `${route.name}：走约 ${route.runRounded} 米，升高 400 米`,
+              mid[0] + (route.key === 'a' ? fs * 1.1 : -fs * 1.1),
+              mid[1],
+              {
+                size: 0.82,
+                color: route.tone,
+                border: route.tone,
+                align: route.key === 'a' ? 'left' : 'right',
+                op: labelOp,
+              },
+            );
+          }
         }
       }
     }
-    if (view.key === 'alt') {
-      const at = project(uvToX(ISLAND_VILLAGE.u), heightToY(islandHeight(ISLAND_VILLAGE.u, ISLAND_VILLAGE.v), hs, morph.hk) + 0.2, uvToZ(ISLAND_VILLAGE.v));
-      if (at && morph.map < 0.6) hand('village', '渔村', at[0], at[1] - fs * 1.2, { size: 0.85, color: '#3d2c12', weight: 700 });
-      const light = project(uvToX(ISLAND_LIGHT.u), heightToY(islandHeight(ISLAND_LIGHT.u, ISLAND_LIGHT.v), hs, morph.hk) + 0.75, uvToZ(ISLAND_LIGHT.v));
-      if (light && morph.map < 0.6) hand('light', '灯塔', light[0], light[1] - fs * 0.9, { size: 0.82, color: '#3d2c12', weight: 700 });
+
+    // 第 3 步：山体五部位高亮 + 防剧透测验标点
+    if (view.step === 2) {
+      const drawPart = (partKey: string, withText: boolean): void => {
+        const info = ISLAND_PARTS.find((item) => item.key === partKey);
+        if (!info) return;
+        const col = info.color;
+        if (partKey === 'peak' || partKey === 'saddle') {
+          const targets =
+            partKey === 'peak'
+              ? ([
+                  ['peak', ISLAND_PEAK],
+                  ['peak2', ISLAND_PEAK2],
+                ] as const)
+              : ([['saddle', ISLAND_SADDLE]] as const);
+          for (const [id, spot] of targets) {
+            const pt = surfacePt(spot.u, spot.v, 0.1);
+            if (!pt) continue;
+            dotAt(`pd${id}`, pt[0], pt[1], labelOp);
+            if (withText) {
+              tag(`pt${id}`, partKey === 'peak' ? `山峰 ${spot.z} 米` : `鞍部 约 ${spot.z} 米`, pt[0], pt[1] - fs * 1.45, {
+                size: 0.86,
+                color: col,
+                border: col,
+                op: labelOp,
+              });
+            }
+          }
+        } else {
+          const pts: Array<[number, number]> = [];
+          for (const [u, v] of partPoints(partKey)) {
+            const pt = surfacePt(u, v, 0.08);
+            if (pt) pts.push(pt);
+          }
+          if (pts.length >= 2) {
+            drawLine(`pl${partKey}`, pts, col, partKey === 'cliff' ? 3.4 : 2.8, labelOp, partKey === 'cliff' ? null : '8 5');
+            if (partKey !== 'cliff') {
+              const directed = partKey === 'ridge' ? pts : pts.slice().reverse();
+              for (const frac of [0.4, 0.75]) {
+                const idx = Math.max(1, Math.round(frac * (directed.length - 1)));
+                const prev = directed[idx - 1];
+                const cur = directed[idx];
+                labels.head(`ph${partKey}${frac}`, cur[0], cur[1], Math.atan2(cur[1] - prev[1], cur[0] - prev[0]), 8, col, labelOp);
+              }
+            }
+            const mid = pts[Math.floor(pts.length / 2)];
+            if (withText) {
+              tag(`pt${partKey}`, info.name, mid[0] + fs * 1.8, mid[1] - fs * 0.6, {
+                size: 0.9,
+                color: col,
+                border: col,
+                op: labelOp,
+              });
+            }
+          }
+        }
+      };
+
+      if (view.quizMark) {
+        const markObj = PART_MARKS.find((item) => item.mark === view.quizMark);
+        if (view.quizAnswered && view.quizAnswerPart) {
+          drawPart(view.quizAnswerPart, false);
+        }
+        if (markObj) {
+          const pt = surfacePt(markObj.at[0], markObj.at[1], 0.14);
+          if (pt) {
+            tag('qm', markObj.mark, pt[0], pt[1], {
+              size: 1.0,
+              fill: RED,
+              color: '#ffffff',
+              border: RED,
+              op: labelOp,
+            });
+          }
+        }
+      } else if (view.part) {
+        drawPart(view.part, true);
+      }
     }
+
+    // 第 4 步：分层设色地形类型标签 + 探针读数
+    if (view.step === 3) {
+      if (view.kinds) {
+        for (const spot of LANDFORM_SPOTS) {
+          const pt = surfacePt(spot.at[0], spot.at[1], 0.24);
+          if (pt) tag(`lf${spot.key}`, spot.name, pt[0], pt[1], { size: 0.94, op: labelOp });
+        }
+      }
+      if (view.probe) {
+        const h = Math.round(islandHeight(view.probe[0], view.probe[1]));
+        const pt = project(worldAt(view.probe[0], view.probe[1], islandHeight(view.probe[0], view.probe[1]), 0.9));
+        if (pt) {
+          const band = bandForHeight(h);
+          tag('probe', h < 0 ? `海里，水深约 ${-h} 米` : `海拔约 ${h} 米（${band.label}）`, pt[0], pt[1] - fs * 0.9, {
+            size: 0.86,
+            color: RED,
+            fill: '#fff4ef',
+            border: RED,
+            op: labelOp,
+          });
+        }
+      }
+    }
+
+    // 压平 / 正上方提示胶囊
+    const topHint = Y < 0.2 ? '压平以后，就是一张等高线地形图' : pose.el > 80 ? '从正上方往下看，就像一张地图' : '';
+    if (topHint) {
+      tag('topnote', topHint, vw / 2, Math.max(fs * 5.2, vh * 0.14), { size: 0.88, op: labelOp });
+    }
+
     labels.end();
-    void sun;
-    void terrain;
-    void nearRiver;
-    void islandSlope;
-    void xToU;
-    void zToV;
   };
 
   ctx.onPhase('enter');
@@ -1384,12 +2024,12 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
     destroy() {
       destroyed = true;
       cancelAnimationFrame(raf);
+      resizeObserver?.disconnect();
       abort.abort();
       rig.dispose();
       canvas.remove();
       canvas.classList.remove('over-globe', 'grabbing', 'panning');
       ctx.bookStage.classList.remove('lifted');
-      // 清理残留的标注 DOM / SVG 节点，避免下次挂载重复堆积
       ctx.layer.replaceChildren();
       ctx.svg.replaceChildren();
       engine.setPaused2d(false);
@@ -1400,10 +2040,12 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
 const contourScene: Scene3DModule<BaseLab3DState> = {
   async prepareStage(options) {
     if (options?.idle && document.visibilityState === 'hidden') return { skipped: true };
-    stagePromise = stagePromise ?? buildStage().catch((reason) => {
-      stagePromise = null;
-      throw reason;
-    });
+    stagePromise =
+      stagePromise ??
+      buildStage().catch((reason) => {
+        stagePromise = null;
+        throw reason;
+      });
     return stagePromise;
   },
   mountScene,

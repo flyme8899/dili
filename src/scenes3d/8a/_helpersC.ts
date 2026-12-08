@@ -9,13 +9,17 @@ import { buildGenericHeightfield, fbm, valueNoise } from '@/components/three/ter
 export const DEG = Math.PI / 180;
 
 /** 中国示意经纬范围（含近海缓冲） */
+/** 等距圆柱沙盘：东西向按 cos(35°N) 校正，与 2D 区域投影口径一致 */
+const CN_WORLD_W = 28;
+const CN_WORLD_D = CN_WORLD_W * (37 / (62 * Math.cos(35 * Math.PI / 180)));
+
 export const CN = {
   lon0: 73,
   lon1: 135,
   lat0: 17.5,
   lat1: 54.5,
-  worldW: 28,
-  worldD: 22,
+  worldW: CN_WORLD_W,
+  worldD: CN_WORLD_D,
   /** 海拔米 → 世界 Y 夸张系数 */
   hScale: 0.00115,
 } as const;

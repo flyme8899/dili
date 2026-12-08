@@ -2,7 +2,7 @@
  * `/russia` 俄罗斯 · 横跨亚欧的国家（7b Wave 2-2D-B）
  * 3D 联动：sectionLat, month, railProgress, energyLayer, showIce · view overview/slice/rail/arctic
  */
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import type { LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import { ControlSection, PresetPills, Readout, TickSlider, ToggleSwitch } from '@/components/lab/ConsolePanel';
 import { pageBySlug } from '@/data/catalog';
@@ -33,6 +33,7 @@ import {
   extraRecord,
   pillItems,
   viewPillItems,
+  createStepPlayHandlers,
 } from './_sharedB';
 
 const page = pageBySlug.get('russia')!;
@@ -148,6 +149,45 @@ export default function RussiaLab() {
     return [['铁路', RED, 'line'], ['油气管线', GOLD, 'line']];
   }, []);
 
+  const rtRef = useRef<ReturnType<typeof useRegionalLesson> | null>(null);
+  const railDirRef = useRef(1);
+  const playHandlers = useMemo(
+    () =>
+      createStepPlayHandlers({
+        getEngine: () => rtRef.current!.engine,
+        patch: (p) => rtRef.current!.patch(p),
+        timers: {
+          2: {
+            ms: 450,
+            tick: () => {
+              const extra = readExtra(rtRef.current!.state);
+              const next = extra.month >= 12 ? 1 : extra.month + 1;
+              rtRef.current!.patch({ month: next });
+            },
+          },
+          3: {
+            ms: 100,
+            tick: () => {
+              const extra = readExtra(rtRef.current!.state);
+              let t = extra.railProgress + railDirRef.current * 0.025;
+              if (t >= 1) {
+                t = 1;
+                railDirRef.current = -1;
+              } else if (t <= 0) {
+                t = 0;
+                railDirRef.current = 1;
+              }
+              rtRef.current!.patch({ railProgress: t });
+            },
+          },
+        },
+        onResetExtra: () => {
+          railDirRef.current = 1;
+        },
+      }),
+    [],
+  );
+
   const rt = useRegionalLesson({
     page,
     steps: STEPS,
@@ -155,6 +195,8 @@ export default function RussiaLab() {
     initialExtra: extraRecord(INITIAL),
     legend,
     stepDefaults: (s) => STEP_DEFAULTS[s] ?? {},
+    onPlay: playHandlers.onPlay,
+    onReset: playHandlers.onReset,
     bridge: (engine) => ({
       pickAt3d(_lon, lat) {
         const step = engine.state.step;
@@ -163,6 +205,7 @@ export default function RussiaLab() {
       },
     }),
   });
+  rtRef.current = rt;
 
   const extra = readExtra(rt.state);
   const cut = clamp((extra.sectionLat - 52) / 18, 0, 1);
@@ -176,10 +219,11 @@ export default function RussiaLab() {
   }, [extra.railProgress]);
 
   const onMapPointer = useCallback(
-    (e: React.PointerEvent<SVGElement>) => {
+    (e: React.PointerEvent<SVGSVGElement>) => {
+      if (rt.state.step !== 1) return;
       const ll = pointerLonLat(e, proj);
       if (!ll) return;
-      if (rt.state.step === 1) rt.patch({ sectionLat: ll[1] });
+      rt.patch({ sectionLat: clamp(ll[1], 52, 70) });
     },
     [proj, rt],
   );
@@ -188,6 +232,7 @@ export default function RussiaLab() {
     <StageShell
       paused={rt.paused2d}
       legend={rt.displayState.legend}
+      onMapPointer={onMapPointer}
       hud={
         <div className="n-readouts">
           {rt.state.step === 1 ? <Readout label="剖面纬度" value={formatLat(extra.sectionLat)} tone="red" /> : null}
@@ -204,7 +249,6 @@ export default function RussiaLab() {
         fill={LAND}
         stroke="#6b5a44"
         strokeWidth={0.6}
-        onPointerDown={rt.state.step === 1 ? onMapPointer : undefined}
       />
       {rt.state.step === 0 ? (
         <line
@@ -222,7 +266,7 @@ export default function RussiaLab() {
         ? RUSSIA_ZONES.map((z) => {
             const [x, y] = proj.project(100, z.lat);
             return (
-              <text key={z.name} x={x} y={y} fontSize={10} fill={INK} className="7bb-label">
+              <text key={z.name} x={x} y={y} fontSize={10} fill={INK} className="r7b-label">
                 {z.name}
               </text>
             );
@@ -262,7 +306,7 @@ export default function RussiaLab() {
             opacity={iceOpacity(extra.month, extra.showIce)}
             rx={8}
           />
-          <text x={proj.project(85, 70)[0]} y={proj.project(85, 70)[1]} fontSize={10} fill={INK} className="7bb-label">
+          <text x={proj.project(85, 70)[0]} y={proj.project(85, 70)[1]} fontSize={10} fill={INK} className="r7b-label">
             北冰洋海冰
           </text>
         </>
@@ -339,9 +383,9 @@ export default function RussiaLab() {
               <TickSlider label="月份" min={1} max={12} step={1} value={extra.month} unit={MONTHS[extra.month - 1]} onChange={(v) => rt.patch({ month: v })} />
               <ToggleSwitch checked={extra.showIce} onChange={(c) => rt.patch({ showIce: c })} label="显示北冰洋海冰" hint="showIce" />
             </ControlSection>
-            <div className="7bb-panel">
+            <div className="r7b-panel">
               <h5>代表城市气温对比（℃ · 年降水 mm）</h5>
-              <svg viewBox="0 0 360 100">
+              <svg viewBox="0 0 360 100" className="r7b-chart ar360x100">
                 {Object.entries(RUSSIA_CLIMATE).map(([key, c], i) => {
                   const x = 40 + i * 150;
                   return (

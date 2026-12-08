@@ -200,7 +200,7 @@ const annualRange = (city: CityClimate): number =>
 const worldZone = (city: CityClimate): string => {
   const cold = Math.min(...city.temp);
   const hot = Math.max(...city.temp);
-  if (cold >= 15) return '热带';
+  if (cold >= 18) return '热带';
   if (cold >= 0) return '亚热带';
   if (hot < 10) return '寒带';
   return '温带';
@@ -208,7 +208,7 @@ const worldZone = (city: CityClimate): string => {
 
 const chinaZone = (city: CityClimate): string => {
   const cold = Math.min(...city.temp);
-  if (cold >= 15) return '热带';
+  if (cold >= 18) return '热带';
   if (cold >= 0) return '亚热带';
   if (cold >= -8) return '暖温带';
   if (cold >= -24) return '中温带';
@@ -577,11 +577,11 @@ function TempScatterStage({
       <text x="28" y="48" fontSize="9" fill={SOFT}>
         先看最热月出现在几月判断南北半球，再看最冷月、最热月判断温度带。
       </text>
-      <rect x={x(15)} y={y(35)} width={x(20) - x(15)} height={y(0) - y(35)} fill="#d98a4f" opacity="0.16" />
-      <rect x={x(0)} y={y(35)} width={x(15) - x(0)} height={y(0) - y(35)} fill="#c9a35a" opacity="0.16" />
+      <rect x={x(18)} y={y(35)} width={x(20) - x(18)} height={y(0) - y(35)} fill="#d98a4f" opacity="0.16" />
+      <rect x={x(0)} y={y(35)} width={x(18) - x(0)} height={y(0) - y(35)} fill="#c9a35a" opacity="0.16" />
       <rect x={x(-25)} y={y(35)} width={x(0) - x(-25)} height={y(10) - y(35)} fill="#6f9a78" opacity="0.15" />
       <rect x={x(-25)} y={y(10)} width={x(20) - x(-25)} height={y(0) - y(10)} fill="#8fa9b8" opacity="0.2" />
-      <text x={x(17.5)} y={y(34)} fontSize="10" textAnchor="middle" fill="#a95f28">
+      <text x={x(19)} y={y(34)} fontSize="8" textAnchor="middle" fill="#a95f28">
         热带
       </text>
       <text x={x(7.5)} y={y(34)} fontSize="10" textAnchor="middle" fill="#8a6a2f">
@@ -961,6 +961,73 @@ function PrecipStage({
   );
 }
 
+interface Phenology {
+  label: string;
+  leaf: number;
+  blossom: number;
+  snow: boolean;
+  leafColor: string;
+  season: number;
+}
+
+const phenologyOf = (city: CityClimate, monthIndex: number): Phenology => {
+  const temp = city.temp[monthIndex];
+  const rain = city.rain[monthIndex];
+  const next = city.temp[(monthIndex + 1) % 12];
+  const warming = next > temp;
+  const cold = Math.min(...city.temp);
+  const evergreen = cold >= 10;
+  const leafWarm = clamp((temp - 3) / 13, 0, 1);
+  const leaf = evergreen ? Math.max(leafWarm, 0.62) : leafWarm;
+  const blossom =
+    temp >= 10 && temp <= 20 && warming
+      ? clamp((temp - 8) / 10, 0, 0.95)
+      : 0;
+  const snow = temp < 1;
+  const leafColor =
+    leaf < 0.16
+      ? '#7a6a58'
+      : !warming && temp < 18
+        ? temp < 11
+          ? '#c0392b'
+          : '#d9802f'
+        : warming && temp < 16
+          ? '#a8d08a'
+          : leaf > 0.75
+            ? '#3d7a3a'
+            : '#6faa4f';
+  const season = temp < 6 ? 0 : temp < 16 ? (warming ? 1 : 3) : 2;
+  const label =
+    temp < 0
+      ? snow && rain > 8
+        ? '隆冬：落叶休眠，地面积雪'
+        : '隆冬：落叶休眠，天气干冷'
+      : temp < 8
+        ? warming
+          ? '冬末：气温回升，枝条开始返青'
+          : '深秋：叶落草枯，准备越冬'
+        : evergreen && temp < 20
+          ? warming
+            ? '冬末春初：常绿枝叶，偶有新芽'
+            : '秋冬：常绿不凋，凉意渐深'
+          : temp < 14
+            ? warming
+              ? '早春：抽芽展叶，偶有花开'
+              : '晚秋：叶色转黄，凉意渐浓'
+            : temp < 20
+              ? warming
+                ? '仲春：新叶舒展，花开正盛'
+                : '初秋：天高气爽，叶色渐黄'
+              : temp < 25
+                ? warming
+                  ? '暮春：绿叶成荫，雨水渐多'
+                  : '秋初：枝叶繁茂，暑气未消'
+                : rain >= 120
+                  ? '盛夏：绿荫浓郁，高温多雨'
+                  : '盛夏：绿树浓荫，炎热少雨';
+  return { label, leaf, blossom, snow, leafColor, season };
+};
+
 function CourtyardStage({
   city,
   month,
@@ -979,13 +1046,10 @@ function CourtyardStage({
   const shadowPx = clamp(shadowMeters * 26, 10, 230);
   const temp = city.temp[monthIndex];
   const rain = city.rain[monthIndex];
-  const snow = temp < 0;
-  const season = monthIndex <= 1 || monthIndex === 11 ? 0 : monthIndex <= 4 ? 1 : monthIndex <= 7 ? 2 : 3;
+  const phenology = phenologyOf(city, monthIndex);
+  const { snow, season, leaf, leafColor, blossom } = phenology;
   const sunX = 350 + Math.sin(((month - 6) / 12) * Math.PI * 2) * 32;
   const sunY = 322 - (altitude / 90) * 244;
-  const leaf = LEAFINESS[monthIndex];
-  const leafColor = LEAF_COLORS[monthIndex];
-  const blossom = BLOSSOM[monthIndex];
   const shadowDir = city.lat >= 0 ? -1 : 1;
   return (
     <svg viewBox="0 0 700 420" className="lv-svg" role="img" aria-label="四合院物候与正午太阳高度">
@@ -997,7 +1061,7 @@ function CourtyardStage({
       </defs>
       <rect x="0" y="0" width="700" height="420" rx="16" fill="url(#cl-sky)" />
       <text x="28" y="30" fontSize="16" fill={INK}>
-        北京四合院 · {MONTHS[monthIndex]}的物候
+        {city.name}的院子 · {MONTHS[monthIndex]}的物候
       </text>
       <text x="28" y="48" fontSize="9" fill={SOFT}>
         月份改变，正午太阳高度、影子长短、树叶颜色和雨雪都会跟着改变。
@@ -1119,7 +1183,7 @@ function CourtyardStage({
           物候
         </text>
         <text x="10" y="28" fontSize="7.5" fill={SOFT}>
-          {PHENOLOGY[monthIndex]}
+          {phenology.label}
         </text>
         <text x="10" y="40" fontSize="7.5" fill={SOFT}>
           树叶量 {Math.round(leaf * 100)}% · {snow ? '可能有雪' : rain >= 80 ? '雨水较多' : '降水偏少'}
@@ -1226,6 +1290,10 @@ export default function ClimateLab() {
     patchRef.current(STEP_DEFAULTS[runtime.state.step] ?? {});
     engineRef.current?.patchState?.({ play: false });
     setTypeAnswer('');
+    setZoneMode('scatter');
+    setBlindAnswer('');
+    setDrawTo(12);
+    setRefKey('rome');
     if (runtime.state.step === 3) runtime.engine.setView('sunAngle');
     else runtime.engine.setView('compare');
   }, [runtime.state.step, runtime.engine]);
@@ -1364,7 +1432,7 @@ export default function ClimateLab() {
         lead={
           [
             '气候图用左轴读气温、右轴读降水：红色折线是各月平均气温，蓝色柱子是各月降水量。',
-            '最热月出现在 7–8 月多为北半球；最冷月高于 15°C 为热带，0–15°C 为亚热带，低于 0°C 且最热月高于 10°C 为温带。',
+            '最热月出现在 7–8 月多为北半球；最冷月高于 18°C 为热带，0–18°C 为亚热带，低于 0°C 且最热月高于 10°C 为温带。',
             '年降水量、夏季占比和冬季占比共同决定雨季类型；北京是夏雨型，罗马是冬雨型，新加坡全年多雨。',
             '正午太阳高度 h = 90° − |φ − δ|。太阳越高，表的影子越短；月份变化也带来抽芽、绿荫、红叶和冬雪。',
           ][runtime.state.step]
@@ -1520,7 +1588,7 @@ export default function ClimateLab() {
                 unit="m"
                 tone="red"
               />
-              <Readout label="物候" value={PHENOLOGY[clamp(Math.round(extra.month) - 1, 0, 11)].split('：')[0]} tone="green" />
+              <Readout label="物候" value={phenologyOf(city, clamp(Math.round(extra.month) - 1, 0, 11)).label.split('：')[0]} tone="green" />
             </>
           ) : null}
         </div>

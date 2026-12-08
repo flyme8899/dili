@@ -61,7 +61,7 @@ const BLOCKS = [
   { key: 'africa', name: '非洲', now: [392, 220], past: [354, 236], rotNow: 3, rotPast: -8, color: '#b8862f', shape: 'africa' },
   { key: 'northamerica', name: '北美洲', now: [158, 126], past: [264, 142], rotNow: 6, rotPast: 22, color: '#8f9a5e', shape: 'na' },
   { key: 'eurasia', name: '欧亚大陆', now: [440, 120], past: [418, 138], rotNow: -2, rotPast: -10, color: '#7f9a78', shape: 'eurasia' },
-  { key: 'antarctica', name: '南极洲', now: [330, 336], past: [352, 326], rotNow: 0, rotPast: 12, color: '#dfe8ee', shape: 'antarctica' },
+  { key: 'antarctica', name: '南极洲', now: [330, 276], past: [352, 266], rotNow: 0, rotPast: 12, color: '#dfe8ee', shape: 'antarctica' },
   { key: 'australia', name: '澳大利亚', now: [512, 298], past: [458, 292], rotNow: 8, rotPast: -24, color: '#c2a25e', shape: 'australia' },
   { key: 'india', name: '印度', now: [438, 232], past: [396, 256], rotNow: -18, rotPast: -42, color: '#b23a38', shape: 'india' },
 ] as const;
@@ -274,7 +274,7 @@ function PuzzleStage({
         {fit > 0.82 ? (
           <g>
             <path d={`M ${sa.x + 18} ${sa.y + 8} Q 340 238 405 236`} fill="none" stroke="#3d7a4f" strokeWidth="1.4" strokeDasharray="3 3" />
-            <text x="330" y="362" textAnchor="middle" fontSize="10" fill="#3d7a4f">拼合成功：两岸轮廓相合，中龙与舌羊齿化石隔洋相望。</text>
+            <text x="330" y="362" textAnchor="middle" fontSize="10" fill="#3d7a4f">拼合成功：两岸轮廓相合，中龙与舌羊齿化石落在同一块大陆上。</text>
           </g>
         ) : (
           <text x="330" y="362" textAnchor="middle" fontSize="9" fill="#8a7c68">拖动南美洲；靠近非洲西岸时会自动吸附。也可以点“一键拼合”。</text>
@@ -557,7 +557,10 @@ export default function DriftLab() {
         ) : null}
         {state.step === 3 ? (
           <ControlSection title="漂移时间轴" note="200 Ma → 今天">
-            <TickSlider label="距今时间" value={Math.round(extra.mya)} min={0} max={200} step={1} unit="Ma" onChange={(value) => patch({ mya: value, play: false })} />
+            <TickSlider label="距今时间" value={Math.round(extra.mya)} min={0} max={200} step={1} unit="Ma" onChange={(value) => {
+              if (state.play) runtime.engine.togglePlay?.();
+              patch({ mya: value });
+            }} />
             <PresetPills
               items={[
                 { key: '200', label: '2 亿年前' },
@@ -566,9 +569,12 @@ export default function DriftLab() {
                 { key: '0', label: '今天' },
               ]}
               active={String(Math.round(extra.mya / 5) * 5)}
-              onSelect={(key) => patch({ mya: Number(key), play: false })}
+              onSelect={(key) => {
+                if (state.play) runtime.engine.togglePlay?.();
+                patch({ mya: Number(key) });
+              }}
             />
-            <ToggleSwitch checked={extra.play} onChange={(checked) => patch({ play: checked })} label="自动播放" hint="看大陆慢慢分开" />
+            <ToggleSwitch checked={Boolean(state.play)} onChange={() => runtime.engine.togglePlay?.()} label="自动播放" hint="看大陆慢慢分开" />
           </ControlSection>
         ) : null}
         <div className="lv-readouts">
@@ -600,7 +606,7 @@ export default function DriftLab() {
       }
       notes={notes}
       stageFooter={<span className="dr-footer">{state.step === 1 ? '轮廓拼合 · 化石验证' : state.step === 3 ? '泛大陆 → 七大洲' : '大陆漂移说'}</span>}
-      onTogglePlay={() => patch({ play: !extra.play })}
+      onTogglePlay={() => runtime.engine.togglePlay?.()}
       zoomTitle="拼回一块大陆 · 矢量放大"
       theaterState={{ ...runtime.displayState, legend: LEGENDS[state.step] ?? LEGENDS[0] }}
     />

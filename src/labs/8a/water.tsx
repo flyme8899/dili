@@ -224,12 +224,12 @@ export default function WaterLab() {
   /** 2D 点击与 3D pickAt3d 共用：京津冀 → 京津冀机位；丹江口 → 中线；否则选中最近河流 */
   const handlePick = useCallback(
     (lon: number, lat: number) => {
-      if (Math.hypot(lon - JINGJINJI_CENTER[0], lat - JINGJINJI_CENTER[1]) < 3) {
+      if (stepRef.current === 3 && Math.hypot(lon - JINGJINJI_CENTER[0], lat - JINGJINJI_CENTER[1]) < 3) {
         engine.setView('jingjinji');
         engine.patchState?.({ transferLine: 'all' });
         return;
       }
-      if (Math.hypot(lon - 111.5, lat - 32.7) < 2.6) {
+      if (stepRef.current === 3 && Math.hypot(lon - 111.5, lat - 32.7) < 2.6) {
         engine.setView('middleRoute');
         engine.patchState?.({ transferLine: 'mid' });
         return;
@@ -315,14 +315,14 @@ export default function WaterLab() {
 
         {/* 步骤 2：京津冀最“干渴” */}
         {state.step === 2 ? (
-          <g className="cn8-jjj">
+          <g className="cn8c-jjj">
             <circle
               cx={proj.xy(JINGJINJI_CENTER[0], JINGJINJI_CENTER[1])[0]}
               cy={proj.xy(JINGJINJI_CENTER[0], JINGJINJI_CENTER[1])[1]}
               r="34"
               fill="#c45c2a"
               opacity="0.16"
-              className="cn8-pulse"
+              className="cn8c-pulse"
             />
             <circle
               cx={proj.xy(JINGJINJI_CENTER[0], JINGJINJI_CENTER[1])[0]}
@@ -384,7 +384,7 @@ export default function WaterLab() {
           : null}
 
         {state.step === 3 ? (
-          <g className="cn8-reservoir">
+          <g className="cn8c-reservoir">
             <rect
               x={proj.xy(111.5, 32.7)[0] - 9}
               y={proj.xy(111.5, 32.7)[1] - 22 - extra.reservoirLevel * 16}
@@ -624,7 +624,7 @@ export default function WaterLab() {
                 }))}
                 unit=" 需"
               />
-              <p className="cn8-hint">黄色条为需水量；note 里的“可供 + 调水”即南水北调补充后的供水能力。</p>
+              <p className="cn8c-hint">黄色条为需水量；note 里的“可供 + 调水”即南水北调补充后的供水能力。</p>
             </ControlSection>
           </>
         ) : null}

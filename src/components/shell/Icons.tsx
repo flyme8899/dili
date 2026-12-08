@@ -86,3 +86,13 @@ export function IconReset(props: IconProps) {
     </svg>
   );
 }
+
+export function IconPanel(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" {...props}>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M14.5 4.5v15" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M17 9h1.5M17 12h1.5M17 15h1.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}

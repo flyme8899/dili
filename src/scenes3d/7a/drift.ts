@@ -13,7 +13,7 @@ import { geoEquirectangular, geoPath } from 'd3-geo';
 import { feature } from 'topojson-client';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import land110m from 'world-atlas/land-110m.json';
-import type { BaseLab3DState, LabEngine3DBridge, World3DDefinition } from '@/contracts/scene3d';
+import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DDefinition } from '@/contracts/scene3d';
 import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import { canvas2d, clamp, lerp, rng, smooth } from '@/components/three/room3d';
 import { createEarthTexture, DEG, lonLatToVec3 } from '@/components/three/globeUtils';
@@ -24,6 +24,9 @@ const num = (value: unknown, fallback: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 const bool = (value: unknown, fallback: boolean): boolean => (typeof value === 'boolean' ? value : fallback);
 const isDark = (): boolean => typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark';
+
+/** mountScene 时即捕获的 engine 桥（不再依赖先点一下海面 pick 才能回写 2D） */
+let engineRef: LabEngine3DBridge<BaseLab3DState> | null = null;
 
 const MASK_W = 720;
 const MASK_H = 360;
@@ -263,6 +266,8 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
     qPangaea: THREE.Quaternion;
     qLoose: THREE.Quaternion;
     qManual: THREE.Quaternion;
+    /** 未叠加 spin 自转的局部姿态（拖拽吸附判定用） */
+    localQuat: THREE.Quaternion;
     center: THREE.Vector3;
     fittedCenter: THREE.Vector3;
   }
@@ -300,7 +305,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
     const qPangaea = qSpin.multiply(qArc);
     const looseDir = target.clone().addScaledVector(target.clone().sub(pangaeaCenterDir), 0.38).normalize();
     const qLoose = new THREE.Quaternion().setFromUnitVectors(target, looseDir).multiply(qPangaea);
-    return { def, group, material, qPangaea, qLoose, qManual: new THREE.Quaternion(), center, fittedCenter: target };
+    return { def, group, material, qPangaea, qLoose, qManual: new THREE.Quaternion(), localQuat: new THREE.Quaternion(), center, fittedCenter: target };
   });
   const blockByKey = new Map(blocks.map((node) => [node.def.key, node]));
   const blockMeshes = blocks.map((node) => node.group.children[0] as THREE.Mesh);
@@ -367,12 +372,16 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
   let unbind: (() => void) | null = null;
   let downAt = 0;
   let moved = 0;
-  let engineRef: LabEngine3DBridge<BaseLab3DState> | null = null;
   let snapNode: BlockNode | null = null;
   let selectedKey = '';
-  let myaOffset = 0;
+  /** 平滑后的「距今百万年」（环形跟随 2D 状态，避免与 2D 自动播放叠加成双倍速） */
+  let smoothMya = Number.NaN;
   let lastMya = 200;
   let decayTimer = 0;
+  /** spin：整球自转角 */
+  let spinAngle = 0;
+  const spinAxis = new V3(0, 1, 0);
+  const spinQuat = new THREE.Quaternion();
 
   const hitBlock = (event: PointerEvent): BlockNode | null => {
     const rect = renderer.domElement.getBoundingClientRect();
@@ -412,6 +421,8 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       const qd = new THREE.Quaternion()
         .setFromAxisAngle(up, -dx * 0.007)
         .multiply(new THREE.Quaternion().setFromAxisAngle(right, -dy * 0.007));
+      // spin 自转时，把相机的世界旋转轴换算到地球局部坐标系
+      if (spinAngle !== 0) qd.premultiply(spinQuat.clone().invert()).multiply(spinQuat);
       dragging.qManual.premultiply(qd);
     };
     const onUp = (event: PointerEvent): void => {
@@ -425,8 +436,8 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
         engineRef?.patchState?.({ selectedBlock: selectedKey });
         return;
       }
-      // 拖到拼合位附近 → 自动吸附
-      const current = node.center.clone().applyQuaternion(node.group.quaternion);
+      // 拖到拼合位附近 → 自动吸附（用未叠加自转的局部姿态比较）
+      const current = node.center.clone().applyQuaternion(node.localQuat);
       const goal = node.center.clone().applyQuaternion(node.qPangaea);
       if (current.angleTo(goal) < 0.32) snapNode = node;
     };
@@ -447,7 +458,8 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
   const qIdentity = new THREE.Quaternion();
   const camPos = new V3(0, 0, 6);
 
-  const currentMya = (state: BaseLab3DState): number => clamp(num(state.mya, 200) + myaOffset, 0, 200);
+  const currentMya = (state: BaseLab3DState): number =>
+    Number.isFinite(smoothMya) ? smoothMya : clamp(num(state.mya, 200), 0, 200);
 
   const world: ThemedWorld3DDefinition<BaseLab3DState> = {
     scene,
@@ -490,10 +502,16 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
         bindDrag();
       }
       const dark = isDark();
-      const play = bool(state.play, false);
-      if (play) {
-        myaOffset -= dt * 13;
-        if (currentMya(state) <= 0.01) myaOffset = 200 - num(state.mya, 200);
+      // 2D 页在 play 时每 50ms 推进 mya；3D 只做平滑跟随，不再自行累加（否则双倍速）
+      const targetMya = clamp(num(state.mya, 200), 0, 200);
+      if (!Number.isFinite(smoothMya)) smoothMya = targetMya;
+      const myaDelta = targetMya - smoothMya;
+      if (Math.abs(myaDelta) > 60) {
+        // 循环回 2 亿年前：直接跳变，不做慢速倒带
+        smoothMya = targetMya;
+      } else {
+        smoothMya += myaDelta * Math.min(1, dt * 14);
+        if (Math.abs(myaDelta) < 0.05) smoothMya = targetMya;
       }
       const mya = currentMya(state);
       if (Math.abs(mya - lastMya) > 0.4) {
@@ -504,6 +522,12 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       const t = clamp(mya / 200, 0, 1);
       const showFossils = bool(state.showFossils, true);
       const showStrata = bool(state.showStrata, true);
+
+      // spin：整球缓慢自转；pop：把大陆从海面上抬起来（立体分离）
+      if (bool(state.spin, false)) spinAngle += dt * 0.22;
+      spinQuat.setFromAxisAngle(spinAxis, spinAngle);
+      ocean.quaternion.copy(spinQuat);
+      const liftTarget = bool(state.pop, false) ? 0.16 : 0.035;
 
       blocks.forEach((node) => {
         qTarget.copy(node.qLoose).slerp(node.qPangaea, fit);
@@ -516,6 +540,9 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
           }
         }
         node.group.quaternion.premultiply(node.qManual);
+        node.localQuat.copy(node.group.quaternion);
+        node.group.quaternion.premultiply(spinQuat);
+        node.material.uniforms.uLift.value = lerp(node.material.uniforms.uLift.value as number, liftTarget, 0.14);
         node.material.uniforms.uDim.value = dark ? 0.92 : 1;
         node.material.uniforms.uHi.value = lerp(
           node.material.uniforms.uHi.value as number,
@@ -590,7 +617,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       );
     },
     pick(_raycaster, _state, engine) {
-      // 点击海面：取消选中（同时捕获 engine 桥，供拖拽轻点时回写状态）
+      // 点击海面：取消选中（同时刷新 engine 桥引用）
       engineRef = engine;
       if (selectedKey) {
         selectedKey = '';
@@ -610,6 +637,23 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
   return world;
 }
 
-const driftScene = createWorldSceneModule<BaseLab3DState>(buildWorld);
+const baseScene = createWorldSceneModule<BaseLab3DState>(buildWorld);
+
+const driftScene: Scene3DModule<BaseLab3DState> = {
+  prepareStage: (options) => baseScene.prepareStage(options),
+  async mountScene(ctx) {
+    // 挂载即捕获 engine：拖拽轻点选中大陆的回写不再依赖「先点一下海面 pick」
+    engineRef = ctx.engine;
+    const handle = await baseScene.mountScene(ctx);
+    return {
+      open: () => handle.open(),
+      close: (done) => handle.close(done),
+      destroy: () => {
+        if (engineRef === ctx.engine) engineRef = null;
+        handle.destroy();
+      },
+    };
+  },
+};
 
 export default driftScene;

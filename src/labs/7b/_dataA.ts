@@ -184,7 +184,7 @@ export function aseanMembers(year: number): ReadonlySet<string> {
     out.add('MMR');
   }
   if (y >= 1999) out.add('KHM');
-  if (y >= 2002) out.add('TLS');
+  if (y >= 2022) out.add('TLS');
   return out;
 }
 

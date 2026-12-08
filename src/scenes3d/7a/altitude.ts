@@ -603,7 +603,33 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
   const snowColor = new THREE.Color(SNOW_COLOR);
   const bandColors = BANDS.map((band) => new THREE.Color(band.color));
 
+  /**
+   * 视角按钮 → 场景模式的显式锁定。
+   * 2D 侧 initialExtra 始终带 sceneMode（默认 'mountain'），若直接让它优先，
+   * 「看气温地球 / 看沙水实验」两个视角按钮就永远切不动模式（审计 P0-5）。
+   * 规则：viewSeq 递增（用户或 2D 显式 setView）时按 view 锁定模式；
+   * sceneMode 自身变化（步骤切换 / 面板模式开关）时解除锁定，让 2D 意图重新生效。
+   */
+  let viewModeLock: 'mountain' | 'globe' | 'sandwater' | null = null;
+  let lockViewSeq: number | undefined;
+  let lockSceneMode: string | undefined;
+  const syncViewModeLock = (state: AltitudeState): void => {
+    const sceneMode = strOf(state, 'sceneMode', '');
+    if (sceneMode !== lockSceneMode) {
+      lockSceneMode = sceneMode;
+      viewModeLock = null;
+    }
+    if (state.viewSeq !== lockViewSeq) {
+      lockViewSeq = state.viewSeq;
+      const view = state.view;
+      viewModeLock = view === 'mountain' || view === 'globe' || view === 'sandwater' ? view : null;
+    }
+  };
+
   const modeOf = (state: AltitudeState): 'mountain' | 'globe' | 'sandwater' => {
+    syncViewModeLock(state);
+    // 用户显式点视角按钮（viewSeq 递增）指定了模式 → 优先于 initialExtra 里的默认 sceneMode
+    if (viewModeLock) return viewModeLock;
     const explicit = strOf(state, 'sceneMode', '');
     if (explicit === 'mountain' || explicit === 'globe' || explicit === 'sandwater') return explicit;
     if (typeof state.sandWaterStep === 'number') return 'sandwater';
@@ -697,6 +723,8 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
     exposure: 1.0,
     style: { bgTop: dark ? '#1c2733' : '#dcebf2', bgBottom: dark ? '#0e141b' : '#f7f2e7' },
     cam: { fov: 30, near: 0.5, far: 800, dist: [7, 44], el: [-40, 88], az: [-180, 180], pan: 9 },
+    // poseKey 只含离散量（模式 / 视角 / 南北半球开关），不含 elevationM、baseTemp、month 等连续滑块，
+    // 因此拖滑块不会把相机拽回预设机位；hemi 是离散开关且决定地球仪朝向，故保留。
     poseKey: (state) => `${modeOf(state)}|${state.view}|${strOf(state, 'hemi', 'N')}`,
     pose: (state) => poseFor(state),
     update(state, dt, elapsed) {

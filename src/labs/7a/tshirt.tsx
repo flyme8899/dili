@@ -280,7 +280,7 @@ export default function TshirtLab() {
               2025
             </text>
             <text x="16" y="250" fontSize="8.5" fill="#6f6150">
-              2000 年前后达到峰值，之后缓慢恢复。
+              2006 年前后达到峰值，之后缓慢恢复。
             </text>
           </g>
         </svg>
@@ -511,6 +511,7 @@ export default function TshirtLab() {
                 items={[
                   { key: '1985', label: '1985' },
                   { key: '2000', label: '2000' },
+                  { key: '2006', label: '2006' },
                   { key: '2022', label: '2022' },
                   { key: '2025', label: '2025' },
                 ]}

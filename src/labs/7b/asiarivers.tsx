@@ -1,7 +1,7 @@
 /**
  * `/asiarivers` 亚洲河流与季风 · 2D（Wave 2-2D-A）
  */
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import { ControlSection, PresetPills, Readout, TickSlider, ToggleSwitch } from '@/components/lab/ConsolePanel';
 import { pageBySlug } from '@/data/catalog';
@@ -70,6 +70,8 @@ function profileAt(axis: string, pos: number): Array<{ lon: number; lat: number;
 }
 
 export default function AsiariversLab() {
+  const playRef = useRef<() => void>(() => undefined);
+  const onResetRef = useRef<() => void>(() => undefined);
   const lab = useAsiaLab({
     page,
     steps: STEPS,
@@ -77,6 +79,8 @@ export default function AsiariversLab() {
     initialExtra: STEP_DEFAULTS[0],
     stepDefaults: STEP_DEFAULTS,
     stepViews: STEP_VIEWS,
+    onPlay: () => playRef.current(),
+    onReset: () => onResetRef.current(),
     legend: (step): ReadonlyArray<LegendItem> => {
       if (step === 0) return [['剖面线', RED, 'line'], ['海拔', GREEN, 'fill']];
       if (step === 1) return [['河流', BLUE, 'line'], ['倒水点', GOLD, 'dot']];
@@ -85,8 +89,41 @@ export default function AsiariversLab() {
     },
   });
 
-  const { runtime, bridge, displayState } = lab;
-  const { state, patchExtra, paused2d } = runtime;
+  const { runtime, bridge, displayState, togglePlay } = lab;
+  const { state, patchExtra, paused2d, engine } = runtime;
+  const patchRef = useRef(patchExtra);
+  patchRef.current = patchExtra;
+  playRef.current = () => engine.togglePlay?.();
+  onResetRef.current = () => {
+    patchRef.current(STEP_DEFAULTS[state.step] ?? STEP_DEFAULTS[0]);
+    engine.setView(STEP_VIEWS[state.step] ?? 'overview');
+  };
+
+  useEffect(() => {
+    if (!state.play) return undefined;
+    const timer = window.setInterval(() => {
+      const s = engine.state;
+      if (s.step === 3) {
+        const m = numOf(s, 'month', 7);
+        patchRef.current({ month: m >= 12 ? 1 : m + 1 });
+        return;
+      }
+      if (s.step === 0) {
+        const axis = strOf(s, 'sliceAxis', 'lat');
+        const pos = numOf(s, 'slicePos', axis === 'lon' ? 80 : 30);
+        const min = axis === 'lon' ? 50 : -5;
+        const max = axis === 'lon' ? 140 : 52;
+        patchRef.current({ slicePos: pos >= max ? min : pos + 1 });
+        return;
+      }
+      if (s.step === 1) {
+        const lon = 88 + Math.sin(Date.now() / 900) * 6;
+        const lat = 32 + Math.cos(Date.now() / 700) * 4;
+        patchRef.current({ pourPoint: { lon, lat } });
+      }
+    }, state.step === 1 ? 80 : 700);
+    return () => window.clearInterval(timer);
+  }, [state.play, state.step, engine]);
 
   const onPick = useCallback(
     (lon: number, lat: number, hitId?: string) => {
@@ -236,6 +273,7 @@ export default function AsiariversLab() {
   const notes = (
     <>
       <LessonNotesHead step={state.step} total={STEPS.length} title={STEPS[state.step]} lead={page.sub} />
+      <div className="n-body">
       <ControlSection title="控制台">
         <Readout label="剖切方向" value={sliceAxis === 'lon' ? '沿经线' : '沿纬线'} />
         <PresetPills
@@ -244,9 +282,11 @@ export default function AsiariversLab() {
             { key: 'lon', label: '沿经线' },
           ]}
           active={sliceAxis}
-          onSelect={(key) =>
-            patchExtra({ sliceAxis: key, slicePos: key === 'lon' ? 80 : 30, view: key === 'lat' ? 'slice' : 'overview' })
-          }
+          onSelect={(key) => {
+            const vk = key === 'lat' ? 'slice' : 'overview';
+            patchExtra({ sliceAxis: key, slicePos: key === 'lon' ? 80 : 30 });
+            engine.setView(vk);
+          }}
         />
         <TickSlider
           label={sliceAxis === 'lon' ? '经度 (°E)' : '纬度 (°N)'}
@@ -260,11 +300,18 @@ export default function AsiariversLab() {
         <ToggleSwitch label="气候叠图" checked={climateOverlay} onChange={(v) => patchExtra({ climateOverlay: v })} />
         <TickSlider label="月份" min={1} max={12} step={1} value={month} onChange={(v) => patchExtra({ month: v })} />
         <Readout label="倒水点" value={pourPoint?.lon ? `${pourPoint.lat?.toFixed(1)}°N, ${pourPoint.lon?.toFixed(1)}°E` : '点击高原'} />
+        <Readout label="3D 视角" value={state.view} />
+        <PresetPills
+          items={VIEWS.map(([key, label]) => ({ key, label }))}
+          active={state.view}
+          onSelect={(key) => engine.setView(key)}
+        />
       </ControlSection>
-      <LessonPager step={state.step} total={STEPS.length} onStep={runtime.setStep} />
       <LessonPoints page={page} step={state.step} />
       <LessonThink page={page} />
       <LessonQuiz page={page} />
+      </div>
+      <LessonPager step={state.step} total={STEPS.length} onStep={runtime.setStep} />
     </>
   );
 
@@ -276,6 +323,7 @@ export default function AsiariversLab() {
       displayState={displayState}
       stage={stage}
       notes={notes}
+      onTogglePlay={togglePlay}
     />
   );
 }

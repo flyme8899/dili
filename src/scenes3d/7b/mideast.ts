@@ -3,7 +3,12 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import {
+  createWorldSceneModule,
+  releaseWorldResources,
+  type ThemedWorld3DDefinition,
+  type WorldHostContext,
+} from '@/components/three/worldHost';
 import {
   MIDEAST_REG,
   REGION_CAM,
@@ -40,17 +45,17 @@ const OIL_ROUTES: Record<
     color: '#e8a838',
     path: [
       [51, 26],
-      [45, 20],
-      [38, 12],
-      [20, -5],
-      [0, 5],
+      [47, 22],
+      [42, 16],
+      [32, 12],
+      [26, 13],
     ],
   },
   suez: {
     name: '苏伊士运河',
     color: '#48b8d8',
     path: [
-      [51, 26],
+      [52, 27],
       [45, 28],
       [38, 31],
       [32, 32],
@@ -61,10 +66,9 @@ const OIL_ROUTES: Record<
     color: '#58c878',
     path: [
       [51, 26],
-      [55, 22],
-      [65, 18],
-      [78, 10],
-      [100, 5],
+      [54, 22],
+      [57, 18],
+      [58, 14],
     ],
   },
 };
@@ -76,30 +80,13 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MideastSta
   const terrain = buildRegionalTerrain(MIDEAST_REG, mideastElevM, mideastLandMask, 'dry');
   scene.add(terrain.root);
 
-  // 海域薄片
-  const seas = ['红', '地中', '波斯湾', '里海'];
-  const seaLabels = [
-    { name: seas[0], lon: 38, lat: 22 },
-    { name: seas[1], lon: 32, lat: 34 },
-    { name: seas[2], lon: 51, lat: 27 },
-    { name: seas[3], lon: 52, lat: 42 },
-  ];
-  for (const s of seaLabels) {
-    const p = lonLatToXZ(MIDEAST_REG, s.lon, s.lat);
-    const water = new THREE.Mesh(
-      new THREE.CircleGeometry(1.2, 24),
-      new THREE.MeshStandardMaterial({ color: '#4a88b0', transparent: true, opacity: 0.55, roughness: 0.35 }),
-    );
-    water.rotation.x = -Math.PI / 2;
-    water.position.set(p.x, terrain.sampleY(s.lon, s.lat) - 0.02, p.z);
-    scene.add(water);
-  }
-
   const routeMeshes: THREE.Mesh[] = [];
   const routeGroup = new THREE.Group();
   scene.add(routeGroup);
   for (const [key, def] of Object.entries(OIL_ROUTES)) {
-    const clipped = def.path.filter(([lon, lat]) => lon >= MIDEAST_REG.lon0 - 5 && lon <= MIDEAST_REG.lon1 + 8);
+    const clipped = def.path.filter(
+      ([lon, lat]) => lon >= MIDEAST_REG.lon0 && lon <= MIDEAST_REG.lon1 && lat >= MIDEAST_REG.lat0 && lat <= MIDEAST_REG.lat1,
+    );
     if (clipped.length < 2) continue;
     const tube = buildRegionalTube(MIDEAST_REG, clipped, terrain.sampleY, {
       color: def.color,
@@ -174,7 +161,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MideastSta
     style: { bgTop: '#e8d8b8', bgBottom: '#f4ece0' },
     theme: { dark: { bgTop: '#181410', bgBottom: '#242018', exposure: 0.76 } },
     cam: REGION_CAM,
-    poseKey: (s) => `${strOf(s, 'straitFocus', 'overview')}|${strOf(s, 'oilRoute', 'suez')}`,
+    // 不含 oilRoute：它只切换航线显隐，不影响机位（旧写法换个航线就把相机拽回预设）
+    poseKey: (s) => `${strOf(s, 'straitFocus', 'overview')}|${s.view ?? ''}`,
     pose(state, view) {
       const focus = strOf(state, 'straitFocus', view || 'overview');
       if (focus === 'hormuz' || view === 'hormuz') {
@@ -196,7 +184,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MideastSta
 
       const def = OIL_ROUTES[routeKey] ?? OIL_ROUTES.suez;
       const t = clamp(numOf(state, 'tankerT', 0.35), 0, 1);
-      const path = def.path.filter(([lon]) => lon >= MIDEAST_REG.lon0 - 2);
+      const path = def.path.filter(
+        ([lon, lat]) =>
+          lon >= MIDEAST_REG.lon0 && lon <= MIDEAST_REG.lon1 && lat >= MIDEAST_REG.lat0 && lat <= MIDEAST_REG.lat1,
+      );
       if (path.length >= 2) {
         const u = t * (path.length - 1);
         const i = Math.floor(u);
@@ -206,8 +197,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MideastSta
         const lon = a[0] + (b[0] - a[0]) * f;
         const lat = a[1] + (b[1] - a[1]) * f;
         const p = lonLatToXZ(MIDEAST_REG, lon, lat);
+        const bXZ = lonLatToXZ(MIDEAST_REG, b[0], b[1]);
         tanker.position.set(p.x, terrain.sampleY(lon, lat) + 0.15, p.z);
-        tanker.rotation.y = elapsed * 1.5;
+        tanker.rotation.y = Math.atan2(-(bXZ.z - p.z), bXZ.x - p.x);
       }
 
       const flow = clamp(numOf(state, 'desalFlow', 0.6), 0, 1);
@@ -245,6 +237,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MideastSta
     dispose() {
       terrain.dispose();
       disposeMeshes(...disposables);
+      releaseWorldResources(scene);
     },
   };
 }

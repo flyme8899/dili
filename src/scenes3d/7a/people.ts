@@ -43,7 +43,7 @@ const shortest = (angle: number): number => {
 };
 
 // ───────────────────────── 人口时间线 ─────────────────────────
-/** 世界人口（亿）随年份的变化（联合国估算，示意） */
+/** 世界人口（亿）随年份的变化（与 2D people.tsx 的 POP_TABLE 对齐，联合国估算，示意） */
 const POP_TABLE: ReadonlyArray<readonly [year: number, billions: number]> = [
   [1800, 10],
   [1850, 12.6],
@@ -54,12 +54,13 @@ const POP_TABLE: ReadonlyArray<readonly [year: number, billions: number]> = [
   [1970, 37],
   [1980, 44.5],
   [1990, 53.2],
-  [2000, 61.2],
-  [2010, 69.2],
+  [2000, 61.5],
+  [2010, 70],
   [2022, 80],
+  [2025, 82],
 ];
 const YEAR_MIN = 1800;
-const YEAR_MAX = 2022;
+const YEAR_MAX = 2025;
 
 const populationOf = (year: number): number => {
   const y = clamp(year, YEAR_MIN, YEAR_MAX);
@@ -71,14 +72,20 @@ const populationOf = (year: number): number => {
   return POP_TABLE[POP_TABLE.length - 1][1];
 };
 
-/** 把「年份 / 亿人」两种输入统一成年份 */
+/**
+ * 把三种输入统一成年份：
+ * - 年份（1800—2025）；
+ * - 世界人口（亿，10—82）；
+ * - 世界人口（十亿，1—8.2）。
+ */
 const normalizeYear = (value: number): number => {
-  if (value > 100) return clamp(value, YEAR_MIN, YEAR_MAX);
-  const billions = clamp(value, 1, 8.2);
+  if (value >= 1700) return clamp(value, YEAR_MIN, YEAR_MAX);
+  // 9 < value < 1700 → 单位是「亿」；<= 9 → 单位是「十亿」
+  const yi = value > 9 ? clamp(value, POP_TABLE[0][1], POP_TABLE[POP_TABLE.length - 1][1]) : clamp(value * 10, POP_TABLE[0][1], POP_TABLE[POP_TABLE.length - 1][1]);
   for (let i = 1; i < POP_TABLE.length; i += 1) {
     const [y0, p0] = POP_TABLE[i - 1];
     const [y1, p1] = POP_TABLE[i];
-    if (billions <= p1) return y0 + ((y1 - y0) * (billions - p0)) / (p1 - p0);
+    if (yi <= p1) return y0 + ((y1 - y0) * (yi - p0)) / (p1 - p0);
   }
   return YEAR_MAX;
 };
@@ -184,7 +191,7 @@ export function densityAt(lat: number, lon: number): DensitySample {
 const yearFactor = (year: number, era: number): number => {
   const early = smooth(1800, 1980, year);
   const late = smooth(1930, 2022, year);
-  return (0.18 + 0.82 * (early * (1 - era) + late * era)) * (populationOf(year) / 80);
+  return (0.18 + 0.82 * (early * (1 - era) + late * era)) * (populationOf(year) / POP_TABLE[POP_TABLE.length - 1][1]);
 };
 
 // ───────────────────────── 区域标注 ─────────────────────────
@@ -215,7 +222,26 @@ export const SPARSE_REGIONS: readonly RegionInfo[] = [
 ];
 
 const ALL_REGIONS = [...DENSE_REGIONS, ...SPARSE_REGIONS];
-const REGION_BY_KEY = new Map(ALL_REGIONS.map((item) => [item.key, item]));
+/**
+ * 2D 侧区域 key 别名：people.tsx 历史/并行版本用过 westEurope / eastNorthAmerica / polar，
+ * 3D 统一映射到本文件的规范 key，避免选中区域后 3D 不高亮。
+ */
+const REGION_ALIASES: Readonly<Record<string, string>> = {
+  westEurope: 'europe',
+  eastNorthAmerica: 'northAmerica',
+  polar: 'antarctica',
+  antarctic: 'antarctica',
+  arcticRegion: 'arctic',
+  oceania: 'australia',
+};
+const REGION_BY_KEY = new Map<string, RegionInfo>(ALL_REGIONS.map((item) => [item.key, item]));
+for (const [alias, canonical] of Object.entries(REGION_ALIASES)) {
+  const target = REGION_BY_KEY.get(canonical);
+  if (target) REGION_BY_KEY.set(alias, target);
+}
+for (const item of ALL_REGIONS) REGION_BY_KEY.set(item.zh, item);
+/** 把 2D 侧任意区域 key / 中文名解析为 3D 规范区域 */
+const regionOf = (key: unknown): RegionInfo | null => (typeof key === 'string' && key ? REGION_BY_KEY.get(key) ?? null : null);
 
 // ───────────────────────── 贴图：密度色阶 / 人种分布 ─────────────────────────
 const RAMP: ReadonlyArray<readonly [number, number, number]> = [
@@ -536,6 +562,7 @@ const factory = (host: WorldHostContext): World3DDefinition<PeopleState> => {
   let theta = 0;
   let spinGoal = 0;
   let playYear = YEAR_MAX;
+  /** 播放时从 1800 自动长到 2025（与 2D 滑块上限一致） */
   let hoverInfo: { lon: number; lat: number; d: number } | null = null;
   let pulse = 0;
 
@@ -564,7 +591,7 @@ const factory = (host: WorldHostContext): World3DDefinition<PeopleState> => {
   };
 
   const focusOf = (state: PeopleState): { lon: number; lat: number } => {
-    const region = REGION_BY_KEY.get(str(state.selectedRegion, ''));
+    const region = regionOf(state.selectedRegion);
     if (region) return { lon: region.lon, lat: region.lat };
     if (state.step === 1) return { lon: 20, lat: 15 };
     if (state.step === 2) return { lon: 100, lat: 30 };
@@ -623,11 +650,12 @@ const factory = (host: WorldHostContext): World3DDefinition<PeopleState> => {
 
       // 区域高亮
       pulse = (pulse + dt * 1.6) % 1;
+      const selected = regionOf(state.selectedRegion);
       for (const region of ALL_REGIONS) {
         const mesh = ringMeshes.get(region.key);
         if (!mesh) continue;
         const material = mesh.material as THREE.MeshBasicMaterial;
-        const on = str(state.selectedRegion, '') === region.key;
+        const on = selected?.key === region.key;
         const stepMatch = state.step === 0 ? region.dense : state.step === 1 ? !region.dense : false;
         const target = on ? 0.95 : stepMatch ? 0.4 : 0;
         material.opacity += (target - material.opacity) * (1 - Math.exp(-dt * 6));
@@ -649,8 +677,9 @@ const factory = (host: WorldHostContext): World3DDefinition<PeopleState> => {
         });
       }
       // 区域标注
+      const selected = regionOf(state.selectedRegion);
       for (const region of ALL_REGIONS) {
-        const on = str(state.selectedRegion, '') === region.key;
+        const on = selected?.key === region.key;
         const stepMatch = state.step === 0 ? region.dense : state.step === 1 ? !region.dense : false;
         if (!on && !stepMatch && state.step !== 2) continue;
         lonLatToVec3(region.lon, region.lat, tmp, 1.04);

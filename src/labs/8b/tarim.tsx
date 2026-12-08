@@ -160,10 +160,14 @@ function BasinLayers({
   proj,
   extra,
   step,
+  activeOasis,
+  onPickOasis,
 }: {
   proj: StageProj;
   extra: TarimExtra;
   step: number;
+  activeOasis: string | null;
+  onPickOasis: (name: string) => void;
 }) {
   const melt = tarimMeltFactor(extra.month);
   const desert = useMemo(() => pointsToPath(proj, TAKLAMAKAN, true), [proj]);
@@ -181,6 +185,7 @@ function BasinLayers({
   const bottomAt = proj.project(extra.sectionLon, 35.6);
   const desertLabel = proj.project(82.6, 39.1);
   const riverLabel = proj.project(83.2, 41.3);
+  const activeNote = TARIM_OASES.find((item) => item.name === activeOasis)?.note ?? null;
 
   return (
     <g>
@@ -223,8 +228,9 @@ function BasinLayers({
               );
             })
           : null}
+        {/* 国界必须放在 clipPath 内：区域投影下整条国界会向右上溢出到 x≈3483 */}
+        <ChinaOutline proj={proj} />
       </g>
-      <ChinaOutline proj={proj} />
       {ranges.map(({ range, at }) =>
         at ? (
           <text key={`${range.id}-label`} x={at[0]} y={at[1]} fontSize={13} fill={INK} textAnchor="middle" className="cc-label">
@@ -244,7 +250,15 @@ function BasinLayers({
       ) : null}
       {oases.map(({ oasis, at }) =>
         at ? (
-          <g key={oasis.name}>
+          <g
+            key={oasis.name}
+            style={{ cursor: 'pointer' }}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => onPickOasis(oasis.name)}
+          >
+            {activeOasis === oasis.name ? (
+              <circle cx={at[0]} cy={at[1]} r={12} fill="none" stroke={RED} strokeWidth={2} />
+            ) : null}
             <circle
               cx={at[0]}
               cy={at[1]}
@@ -280,6 +294,11 @@ function BasinLayers({
       <text x={16} y={26} fontSize={13} fill={INK} className="cc-label cc-plain">
         {step >= 1 ? '拖动图面移动剖切经线' : '点一点绿洲，看它们都在山麓'}
       </text>
+      {step === 0 ? (
+        <text x={16} y={44} fontSize={11} fill={activeNote ? RED : SOFT} className="cc-label cc-plain">
+          {activeNote ? `绿洲 · ${activeOasis}：${activeNote}` : '塔里木盆地的绿洲都分布在山麓冲积扇上'}
+        </text>
+      ) : null}
     </g>
   );
 }
@@ -535,6 +554,7 @@ function PipelineLayers({ proj, gasLine }: { proj: StageProj; gasLine: GasLineKe
 // ───────────────────────── 页面 ─────────────────────────
 export default function TarimLab() {
   const [roadStage, setRoadStage] = useState(0);
+  const [activeOasis, setActiveOasis] = useState<string | null>(null);
   const patchRef = useRef<(partial: Partial<TarimExtra>) => void>(() => {});
 
   const bridge = useMemo<Partial<LabEngine3DBridge<LabEngineState>>>(
@@ -611,7 +631,13 @@ export default function TarimLab() {
             label="塔里木盆地地图"
             onPick={(lon) => patch({ sectionLon: clamp(lon, 76, 92) })}
           >
-            <BasinLayers proj={regionProj} extra={extra} step={state.step} />
+            <BasinLayers
+              proj={regionProj}
+              extra={extra}
+              step={state.step}
+              activeOasis={activeOasis}
+              onPickOasis={setActiveOasis}
+            />
           </RegionFrame>
           <SectionProfile lon={extra.sectionLon} month={extra.month} />
         </>

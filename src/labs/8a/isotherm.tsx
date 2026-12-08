@@ -297,7 +297,8 @@ export default function IsothermLab() {
               <g clipPath={`url(#${clipId})`}>
                 <rect x={0} y={0} width={p.w} height={p.h} fill={specs[0].color} />
                 {bands.map((band) => {
-                  const spec = specs.find((item) => item.value === band.value);
+                  const index = specs.findIndex((item) => item.value === band.value);
+                  const spec = specs[Math.min(Math.max(index, 0) + 1, specs.length - 1)];
                   return <path key={band.value} d={band.d} fill={spec?.color ?? '#ccc'} />;
                 })}
                 {bands.map((band) => (

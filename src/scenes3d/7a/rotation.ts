@@ -9,7 +9,7 @@
  * - 步骤 3 叠加赤道 24 小时刻度环（经度每差 15°，时间差 1 小时）。
  */
 import * as THREE from 'three';
-import type { BaseLab3DState, LabEngine3DBridge, World3DDefinition } from '@/contracts/scene3d';
+import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DDefinition } from '@/contracts/scene3d';
 import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import { buildGlobeRig, buildRoom, clamp, lerp } from '@/components/three/room3d';
 import { createEarthTexture, DEG, lonLatToVec3 } from '@/components/three/globeUtils';
@@ -31,11 +31,14 @@ interface CityDef {
 
 const CITIES: readonly CityDef[] = [
   { name: '北京', lat: 39.9, lon: 116.4, zone: 8 },
+  { name: '东京', lat: 35.7, lon: 139.7, zone: 9 },
   { name: '伦敦', lat: 51.5, lon: -0.1, zone: 0 },
   { name: '纽约', lat: 40.7, lon: -74, zone: -5 },
   { name: '悉尼', lat: -33.9, lon: 151.2, zone: 10 },
-  { name: '开普敦', lat: -33.9, lon: 18.4, zone: 2 },
 ];
+
+/** mountScene 时即捕获的 engine 桥（不再依赖先点一下 pick 才能回写 2D） */
+let engineRef: LabEngine3DBridge<BaseLab3DState> | null = null;
 
 const EARTH_VS = `
   varying vec2 vUv; varying vec3 vWN; varying vec3 vWP;
@@ -368,7 +371,6 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       if (!dragging || event.pointerId !== dragId) return;
       dragging = false;
       event.stopImmediatePropagation();
-      lastHourPatch = localHour + dragHours;
       pendingPatch = true;
     };
     canvas.addEventListener('pointerdown', onDown, { capture: true });
@@ -383,9 +385,9 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
     };
   };
 
-  let lastHourPatch = 0;
   let pendingPatch = false;
-  let engineRef: LabEngine3DBridge<BaseLab3DState> | null = null;
+  /** 平滑后的 UTC 小时（环形跟随 2D 状态，避免与 2D 自动转动的 100ms 步进叠加成双倍速） */
+  let smoothHour = Number.NaN;
 
   const sunLocal = new V3();
   const scratch = new V3();
@@ -436,13 +438,19 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
         bindDrag();
       }
       const showTerminator = bool(state.showTerminator, true);
-      const autoSpin = bool(state.spin, false);
       const dark = isDark();
-      if (autoSpin && !dragging) dragHours += dt * 1.2;
-      localHour = num(state.hourUtc, 6);
-      if (pendingPatch && engineRef) {
+      // 2D 页在 spin 时每 100ms 推进 hourUtc；3D 只做环形平滑跟随，不再自行累加（否则双倍速）
+      const targetHour = num(state.hourUtc, 6);
+      if (!Number.isFinite(smoothHour)) smoothHour = targetHour;
+      const hourDelta = (((targetHour - smoothHour) % 24) + 36) % 24 - 12;
+      smoothHour += hourDelta * Math.min(1, dt * 14);
+      if (Math.abs(hourDelta) < 1e-4) smoothHour = targetHour;
+      localHour = smoothHour;
+      if (pendingPatch) {
         pendingPatch = false;
-        engineRef.patchState?.({ hourUtc: ((lastHourPatch % 24) + 24) % 24 });
+        const total = (((localHour + dragHours) % 24) + 24) % 24;
+        engineRef?.patchState?.({ hourUtc: total });
+        smoothHour = total;
         dragHours = 0;
       }
       const hour = localHour + dragHours;
@@ -518,7 +526,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       );
     },
     pick(raycasterIn, _state, engine) {
-      // 点击只用于捕获 engine 桥（供拖拽结束后把时间回写到状态）
+      // 兼容旧路径：点击时同样刷新 engine 桥引用
       engineRef = engine;
       void raycasterIn;
     },
@@ -534,6 +542,23 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
   return world;
 }
 
-const rotationScene = createWorldSceneModule<BaseLab3DState>(buildWorld);
+const baseScene = createWorldSceneModule<BaseLab3DState>(buildWorld);
+
+const rotationScene: Scene3DModule<BaseLab3DState> = {
+  prepareStage: (options) => baseScene.prepareStage(options),
+  async mountScene(ctx) {
+    // 挂载即捕获 engine：拖地球结束后的时间回写不再依赖「先点一下 pick」
+    engineRef = ctx.engine;
+    const handle = await baseScene.mountScene(ctx);
+    return {
+      open: () => handle.open(),
+      close: (done) => handle.close(done),
+      destroy: () => {
+        if (engineRef === ctx.engine) engineRef = null;
+        handle.destroy();
+      },
+    };
+  },
+};
 
 export default rotationScene;

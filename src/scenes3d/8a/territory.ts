@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, World3DDefinition } from '@/contracts/scene3d';
 import {
   createWorldSceneModule,
+  releaseWorldResources,
   type ThemedWorld3DDefinition,
   type WorldHostContext,
 } from '@/components/three/worldHost';
@@ -1112,6 +1113,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Ter
       borderDotGeo.dispose();
       disposeObject(earthRoot);
       disposeObject(chinaRoot);
+      releaseWorldResources(scene);
     },
   };
 

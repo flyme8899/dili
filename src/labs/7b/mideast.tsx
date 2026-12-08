@@ -2,7 +2,7 @@
  * `/mideast` 西亚 · 石油和水（7b Wave 2-2D-B）
  * 3D：straitFocus, oilRoute, tankerT, desalFlow, showWaterStress · view 与 straitFocus 对齐
  */
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import type { LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import { ControlSection, PresetPills, Readout, TickSlider, ToggleSwitch } from '@/components/lab/ConsolePanel';
 import { pageBySlug } from '@/data/catalog';
@@ -34,6 +34,7 @@ import {
   extraRecord,
   pillItems,
   viewPillItems,
+  createStepPlayHandlers,
 } from './_sharedB';
 
 const page = pageBySlug.get('mideast')!;
@@ -120,6 +121,54 @@ export default function MideastLab() {
     return [['滴灌田', GREEN, 'fill'], ['缺水示意', '#b89878', 'fill']];
   }, []);
 
+  const rtRef = useRef<ReturnType<typeof useRegionalLesson> | null>(null);
+  const tankerDirRef = useRef(1);
+  const desalDirRef = useRef(1);
+  const playHandlers = useMemo(
+    () =>
+      createStepPlayHandlers({
+        getEngine: () => rtRef.current!.engine,
+        patch: (p) => rtRef.current!.patch(p),
+        timers: {
+          1: {
+            ms: 90,
+            tick: () => {
+              const extra = readExtra(rtRef.current!.state);
+              let t = extra.tankerT + tankerDirRef.current * 0.03;
+              if (t >= 1) {
+                t = 1;
+                tankerDirRef.current = -1;
+              } else if (t <= 0) {
+                t = 0;
+                tankerDirRef.current = 1;
+              }
+              rtRef.current!.patch({ tankerT: t });
+            },
+          },
+          2: {
+            ms: 110,
+            tick: () => {
+              const extra = readExtra(rtRef.current!.state);
+              let f = extra.desalFlow + desalDirRef.current * 0.04;
+              if (f >= 1) {
+                f = 1;
+                desalDirRef.current = -1;
+              } else if (f <= 0) {
+                f = 0;
+                desalDirRef.current = 1;
+              }
+              rtRef.current!.patch({ desalFlow: f });
+            },
+          },
+        },
+        onResetExtra: () => {
+          tankerDirRef.current = 1;
+          desalDirRef.current = 1;
+        },
+      }),
+    [],
+  );
+
   const rt = useRegionalLesson({
     page,
     steps: STEPS,
@@ -127,6 +176,8 @@ export default function MideastLab() {
     initialExtra: extraRecord(INITIAL),
     legend,
     stepDefaults: (s) => STEP_DEFAULTS[s] ?? {},
+    onPlay: playHandlers.onPlay,
+    onReset: playHandlers.onReset,
     bridge: (engine) => ({
       pickAt3d(lon, lat, tag) {
         if (tag === 'hormuz' || tag === 'suez' || tag === 'bos') {
@@ -138,6 +189,7 @@ export default function MideastLab() {
       },
     }),
   });
+  rtRef.current = rt;
 
   const extra = readExtra(rt.state);
   const stressLand = extra.showWaterStress ? '#c4a888' : LAND;
@@ -179,7 +231,7 @@ export default function MideastLab() {
             return (
               <g key={s.key}>
                 <circle cx={x} cy={y} r={on ? 10 : 6} fill={RED} opacity={on ? 0.85 : 0.45} />
-                <text x={x + 10} y={y + 4} fontSize={10} className="7bb-label" fill={INK}>
+                <text x={x + 10} y={y + 4} fontSize={10} className="r7b-label" fill={INK}>
                   {s.label}
                 </text>
               </g>
@@ -189,7 +241,7 @@ export default function MideastLab() {
       {rt.state.step === 1 ? (
         <>
           <circle cx={proj.project(51, 27)[0]} cy={proj.project(51, 27)[1]} r={14} fill={GOLD} opacity={0.35} />
-          <text x={proj.project(51, 27)[0] + 16} y={proj.project(51, 27)[1]} fontSize={10} fill={INK} className="7bb-label">
+          <text x={proj.project(51, 27)[0] + 16} y={proj.project(51, 27)[1]} fontSize={10} fill={INK} className="r7b-label">
             波斯湾油田
           </text>
           <path d={pointsPath(proj, path)} fill="none" stroke={routeDef.color} strokeWidth={2.8} opacity={0.9} />
@@ -253,9 +305,9 @@ export default function MideastLab() {
             <ControlSection title="油轮进度 tankerT" note="沿当前航线移动">
               <TickSlider label="油轮" min={0} max={1} step={0.02} value={extra.tankerT} unit="%" onChange={(v) => rt.patch({ tankerT: v })} />
             </ControlSection>
-            <div className="7bb-panel">
+            <div className="r7b-panel">
               <h5>西亚石油地位（示意 %）</h5>
-              <svg viewBox="0 0 320 70">
+              <svg viewBox="0 0 320 70" className="r7b-chart ar320x70">
                 {MIDEAST_OIL_SHARE.map((row, i) => (
                   <g key={row.label}>
                     <rect x={20} y={12 + i * 18} width={row.value * 4} height={12} fill={GOLD} opacity={0.8} />
@@ -280,9 +332,9 @@ export default function MideastLab() {
                 hint="showWaterStress"
               />
             </ControlSection>
-            <div className="7bb-panel">
+            <div className="r7b-panel">
               <h5>麦地那月降水 mm（热带沙漠气候 · 示意）</h5>
-              <svg viewBox="0 0 360 70">
+              <svg viewBox="0 0 360 70" className="r7b-chart ar320x70">
                 {MEDINA_RAIN.map((v, m) => (
                   <rect key={m} x={20 + m * 28} y={60 - v * 4} width={20} height={v * 4} fill={BLUE} opacity={0.85} />
                 ))}

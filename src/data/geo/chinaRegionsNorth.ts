@@ -82,8 +82,45 @@ export const REGION_BY_KEY: ReadonlyMap<GeoRegionKey, GeoRegionDef> = new Map(
   GEO_REGIONS.map((region) => [region.key, region]),
 );
 
+/** 青藏地区北界：昆仑山—阿尔金山—祁连山（插值折线） */
+const KUNLUN_BOUNDARY: readonly LonLat[] = [
+  [76.0, 37.0],
+  [78.0, 36.4],
+  [80.0, 36.1],
+  [82.0, 36.0],
+  [84.0, 36.0],
+  [86.0, 36.1],
+  [88.0, 36.2],
+  [90.0, 36.3],
+  [92.0, 36.5],
+  [94.0, 36.6],
+  [96.0, 36.9],
+  [98.0, 37.4],
+  [100.0, 38.4],
+  [102.0, 38.0],
+  [103.2, 37.2],
+];
+
+function kunlunLatAt(lon: number): number {
+  if (lon <= KUNLUN_BOUNDARY[0][0]) return KUNLUN_BOUNDARY[0][1];
+  for (let i = 0; i < KUNLUN_BOUNDARY.length - 1; i += 1) {
+    const [lon0, lat0] = KUNLUN_BOUNDARY[i];
+    const [lon1, lat1] = KUNLUN_BOUNDARY[i + 1];
+    if (lon >= lon0 && lon <= lon1) {
+      const t = (lon - lon0) / Math.max(1e-6, lon1 - lon0);
+      return lat0 + (lat1 - lat0) * t;
+    }
+  }
+  return KUNLUN_BOUNDARY[KUNLUN_BOUNDARY.length - 1][1];
+}
+
+function inQinghaiTibet(lon: number, lat: number, elev: number): boolean {
+  if (lon < KUNLUN_BOUNDARY[0][0] || lon > KUNLUN_BOUNDARY[KUNLUN_BOUNDARY.length - 1][0]) return false;
+  return lat >= 27.2 && lat <= kunlunLatAt(lon) && elev > 1000;
+}
+
 /**
- * 四大地理区域判定（与 3D geoRegionAt 逐行一致）。
+ * 四大地理区域判定（与 3D 场景共用同一组 key；北界按昆仑—阿尔金插值）。
  * 秦岭—淮河按可调纬度 dividerLat 划分南北；青藏按海拔与经度西段。
  *
  * 注意：3D 与本函数共用的示意 DEM 在青藏高原南半部（拉萨、林芝一带）明显低估海拔，
@@ -91,10 +128,9 @@ export const REGION_BY_KEY: ReadonlyMap<GeoRegionKey, GeoRegionDef> = new Map(
  */
 export function geoRegionAt(lon: number, lat: number, dividerLat = 34): GeoRegionKey {
   const elev = chinaElevM(lon, lat);
-  if (lon < 102 && elev > 2800) return 'southwest';
+  if (inQinghaiTibet(lon, lat, elev)) return 'southwest';
   if (lat >= dividerLat - 0.15) {
-    if (lon < 108 && lat > 38) return 'northwest';
-    return 'north';
+    return westOfRain400(lon, lat) ? 'northwest' : 'north';
   }
   if (lon < 103 && lat < 32 && elev > 2200) return 'southwest';
   return 'south';
@@ -112,9 +148,8 @@ export function geoRegionAt(lon: number, lat: number, dividerLat = 34): GeoRegio
  */
 export function geoRegionAtTeaching(lon: number, lat: number, dividerLat = 34): GeoRegionKey {
   const elev = chinaElevM(lon, lat);
-  if (lon < 102 && elev > 2800) return 'southwest';
   // 青藏高原范围（北界昆仑—祁连，东界横断山，南界喜马拉雅）
-  if (lon >= 78 && lon <= 103 && lat >= 27.2 && lat <= 37.6 && elev > 1000) return 'southwest';
+  if (inQinghaiTibet(lon, lat, elev)) return 'southwest';
   if (lat >= dividerLat - 0.15) {
     return westOfRain400(lon, lat) ? 'northwest' : 'north';
   }
@@ -217,16 +252,7 @@ export const DIVIDER_LINES: readonly DividerLine[] = [
     name: '昆仑山—阿尔金山—祁连山',
     factor: '地形（海拔 3000 米）',
     note: '以北是西北地区，以南是青藏地区',
-    path: [
-      [76, 37.2],
-      [82, 36.6],
-      [88, 36.2],
-      [94, 36.6],
-      [98, 37.4],
-      [100, 38.4],
-      [102, 38.0],
-      [103.2, 37.2],
-    ],
+    path: KUNLUN_BOUNDARY,
     color: '#7a4f9a',
   },
   {
@@ -937,9 +963,10 @@ export const BJ_RESERVOIR = { name: '密云水库', lon: 116.95, lat: 40.5, note
 
 /** 旧城凸字形格局（示意框，用于 2D/3D 旧城沙盘） */
 export const BJ_OLD_CITY = {
-  bounds: { lon0: 116.355, lon1: 116.445, lat0: 39.855, lat1: 39.958 },
-  inner: { lon0: 116.372, lon1: 116.424, lat0: 39.905, lat1: 39.938 },
-  outer: { lon0: 116.38, lon1: 116.418, lat0: 39.868, lat1: 39.905 },
+  bounds: { lon0: 116.345, lon1: 116.452, lat0: 39.858, lat1: 39.946 },
+  // 内城约 6.7km 宽，外城约 7.9km 宽；前门位于内城南门以内
+  inner: { lon0: 116.360, lon1: 116.438, lat0: 39.8965, lat1: 39.941 },
+  outer: { lon0: 116.353, lon1: 116.445, lat0: 39.862, lat1: 39.8965 },
   note: '凸字形旧城：北为内城、南为外城，中轴线贯穿南北',
 } as const;
 

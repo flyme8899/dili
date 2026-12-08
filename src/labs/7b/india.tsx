@@ -2,7 +2,7 @@
  * `/india` 印度 · 季风吹来的雨（7b Wave 2-2D-B）
  * 3D：sectionLon, month, monsoonTiming, monsoonStrength, cropLayer, hourUtc
  */
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import type { LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import { ControlSection, PresetPills, Readout, TickSlider, ToggleSwitch } from '@/components/lab/ConsolePanel';
 import { pageBySlug } from '@/data/catalog';
@@ -32,6 +32,7 @@ import {
   extraRecord,
   pillItems,
   viewPillItems,
+  createStepPlayHandlers,
 } from './_sharedB';
 
 const page = pageBySlug.get('india')!;
@@ -108,6 +109,33 @@ export default function IndiaLab() {
     return [['晨昏线', '#88b8e8', 'line'], ['外包接单', GOLD, 'dot']];
   }, []);
 
+  const rtRef = useRef<ReturnType<typeof useRegionalLesson> | null>(null);
+  const playHandlers = useMemo(
+    () =>
+      createStepPlayHandlers({
+        getEngine: () => rtRef.current!.engine,
+        patch: (p) => rtRef.current!.patch(p),
+        timers: {
+          2: {
+            ms: 500,
+            tick: () => {
+              const extra = readExtra(rtRef.current!.state);
+              const next = extra.month >= 12 ? 1 : extra.month + 1;
+              rtRef.current!.patch({ month: next });
+            },
+          },
+          3: {
+            ms: 280,
+            tick: () => {
+              const extra = readExtra(rtRef.current!.state);
+              rtRef.current!.patch({ hourUtc: (extra.hourUtc + 1) % 24 });
+            },
+          },
+        },
+      }),
+    [],
+  );
+
   const rt = useRegionalLesson({
     page,
     steps: STEPS,
@@ -115,6 +143,8 @@ export default function IndiaLab() {
     initialExtra: extraRecord(INITIAL),
     legend,
     stepDefaults: (s) => STEP_DEFAULTS[s] ?? {},
+    onPlay: playHandlers.onPlay,
+    onReset: playHandlers.onReset,
     bridge: (engine) => ({
       pickAt3d(lon) {
         const step = engine.state.step;
@@ -122,6 +152,7 @@ export default function IndiaLab() {
       },
     }),
   });
+  rtRef.current = rt;
 
   const extra = readExtra(rt.state);
   const rain = MUMBAI_RAIN[extra.month - 1];
@@ -131,9 +162,10 @@ export default function IndiaLab() {
       : 0.15;
 
   const onMapPointer = useCallback(
-    (e: React.PointerEvent<SVGElement>) => {
+    (e: React.PointerEvent<SVGSVGElement>) => {
+      if (rt.state.step !== 0) return;
       const ll = pointerLonLat(e, proj);
-      if (ll) rt.patch({ sectionLon: ll[0] });
+      if (ll) rt.patch({ sectionLon: clamp(ll[0], 72, 88) });
     },
     [proj, rt],
   );
@@ -142,6 +174,7 @@ export default function IndiaLab() {
     <StageShell
       paused={rt.paused2d}
       legend={rt.displayState.legend}
+      onMapPointer={onMapPointer}
       hud={
         <div className="n-readouts">
           <Readout label="剖面经度" value={formatLon(extra.sectionLon)} tone="red" />
@@ -156,7 +189,6 @@ export default function IndiaLab() {
         fill={LAND}
         stroke="#6b5a44"
         strokeWidth={0.6}
-        onPointerDown={rt.state.step === 0 ? onMapPointer : undefined}
       />
       {rt.state.step === 0 ? (
         <line
@@ -191,7 +223,7 @@ export default function IndiaLab() {
             opacity={0.7}
           />
           <circle cx={proj.project(77.6, 13)[0]} cy={proj.project(77.6, 13)[1]} r={8} fill={GOLD} opacity={0.8} />
-          <text x={proj.project(77.6, 13)[0] + 10} y={proj.project(77.6, 13)[1]} fontSize={10} className="7bb-label" fill={INK}>
+          <text x={proj.project(77.6, 13)[0] + 10} y={proj.project(77.6, 13)[1]} fontSize="10" className="r7b-label" fill={INK}>
             班加罗尔
           </text>
         </>
@@ -219,9 +251,9 @@ export default function IndiaLab() {
         ) : null}
 
         {rt.state.step === 1 ? (
-          <div className="7bb-panel">
+          <div className="r7b-panel">
             <h5>人口总量（百万）</h5>
-            <svg viewBox="0 0 400 120">
+            <svg viewBox="0 0 400 120" className="r7b-chart ar400x120">
               {INDIA_POP_COMPARE.map((row, i) => {
                 const x = 50 + i * 80;
                 return (
@@ -265,9 +297,9 @@ export default function IndiaLab() {
               active={extra.cropLayer}
               onSelect={(k) => rt.patch({ cropLayer: k })}
             />
-            <div className="7bb-panel">
+            <div className="r7b-panel">
               <h5>孟买月降水 mm · 当前 {rain}（旱涝强度 {stress.toFixed(2)}）</h5>
-              <svg viewBox="0 0 360 80">
+              <svg viewBox="0 0 360 80" className="r7b-chart ar360x80">
                 {MUMBAI_RAIN.map((v, m) => (
                   <rect
                     key={m}

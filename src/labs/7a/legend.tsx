@@ -283,8 +283,8 @@ export default function LegendLab() {
       const radial = Math.hypot(target.x - center.x, target.y - center.y) - Math.hypot(a.x - center.x, a.y - center.y);
       const cross = (target.x - center.x) * (a.y - center.y) - (target.y - center.y) * (a.x - center.x);
       if (Math.abs(radial) < 18) return cross > 0 ? 'w' : 'e';
-      if (radial > 0) return cross > 0 ? 'nw' : 'ne';
-      return cross > 0 ? 'sw' : 'se';
+      if (radial > 0) return cross > 0 ? 'sw' : 'se';
+      return cross > 0 ? 'nw' : 'ne';
     }
     return gridAnswer;
   }, [gridAnswer, gridMode, target]);
@@ -302,7 +302,7 @@ export default function LegendLab() {
   const compassBearingRelative = ((bearingOf({ x: 176, y: 250 }, { x: 328, y: 156 }) - compass) % 360 + 360) % 360;
   const compassMapRotation = rotatePaper ? -compass : 0;
 
-  const routeSteps: DirKey[] = ['e', 'n', 'e', 'n'];
+  const routeSteps: DirKey[] = ['e', 'e', 'e', 'e', 'e', 'n', 'n', 'n'];
 
   const pickSymbolLabel = (label: string) => {
     if (!pickedSymbol) return;
@@ -322,13 +322,16 @@ export default function LegendLab() {
       setWalkIndex(next);
       setWalkError(false);
       if (next >= routeSteps.length) {
-        setPath([
-          start,
-          { x: start.x + 1, y: start.y },
-          { x: start.x + 1, y: start.y - 1 },
-          { x: start.x + 2, y: start.y - 1 },
-          { x: start.x + 2, y: start.y - 2 },
-        ]);
+        let point = { ...start };
+        const walked = [point];
+        for (const dir of routeSteps) {
+          if (dir === 'e') point = { ...point, x: point.x + 1 };
+          else if (dir === 'w') point = { ...point, x: point.x - 1 };
+          else if (dir === 'n') point = { ...point, y: point.y - 1 };
+          else if (dir === 's') point = { ...point, y: point.y + 1 };
+          walked.push(point);
+        }
+        setPath(walked);
       }
     } else {
       setWalkError(true);
@@ -530,19 +533,19 @@ export default function LegendLab() {
               })}
             </g>
             <g transform="translate(382 234)">
-              <rect x="0" y="0" width="292" height="144" rx="10" fill="#f3ead7" stroke="#cdbfa8" />
+              <rect x="0" y="0" width="292" height="168" rx="10" fill="#f3ead7" stroke="#cdbfa8" />
               <text x="12" y="22" fontSize="10" fill="#6f6150">从家走到学校，按顺序报方向</text>
-              <text x="12" y="44" fontSize="8.5" fill="#4a3f34">路线：东 → 北 → 东 → 北</text>
-              <g transform="translate(12 62)">
-                {(['e', 'n', 'e', 'n'] as DirKey[]).map((key, index) => (
-                  <g key={`${key}-${index}`} transform={`translate(${index * 66} 0)`}>
+              <text x="12" y="44" fontSize="8.5" fill="#4a3f34">路线：向东 5 格，再向北 3 格</text>
+              <g transform="translate(12 58)">
+                {routeSteps.map((key, index) => (
+                  <g key={`${key}-${index}`} transform={`translate(${(index % 4) * 66} ${Math.floor(index / 4) * 32} 0)`}>
                     <rect x="0" y="0" width="56" height="26" rx="6" fill={walkIndex > index ? '#b23a38' : '#fffdf6'} stroke={walkIndex > index ? '#b23a38' : '#cdbfa8'} />
                     <text x="28" y="17" textAnchor="middle" fontSize="8.5" fill={walkIndex > index ? '#fff8ec' : '#4a3f34'}>{dirLabel(key)}</text>
                   </g>
                 ))}
               </g>
-              <text x="12" y="112" fontSize="9" fill={walkError ? '#b23a38' : '#4a3f34'}>{walkError ? '走错了，回到起点再试。' : walkIndex >= 4 ? '到达学校！' : `下一步：${dirLabel(routeSteps[walkIndex])}`}</text>
-              <text x="12" y="132" fontSize="8" fill="#6f6150">配齐 6 个图例后再完成路线。</text>
+              <text x="12" y="136" fontSize="9" fill={walkError ? '#b23a38' : '#4a3f34'}>{walkError ? '走错了，回到起点再试。' : reached ? '到达学校！' : `下一步：${dirLabel(routeSteps[walkIndex])}`}</text>
+              <text x="12" y="156" fontSize="8" fill="#6f6150">配齐 6 个图例后再完成路线。</text>
             </g>
           </g>
         ) : null}
@@ -661,13 +664,13 @@ export default function LegendLab() {
               <button type="button" className="lv-btn" onClick={() => tryRoute('w')}>西</button>
               <button type="button" className="lv-btn" onClick={() => tryRoute('s')}>南</button>
             </div>
-            <p className="lg-note">当前进度：{walkIndex} / 4。答错会回到起点。</p>
+            <p className="lg-note">当前进度：{walkIndex} / {routeSteps.length}。答错会回到起点。</p>
           </ControlSection>
         ) : null}
 
         <div className="lv-readouts">
           <Readout label={step === 0 ? '已走步数' : step === 1 ? '指向标' : step === 2 ? 'B 点方位' : '图例配对'} value={step === 0 ? path.length - 1 : step === 1 ? `${compass}°` : step === 2 ? dirLabel(gridCorrect) : `${matched.length}/6`} tone="red" />
-          <Readout label={step === 0 ? '位置' : step === 1 ? 'A → B' : step === 2 ? '定向依据' : '路线进度'} value={step === 0 ? (reached ? '到校' : '在路上') : step === 1 ? dirLabel(compassAnswer) : step === 2 ? (gridMode === 'polar' ? '北在中心' : '经纬线') : `${walkIndex}/4`} tone="blue" />
+          <Readout label={step === 0 ? '位置' : step === 1 ? 'A → B' : step === 2 ? '定向依据' : '路线进度'} value={step === 0 ? (reached ? '到校' : '在路上') : step === 1 ? dirLabel(compassAnswer) : step === 2 ? (gridMode === 'polar' ? '北在中心' : '经纬线') : `${walkIndex}/${routeSteps.length}`} tone="blue" />
           <Readout label="定向方法" value={step === 0 ? '一般定向' : step === 1 ? '指向标' : step === 2 ? '经纬网' : '图例注记'} tone="green" />
         </div>
 

@@ -46,6 +46,7 @@ import {
   lonLatToWorld,
   lonToX,
 } from '../8a/_helpersB';
+import { geoRegionAtTeaching } from '@/data/geo/chinaRegionsNorth';
 
 export {
   CN,
@@ -104,16 +105,9 @@ export const GEO_REGIONS: ReadonlyArray<{
   { key: 'south', name: '南方地区', color: '#6aaa78', emissive: '#3a7a4a' },
 ];
 
-/** 按秦岭—淮河可调纬度划分南北；青藏按海拔与经度西段 */
+/** 四大区域判定（与 2D `geoRegionAtTeaching` / 教材口径一致） */
 export function geoRegionAt(lon: number, lat: number, dividerLat = 34): GeoRegionKey {
-  const elev = chinaElevM(lon, lat);
-  if (lon < 102 && elev > 2800) return 'southwest';
-  if (lat >= dividerLat - 0.15) {
-    if (lon < 108 && lat > 38) return 'northwest';
-    return 'north';
-  }
-  if (lon < 103 && lat < 32 && elev > 2200) return 'southwest';
-  return 'south';
+  return geoRegionAtTeaching(lon, lat, dividerLat);
 }
 
 export function regionColorFor(
