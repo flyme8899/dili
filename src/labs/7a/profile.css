@@ -1,0 +1,44 @@
+.pf-stage {
+  min-height: 520px;
+}
+
+.pf-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.pf-note {
+  margin: 0;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+  line-height: 1.55;
+}
+
+.pf-feedback {
+  margin: 0;
+  padding: 7px 8px;
+  border-radius: 7px;
+  background: var(--alt);
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+  line-height: 1.55;
+}
+
+.pf-feedback.ok {
+  background: color-mix(in srgb, #3d7a4f 12%, var(--surface));
+  color: #2f5e3d;
+}
+
+.pf-feedback.no {
+  background: color-mix(in srgb, var(--red) 9%, var(--surface));
+  color: var(--red);
+}
+
+.pf-mini {
+  width: 108px;
+  height: 40px;
+  overflow: visible;
+}

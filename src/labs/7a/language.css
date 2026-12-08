@@ -1,0 +1,127 @@
+.lg-stage {
+  min-height: 470px;
+}
+
+.lg-svg {
+  width: min(100%, 700px);
+}
+
+.lg-lang,
+.lg-rel,
+.lg-b {
+  transition: opacity 0.2s ease;
+}
+
+.lg-lang:not(.on),
+.lg-rel:not(.on) {
+  opacity: 0.72;
+}
+
+.lg-lang:hover,
+.lg-rel:hover {
+  opacity: 1;
+}
+
+.lg-lang-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.lg-lang-card {
+  display: grid;
+  grid-template-columns: 8px 1fr;
+  grid-template-rows: auto auto;
+  gap: 1px 7px;
+  padding: 7px 8px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 9px;
+  background: var(--surface);
+  text-align: left;
+}
+
+.lg-lang-card i {
+  grid-row: span 2;
+  width: 8px;
+  border-radius: 99px;
+}
+
+.lg-lang-card b {
+  font-family: var(--song);
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.lg-lang-card small {
+  overflow: hidden;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lg-lang-card:hover,
+.lg-lang-card.on {
+  border-color: var(--red);
+  background: color-mix(in srgb, var(--red) 7%, var(--surface));
+}
+
+.lg-sound {
+  width: 100%;
+  margin-top: 7px;
+  padding: 7px 10px;
+  border: 1px solid var(--red);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--red) 8%, var(--surface));
+  color: var(--red);
+  font-family: var(--sans);
+  font-size: 9.5px;
+}
+
+.lg-sound:hover {
+  background: var(--red);
+  color: #fff8ec;
+}
+
+.lg-metric-note,
+.lg-mini {
+  margin: 6px 0 0;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+  line-height: 1.55;
+}
+
+.lg-metric-note b {
+  color: var(--ink);
+}
+
+.lg-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  z-index: 4;
+  max-width: 80%;
+  margin: 0;
+  padding: 5px 12px;
+  transform: translateX(-50%);
+  border: 1px solid var(--paper-edge);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(60, 44, 24, 0.08);
+}
+
+.lg-b.on path,
+.lg-b.on rect {
+  stroke: var(--red);
+  stroke-width: 1.4;
+}
+
+.lg-b.on {
+  filter: drop-shadow(0 4px 8px rgba(178, 58, 56, 0.22));
+}

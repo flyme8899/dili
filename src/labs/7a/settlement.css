@@ -1,0 +1,132 @@
+.st-stage {
+  min-height: 480px;
+}
+
+.st-svg {
+  width: min(100%, 700px);
+}
+
+.st-conditions {
+  display: grid;
+  gap: 4px;
+  margin-top: 7px;
+}
+
+.st-conditions span {
+  display: grid;
+  grid-template-columns: 54px 1fr 26px;
+  align-items: center;
+  gap: 5px;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8px;
+}
+
+.st-conditions b {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.st-conditions i {
+  position: relative;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--alt);
+}
+
+.st-conditions em {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: #3d7a4f;
+}
+
+.st-conditions small {
+  text-align: right;
+  font-size: 7.5px;
+}
+
+.st-heritage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: min(100%, 620px);
+}
+
+.st-heritage {
+  display: grid;
+  gap: 2px;
+  padding: 7px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 10px;
+  background: var(--surface);
+  text-align: left;
+}
+
+.st-heritage svg {
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.st-heritage b {
+  font-family: var(--song);
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.st-heritage small {
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8px;
+}
+
+.st-heritage em {
+  color: #8a4f6e;
+  font-family: var(--sans);
+  font-size: 8px;
+  font-style: normal;
+}
+
+.st-heritage:hover,
+.st-heritage.on {
+  border-color: var(--red);
+  background: color-mix(in srgb, var(--red) 6%, var(--surface));
+  box-shadow: 0 5px 14px rgba(60, 44, 24, 0.08);
+}
+
+.st-mini {
+  margin: 6px 0 0;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+  line-height: 1.55;
+}
+
+.st-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  z-index: 4;
+  max-width: 88%;
+  margin: 0;
+  padding: 5px 12px;
+  transform: translateX(-50%);
+  border: 1px solid var(--paper-edge);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(60, 44, 24, 0.08);
+}
+
+@media (max-width: 760px) {
+  .st-heritage-grid {
+    grid-template-columns: 1fr;
+    max-height: 300px;
+    overflow: auto;
+  }
+}

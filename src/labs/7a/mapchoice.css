@@ -1,0 +1,17 @@
+.mc-stage {
+  min-height: 452px;
+}
+
+.mc-note {
+  margin: 0;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+  line-height: 1.55;
+}
+
+.mc-scenes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}

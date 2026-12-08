@@ -1,0 +1,80 @@
+.sh-stage {
+  min-height: 452px;
+}
+
+.sh-ship {
+  filter: drop-shadow(0 3px 3px rgba(30, 40, 50, 0.18));
+}
+
+.sh-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.sh-era-card {
+  display: grid;
+  gap: 4px;
+  padding: 9px 10px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.sh-era-card b {
+  font-family: var(--song);
+  font-size: 12px;
+}
+
+.sh-era-card p {
+  margin: 0;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.sh-era-card span {
+  justify-self: start;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--red) 10%, var(--surface));
+  color: var(--red);
+  font-family: var(--sans);
+  font-size: 8px;
+}
+
+.sh-milestones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sh-milestones span {
+  padding: 2px 6px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 7.5px;
+}
+
+.sh-milestones span.on {
+  border-color: var(--red);
+  background: color-mix(in srgb, var(--red) 10%, var(--surface));
+  color: var(--red);
+}
+
+.sh-note {
+  margin: 0;
+  padding: 7px 8px;
+  border-left: 3px solid var(--gold);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--gold) 9%, var(--surface));
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 9px;
+  line-height: 1.65;
+}

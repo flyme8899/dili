@@ -1,0 +1,559 @@
+/**
+ * `/malacca` 东南亚十字路口（Pattern B · 对齐 sea-CqdIyIsp.js 四步状态与机位）。
+ */
+import * as THREE from 'three';
+import type { BaseLab3DState, LabEngine3DBridge, World3DLabelHelper } from '@/contracts/scene3d';
+import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import {
+  H_EXAG_15,
+  H_EXAG_32,
+  MALACCA_CAM,
+  MONTH_ZH,
+  SEA_COUNTRIES,
+  SEA_EXT,
+  aseanMembers,
+  heightWorld,
+  monsoonWindColor,
+  numOf,
+  seaElevM,
+  seaLat,
+  seaLon,
+  seaToX,
+  seaToZ,
+  strOf,
+} from './_helpersA';
+
+export interface MalaccaState extends BaseLab3DState {
+  country?: string;
+  view1?: string;
+  month?: number;
+  secLat?: number;
+  city?: string;
+  train?: number;
+  year?: number;
+  crop?: string;
+  river?: string;
+}
+
+const CITY_MARKERS = [
+  { city: '曼谷', at: [100.5, 13.8] as const, river: 'chao' },
+  { city: '河内', at: [105.8, 21] as const, river: 'red' },
+  { city: '万象', at: [102.6, 18] as const, river: 'mekong' },
+  { city: '金边', at: [104.9, 11.5] as const, river: 'mekong' },
+  { city: '仰光', at: [96.2, 16.8] as const, river: 'irawaddy' },
+  { city: '吉隆坡', at: [101.7, 3.1] as const, river: 'kelang' },
+];
+
+const RAIL_PTS: ReadonlyArray<readonly [number, number]> = [
+  [102.7, 22.0],
+  [101.0, 21.9],
+  [100.8, 20.3],
+  [102.4, 19.5],
+  [101.8, 18.2],
+  [102.3, 17.5],
+  [102.6, 16.8],
+];
+
+function buildTerrainMesh(exag: number): THREE.Mesh {
+  const lon0 = SEA_EXT[0];
+  const lon1 = SEA_EXT[2];
+  const lat0 = SEA_EXT[1];
+  const lat1 = SEA_EXT[3];
+  const cols = 64;
+  const rows = 48;
+  const geo = new THREE.PlaneGeometry(
+    seaToX(lon1) - seaToX(lon0),
+    seaToZ(lat0) - seaToZ(lat1),
+    cols,
+    rows,
+  );
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const colors = new Float32Array(pos.count * 3);
+  const cx = (seaToX(lon0) + seaToX(lon1)) / 2;
+  const cz = (seaToZ(lat0) + seaToZ(lat1)) / 2;
+  const gw = seaToX(lon1) - seaToX(lon0);
+  const gd = seaToZ(lat0) - seaToZ(lat1);
+  for (let i = 0; i < pos.count; i += 1) {
+    const px = pos.getX(i);
+    const pz = pos.getY(i);
+    const lx = cx + px;
+    const lz = cz + pz;
+    const lon = seaLon(lx);
+    const lat = seaLat(lz);
+    const h = seaElevM(lon, lat);
+    const y = heightWorld(h, exag);
+    pos.setXYZ(i, lx, y, lz);
+    const c = new THREE.Color(h > 50 ? '#86b36c' : '#4f86ab');
+    colors[i * 3] = c.r;
+    colors[i * 3 + 1] = c.g;
+    colors[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.rotateX(-Math.PI / 2);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(
+    geo,
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.02, side: THREE.DoubleSide }),
+  );
+  mesh.receiveShadow = true;
+  mesh.castShadow = true;
+  mesh.name = 'terrain';
+  return mesh;
+}
+
+function heightAt(lon: number, lat: number, exag: number): number {
+  return heightWorld(seaElevM(lon, lat), exag);
+}
+
+function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaState> {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog('#dfe7ea', 300, 900);
+  const hemi = new THREE.HemisphereLight(0xd4e4f0, 0x8f8470, 0.85);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xfff1d8, 2.2);
+  sun.position.set(-12, 18, 10);
+  sun.castShadow = true;
+  scene.add(sun);
+
+  const clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e4);
+  const clippingPlanes = [clipPlane];
+
+  const terrain = buildTerrainMesh(H_EXAG_15);
+  (terrain.material as THREE.MeshStandardMaterial).clippingPlanes = clippingPlanes;
+  scene.add(terrain);
+
+  const ocean = new THREE.Mesh(
+    new THREE.PlaneGeometry(200, 200),
+    new THREE.MeshStandardMaterial({
+      color: '#5a9cc4',
+      transparent: true,
+      opacity: 0.42,
+      roughness: 0.25,
+      depthWrite: false,
+      clippingPlanes,
+    }),
+  );
+  ocean.rotation.x = -Math.PI / 2;
+  ocean.position.y = 0.02;
+  scene.add(ocean);
+
+  const countryGroup = new THREE.Group();
+  scene.add(countryGroup);
+  const countryMeshes: Record<string, THREE.Mesh> = {};
+  for (const c of SEA_COUNTRIES) {
+    const r = c.code === 'IDN' ? 18 : c.code === 'SGP' || c.code === 'BRN' || c.code === 'TLS' ? 2.5 : 8;
+    const mesh = new THREE.Mesh(
+      new THREE.CircleGeometry(r, 32),
+      new THREE.MeshBasicMaterial({
+        color: '#d9d2bd',
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    );
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(seaToX(c.label[0]), 0.08, seaToZ(c.label[1]));
+    mesh.userData.code = c.code;
+    countryGroup.add(mesh);
+    countryMeshes[c.code] = mesh;
+  }
+
+  const shipGroup = new THREE.Group();
+  scene.add(shipGroup);
+  const malaccaCurve = new THREE.CatmullRomCurve3(
+  [
+    new THREE.Vector3(seaToX(94), 0.1, seaToZ(6)),
+    new THREE.Vector3(seaToX(98), 0.1, seaToZ(4.3)),
+    new THREE.Vector3(seaToX(100.6), 0.1, seaToZ(3.4)),
+    new THREE.Vector3(seaToX(103.8), 0.1, seaToZ(1.3)),
+  ],
+  false,
+  'centripetal',
+  );
+  const sundaCurve = new THREE.CatmullRomCurve3(
+    [
+      new THREE.Vector3(seaToX(94), 0.1, seaToZ(6)),
+      new THREE.Vector3(seaToX(104), 0.1, seaToZ(-6)),
+      new THREE.Vector3(seaToX(115), 0.1, seaToZ(-7)),
+    ],
+    false,
+    'centripetal',
+  );
+  const ships: Array<{ mesh: THREE.Group; curve: THREE.CatmullRomCurve3; t: number; speed: number }> = [];
+  for (let i = 0; i < 8; i += 1) {
+    const g = new THREE.Group();
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.35, 0.5), new THREE.MeshStandardMaterial({ color: '#2f4a6b' }));
+    hull.position.y = 0.18;
+    g.add(hull);
+    g.scale.setScalar(1.4);
+    shipGroup.add(g);
+    ships.push({
+      mesh: g,
+      curve: i % 2 === 0 ? malaccaCurve : sundaCurve,
+      t: i / 8,
+      speed: i % 2 === 0 ? 0.012 : 0.018,
+    });
+  }
+
+  const windCount = 400;
+  const windGeo = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(2.4, 0.55),
+    new THREE.MeshBasicMaterial({ color: '#c8551f', transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+    windCount,
+  );
+  windGeo.frustumCulled = false;
+  scene.add(windGeo);
+
+  const cloudGroup = new THREE.Group();
+  scene.add(cloudGroup);
+  const clouds: THREE.Mesh[] = [];
+  for (let i = 0; i < 6; i += 1) {
+    const cloud = new THREE.Mesh(
+      new THREE.SphereGeometry(3.5, 12, 10),
+      new THREE.MeshStandardMaterial({
+        color: '#e9edf1',
+        transparent: true,
+        opacity: 0.75,
+        emissive: '#6b7785',
+        emissiveIntensity: 0.5,
+      }),
+    );
+    cloud.position.set(seaToX(108 + i * 3), 5 + (i % 3), seaToZ(-2 + (i % 4)));
+    cloudGroup.add(cloud);
+    clouds.push(cloud);
+  }
+
+  const riverMat = new THREE.MeshBasicMaterial({ color: '#2f79c2', transparent: true, opacity: 0.85 });
+  const rivers = new THREE.Group();
+  scene.add(rivers);
+  const mekongPts = RAIL_PTS.map(([lon, lat]) => new THREE.Vector3(seaToX(lon), heightAt(lon, lat, H_EXAG_15) + 0.05, seaToZ(lat)));
+  rivers.add(
+    new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(mekongPts, false, 'centripetal'), 120, 0.12, 6, false),
+      riverMat,
+    ),
+  );
+
+  const sliceGroup = new THREE.Group();
+  sliceGroup.visible = false;
+  scene.add(sliceGroup);
+
+  const railCurve = new THREE.CatmullRomCurve3(
+    RAIL_PTS.map(([lon, lat]) => new THREE.Vector3(seaToX(lon), heightAt(lon, lat, H_EXAG_15) + 0.05, seaToZ(lat))),
+    false,
+    'centripetal',
+  );
+  const railLine = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(railCurve.getPoints(80)),
+    new THREE.LineBasicMaterial({ color: '#c0392f' }),
+  );
+  scene.add(railLine);
+
+  const train = new THREE.Group();
+  const loco = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 0.6), new THREE.MeshStandardMaterial({ color: '#b23a38' }));
+  loco.position.y = 0.35;
+  train.add(loco);
+  for (let i = 0; i < 4; i += 1) {
+    const car = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.4, 0.5), new THREE.MeshStandardMaterial({ color: '#f6f6f0' }));
+    car.position.set(-1.2 - i * 0.95, 0.3, 0);
+    train.add(car);
+  }
+  scene.add(train);
+
+  const cities: THREE.Group[] = [];
+  for (const cm of CITY_MARKERS) {
+    const g = new THREE.Group();
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.2, 10), new THREE.MeshStandardMaterial({ color: '#fffdf6' }));
+    pin.position.y = 0.6;
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), new THREE.MeshStandardMaterial({ color: '#b23a38' }));
+    cap.position.y = 1.3;
+    g.add(pin, cap);
+    cities.push(g);
+    scene.add(g);
+  }
+
+  let terrainExag = H_EXAG_15;
+  let targetExag = H_EXAG_15;
+  let clipBlend = 0;
+  let trainT = 0.35;
+  let lastStep = -1;
+  const dummy = new THREE.Object3D();
+  const windScratch = new THREE.Vector3();
+
+  const rebuildTerrainHeights = (exag: number): void => {
+    const geo = terrain.geometry as THREE.BufferGeometry;
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i += 1) {
+      const lx = pos.getX(i);
+      const lz = pos.getZ(i);
+      const lon = seaLon(lx);
+      const lat = seaLat(lz);
+      pos.setY(i, heightWorld(seaElevM(lon, lat), exag));
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+  };
+
+  const updateClip = (secLat: number, blend: number): void => {
+    const zCut = seaToZ(secLat);
+    clipPlane.constant = zCut + blend * 0.01;
+    clipPlane.normal.set(0, 0, -1);
+    sliceGroup.visible = blend > 0.02;
+  };
+
+  const seaPose = (state: MalaccaState, view: string): { target: THREE.Vector3; az: number; el: number; dist: number } => {
+    const o = (lon: number, lat: number, y = 0) =>
+      new THREE.Vector3(seaToX(lon), y, seaToZ(lat));
+    const step = numOf(state, 'step', 0);
+    if (step === 0) {
+      if (view === 'strait') return { target: o(100.6, 3.4), az: -40, el: 30, dist: 70 };
+      if (view === 'scs') return { target: o(108.5, 8), az: 118, el: 22, dist: 150 };
+      const cc = state.country ? SEA_COUNTRIES.find((x) => x.code === state.country) : null;
+      if (cc) {
+        return {
+          target: o(cc.label[0], cc.label[1], 0.5),
+          az: 6,
+          el: 52,
+          dist: cc.dist,
+        };
+      }
+      return { target: o(114.5, 7.5), az: 4, el: 56, dist: 300 };
+    }
+    if (step === 1) {
+      if (view === 'mainland') return { target: o(101.5, 15.5, 1), az: 200, el: 34, dist: 150 };
+      if (view === 'islands') return { target: o(114, -1, 1), az: 12, el: 34, dist: 170 };
+      return { target: o(114.5, 7), az: 4, el: 52, dist: 300 };
+    }
+    if (step === 2) {
+      const sec = numOf(state, 'secLat', 16);
+      if (view === 'cut') return { target: o(101, sec + 1.6), az: 0, el: 24, dist: 72 };
+      const city = state.city ? CITY_MARKERS.find((x) => x.city === state.city) : null;
+      if (city) {
+        return { target: o(city.at[0], city.at[1], 0.5), az: 8, el: 44, dist: 55 };
+      }
+      return { target: o(101.2, 18), az: 6, el: 58, dist: 165 };
+    }
+    if (view === 'train') {
+      const p = railCurve.getPointAt(state.train ?? trainT);
+      return { target: new THREE.Vector3(p.x, p.y + 1, p.z), az: 24, el: 38, dist: 72 };
+    }
+    return { target: o(104, 17), az: 8, el: 52, dist: 190 };
+  };
+
+  return {
+    scene,
+    exposure: 1,
+    style: { sky: '#dfe7ea', bgTop: '#dfe7ea', bgBottom: '#f0ebe3' },
+    theme: { dark: { bgTop: '#121820', bgBottom: '#1c242c', exposure: 0.88 } },
+    cam: MALACCA_CAM,
+    clampCam(pos) {
+      if (pos.y < -3.5) pos.y = -3.5;
+    },
+    poseKey(state) {
+      const step = numOf(state, 'step', 0);
+      if (step === 0) return `${state.country ?? ''}`;
+      if (step === 2) return `${state.view}|${state.view === 'cut' ? numOf(state, 'secLat', 16).toFixed(1) : ''}|${state.city ?? ''}`;
+      if (step === 3 && state.view === 'train') return 'train';
+      return `${step}|${state.view ?? ''}`;
+    },
+    pose: (state, view) => seaPose(state, view || state.view || ''),
+    update(state, dt, elapsed) {
+      const step = numOf(state, 'step', 0);
+      if (step !== lastStep) {
+        lastStep = step;
+        clipBlend = step === 2 && state.view === 'cut' ? 0 : 0;
+      }
+      targetExag = step === 2 ? H_EXAG_32 : H_EXAG_15;
+      terrainExag += (targetExag - terrainExag) * Math.min(1, dt * 2.5);
+      rebuildTerrainHeights(terrainExag);
+
+      const secLat = numOf(state, 'secLat', 16);
+      const wantCut = step === 2 && strOf(state, 'view', '') === 'cut';
+      clipBlend += ((wantCut ? 1 : 0) - clipBlend) * Math.min(1, dt * 3);
+      updateClip(secLat, clipBlend);
+
+      countryGroup.visible = step === 0 || step === 1 || step === 3;
+      shipGroup.visible = step === 0;
+      windGeo.visible = step === 1;
+      cloudGroup.visible = step === 1;
+      rivers.visible = step === 2 || step === 3;
+      railLine.visible = step === 3;
+      train.visible = step === 3;
+
+      const sel = strOf(state, 'country', '');
+      for (const [code, mesh] of Object.entries(countryMeshes)) {
+        const mat = mesh.material as THREE.MeshBasicMaterial;
+        if (step === 3) {
+          const members = aseanMembers(numOf(state, 'year', 2025));
+          mat.color.set(members.has(code) ? '#d9d2bd' : '#c8c0a8');
+          mat.opacity = members.has(code) ? 0.72 : 0.35;
+        } else {
+          mat.color.set(code === sel ? '#e8c3b0' : '#d9d2bd');
+          mat.opacity = code === sel ? 0.9 : 0.55;
+        }
+      }
+
+      if (shipGroup.visible) {
+        for (const s of ships) {
+          s.t = (s.t + dt * s.speed) % 1;
+          const p = s.curve.getPointAt(s.t);
+          const q = s.curve.getPointAt(Math.min(1, s.t + 0.004));
+          s.mesh.position.copy(p);
+          s.mesh.rotation.y = Math.atan2(-(q.z - p.z), q.x - p.x);
+        }
+      }
+
+      if (windGeo.visible) {
+        const month = numOf(state, 'month', 7);
+        const summer = month >= 4 && month <= 9;
+        (windGeo.material as THREE.MeshBasicMaterial).color.set(monsoonWindColor(month));
+        for (let i = 0; i < windCount; i += 1) {
+          const lon = SEA_EXT[0] + ((i * 17) % 100) / 100 * (SEA_EXT[2] - SEA_EXT[0]);
+          const lat = SEA_EXT[1] + ((i * 31) % 100) / 100 * (SEA_EXT[3] - SEA_EXT[1]);
+          const y = heightAt(lon, lat, terrainExag) + 2.8;
+          windScratch.set(seaToX(lon) + Math.sin(elapsed + i) * 0.4, y, seaToZ(lat));
+          dummy.position.copy(windScratch);
+          dummy.rotation.y = summer ? -1.2 : 0.6;
+          dummy.scale.set(1, 0.4 + (i % 5) * 0.08, 1);
+          dummy.updateMatrix();
+          windGeo.setMatrixAt(i, dummy.matrix);
+        }
+        windGeo.instanceMatrix.needsUpdate = true;
+      }
+
+      if (cloudGroup.visible) {
+        for (let i = 0; i < clouds.length; i += 1) {
+          clouds[i].position.y = 4.5 + Math.sin(elapsed * 0.5 + i) * 0.5;
+        }
+      }
+
+      if (step === 2) {
+        for (let i = 0; i < cities.length; i += 1) {
+          const cm = CITY_MARKERS[i];
+          const y = heightAt(cm.at[0], cm.at[1], terrainExag);
+          cities[i].position.set(seaToX(cm.at[0]), y, seaToZ(cm.at[1]));
+          const cap = cities[i].children[1] as THREE.Mesh;
+          cap.scale.setScalar(state.city === cm.city ? 1.5 : 1);
+        }
+      }
+
+      if (train.visible) {
+        trainT = typeof state.train === 'number' ? state.train : (trainT + dt / 40) % 1;
+        const pos = railCurve.getPointAt(trainT);
+        const next = railCurve.getPointAt(Math.min(1, trainT + 0.003));
+        train.position.set(pos.x, pos.y + 0.08, pos.z);
+        train.rotation.y = Math.atan2(-(next.z - pos.z), next.x - pos.x);
+      }
+    },
+    labels(helper: World3DLabelHelper, state, alpha) {
+      const step = numOf(state, 'step', 0);
+      const exag = terrainExag;
+      const hAt = (lon: number, lat: number) => heightAt(lon, lat, exag) + 0.3;
+      const scr = (lon: number, lat: number) => helper.scr(new THREE.Vector3(seaToX(lon), hAt(lon, lat), seaToZ(lat)));
+
+      if (step === 0 || step === 3) {
+        const members = step === 3 ? aseanMembers(numOf(state, 'year', 2025)) : null;
+        for (const c of SEA_COUNTRIES) {
+          const p = scr(c.label[0], c.label[1]);
+          if (!p) continue;
+          helper.hand(`c-${c.code}`, c.name, p.x, p.y, {
+            color: state.country === c.code ? '#b23a38' : members && !members.has(c.code) ? 'rgba(43,36,28,0.45)' : 'rgba(43,36,28,0.92)',
+            size: c.code === 'SGP' || c.code === 'BRN' || c.code === 'TLS' ? 0.8 : 1.05,
+            weight: 900,
+            op: alpha,
+          });
+        }
+      }
+      if (step === 0) {
+        const mal = scr(100.6, 3.4);
+        if (mal) helper.tag('malacca', '马六甲海峡', mal.x - helper.fs * 0.4, mal.y, { key: '#b23a38', align: 'right', size: 0.9, op: alpha });
+        helper.tag('ve', '高度放大了 15 倍', helper.VW * (helper.VW > 760 ? 0.3 : 0.5), helper.VH - helper.fs * 3.2, {
+          size: 0.8,
+          op: alpha * 0.9,
+        });
+      }
+      if (step === 1) {
+        const m = numOf(state, 'month', 7);
+        const summer = m >= 4 && m <= 9;
+        helper.tag(
+          'wind',
+          `${MONTH_ZH[Math.round(m)]}的近地面风${m === 3 || m === 10 ? '（季风转换）' : summer ? '：中南半岛吹西南季风' : '：中南半岛吹东北季风'}`,
+          helper.VW * (helper.VW > 760 ? 0.3 : 0.5),
+          helper.VH - helper.fs * 3.2,
+          { dot: monsoonWindColor(m), size: 0.86, op: alpha },
+        );
+        const cb = helper.scr(clouds[1]?.position.clone().add(new THREE.Vector3(0, 5.6, 0)) ?? new THREE.Vector3());
+        if (cb) helper.tag('cb', '积雨云：午后的对流雨', cb.x, cb.y, { size: 0.8, op: alpha });
+      }
+      if (step === 2) {
+        helper.tag('ve', '高度放大了 32 倍', helper.VW * (helper.VW > 760 ? 0.3 : 0.5), helper.VH - helper.fs * 3.2, {
+          size: 0.8,
+          op: alpha * 0.9,
+        });
+        if (clipBlend > 0.5) {
+          const cut = scr(101, numOf(state, 'secLat', 16));
+          if (cut) {
+            helper.tag('cut', `切口 · 北纬 ${numOf(state, 'secLat', 16).toFixed(1)}°`, cut.x, cut.y, {
+              fill: '#2b67a3',
+              color: '#fffdf6',
+              size: 0.86,
+              op: alpha * clipBlend,
+            });
+          }
+        }
+        for (const cm of CITY_MARKERS) {
+          if (clipBlend > 0.5 && cm.at[1] < numOf(state, 'secLat', 16)) continue;
+          const p = scr(cm.at[0], cm.at[1]);
+          if (p) helper.tag(`ct-${cm.city}`, cm.city, p.x, p.y, { dot: '#b23a38', size: state.city === cm.city ? 0.92 : 0.8, op: alpha });
+        }
+      }
+      if (step === 3) {
+        const tr = helper.scr(train.position.clone().add(new THREE.Vector3(0, 1.2, 0)));
+        if (tr) helper.tag('train', '中老铁路的列车', tr.x, tr.y - helper.fs * 0.5, { dot: '#2e8b57', size: 0.8, op: alpha });
+        helper.tag(
+          'asean',
+          `红线：中老铁路（示意） · ${numOf(state, 'year', 2025)} 年东盟 ${aseanMembers(numOf(state, 'year', 2025)).size} 国`,
+          helper.VW * (helper.VW > 760 ? 0.3 : 0.5),
+          helper.VH - helper.fs * 3.2,
+          { size: 0.8, op: alpha * 0.9 },
+        );
+      }
+    },
+    pick(raycaster, state, engine: LabEngine3DBridge<MalaccaState>) {
+      const step = numOf(state, 'step', 0);
+      if (step !== 0 && step !== 2) return;
+      const hit = raycaster.intersectObject(terrain, false)[0];
+      if (!hit) return;
+      const p = hit.point;
+      const lon = seaLon(p.x);
+      const lat = seaLat(p.z);
+      engine.pickAt3d?.(lon, lat, step === 0 ? 'country' : 'city');
+    },
+    hover(raycaster, state) {
+      const step = numOf(state, 'step', 0);
+      return (step === 0 || step === 2) && raycaster.intersectObject(terrain, false).length > 0;
+    },
+    dispose() {
+      terrain.geometry.dispose();
+      (terrain.material as THREE.Material).dispose();
+      ocean.geometry.dispose();
+      (ocean.material as THREE.Material).dispose();
+      windGeo.geometry.dispose();
+      (windGeo.material as THREE.Material).dispose();
+      for (const c of clouds) {
+        c.geometry.dispose();
+        (c.material as THREE.Material).dispose();
+      }
+      rivers.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.geometry) m.geometry.dispose();
+        if (m.material) (m.material as THREE.Material).dispose();
+      });
+      railLine.geometry.dispose();
+      (railLine.material as THREE.Material).dispose();
+    },
+  };
+}
+
+export default createWorldSceneModule<MalaccaState>((host) => buildWorld(host));

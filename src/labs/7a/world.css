@@ -1,0 +1,169 @@
+.wd-stage {
+  min-height: 450px;
+}
+
+.wd-svg {
+  max-width: 700px;
+  cursor: crosshair;
+}
+
+.wd-hint {
+  margin: 6px 0 0;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 9px;
+  line-height: 1.55;
+}
+
+.wd-region-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.wd-region-list button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+}
+
+.wd-region-list button.on {
+  border-color: var(--red);
+  color: var(--ink);
+}
+
+.wd-region-list i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.wd-feature-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.wd-feature-list button {
+  padding: 2px 6px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8px;
+}
+
+.wd-feature-list button.on {
+  border-color: #2b7471;
+  color: #2b7471;
+  background: #eef7f5;
+}
+
+.wd-feature {
+  cursor: pointer;
+}
+
+.wd-order {
+  display: grid;
+  gap: 3px;
+}
+
+.wd-order-row {
+  display: grid;
+  grid-template-columns: 14px 1fr auto 18px 18px;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 6px;
+  background: var(--surface);
+  font-family: var(--sans);
+  font-size: 8.5px;
+}
+
+.wd-order-row span {
+  color: var(--red);
+  font-weight: 700;
+}
+
+.wd-order-row b {
+  font-size: 9px;
+}
+
+.wd-order-row small {
+  color: var(--soft);
+  font-size: 7.5px;
+}
+
+.wd-order-row button {
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 4px;
+  background: var(--alt);
+  color: var(--ink);
+  font-size: 9px;
+  line-height: 1;
+}
+
+.wd-order-row button:disabled {
+  opacity: 0.3;
+}
+
+.wd-ok,
+.wd-no {
+  margin: 6px 0 0;
+  font-family: var(--sans);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.wd-ok {
+  color: #3d7a4f;
+}
+
+.wd-no {
+  color: #b23a38;
+}
+
+.wd-boundary-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.wd-boundary-list button {
+  padding: 3px 7px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+}
+
+.wd-boundary-list button.on {
+  border-color: #3d7a4f;
+  color: #2c5a39;
+  background: #eef7ef;
+}
+
+.wd-boundary {
+  cursor: pointer;
+}
+
+.wd-footer {
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+}

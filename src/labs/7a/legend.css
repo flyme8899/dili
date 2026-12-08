@@ -1,0 +1,54 @@
+.lg-stage {
+  min-height: 452px;
+}
+
+.lg-pad {
+  display: grid;
+  gap: 5px;
+  justify-items: center;
+  padding: 6px;
+}
+
+.lg-pad > div {
+  display: flex;
+  gap: 20px;
+}
+
+.lg-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.lg-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.lg-feedback {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-family: var(--sans);
+  font-size: 8.5px;
+  line-height: 1.5;
+}
+
+.lg-feedback.ok {
+  background: color-mix(in srgb, #3d7a4f 12%, var(--surface));
+  color: #2f5e3d;
+}
+
+.lg-feedback.no {
+  background: color-mix(in srgb, var(--red) 9%, var(--surface));
+  color: var(--red);
+}
+
+.lg-note {
+  margin: 0;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+  line-height: 1.55;
+}

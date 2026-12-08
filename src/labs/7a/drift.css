@@ -1,0 +1,132 @@
+.dr-stage {
+  min-height: 480px;
+}
+
+.dr-svg {
+  max-width: 690px;
+}
+
+.dr-evidence {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-width: 660px;
+}
+
+.dr-evidence-card {
+  position: relative;
+  display: grid;
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 10px;
+  background: var(--surface);
+  text-align: left;
+  box-shadow: 0 5px 12px rgba(60, 44, 24, 0.06);
+}
+
+.dr-evidence-card:hover,
+.dr-evidence-card.on {
+  border-color: var(--red);
+  transform: translateY(-2px);
+}
+
+.dr-evidence-card svg {
+  width: 100%;
+  height: auto;
+  border-radius: 7px;
+}
+
+.dr-evidence-card b {
+  font-family: var(--song);
+  font-size: 10px;
+  line-height: 1.3;
+}
+
+.dr-evidence-card small {
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8px;
+  line-height: 1.45;
+}
+
+.dr-evidence-tag {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 2;
+  padding: 1px 5px;
+  border-radius: 999px;
+  color: #fff8ec;
+  font-family: var(--sans);
+  font-size: 7px;
+}
+
+.dr-timeline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  max-width: 660px;
+  padding: 7px 10px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8px;
+}
+
+.dr-timeline i {
+  width: 18px;
+  height: 1px;
+  background: var(--line);
+}
+
+.dr-hint {
+  margin: 7px 0 0;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 9px;
+  line-height: 1.55;
+}
+
+.dr-evidence-mini {
+  display: grid;
+  gap: 4px;
+}
+
+.dr-evidence-mini button {
+  padding: 4px 7px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--soft);
+  text-align: left;
+  font-family: var(--sans);
+  font-size: 8.5px;
+}
+
+.dr-evidence-mini button.on {
+  border-color: var(--red);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--red) 7%, var(--surface));
+}
+
+.dr-southamerica {
+  cursor: grab;
+  touch-action: none;
+}
+
+.dr-southamerica.dragging {
+  cursor: grabbing;
+  filter: drop-shadow(0 8px 12px rgba(60, 44, 24, 0.25));
+}
+
+.dr-footer {
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+}

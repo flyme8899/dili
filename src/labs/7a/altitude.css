@@ -1,0 +1,36 @@
+.al-stage {
+  gap: 6px;
+}
+
+.al-stage .lv-svg {
+  width: min(100%, 680px);
+}
+
+.al-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+}
+
+.al-toolbar input[type="range"] {
+  width: min(280px, 44vw);
+  accent-color: var(--red);
+}
+
+.al-note {
+  margin: 0;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+  line-height: 1.5;
+}
+
+.al-stage text {
+  font-family: var(--hand, "LXGW WenKai Screen", "Kaiti SC", "STKaiti", "KaiTi", cursive);
+  paint-order: stroke;
+  stroke: rgba(251, 247, 236, 0.62);
+  stroke-width: 1.6px;
+  stroke-linejoin: round;
+}

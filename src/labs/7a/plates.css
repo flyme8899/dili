@@ -1,0 +1,44 @@
+.pl-stage {
+  gap: 6px;
+}
+
+.pl-stage .lv-svg {
+  width: min(100%, 680px);
+}
+
+.pl-stage .lv-legend i.fill {
+  height: 10px;
+  border: 1px solid currentColor;
+  border-top-width: 1px;
+}
+
+.pl-stage .lv-legend i.dot {
+  width: 8px;
+  height: 8px;
+  border: 1px solid rgba(47, 38, 30, 0.35);
+  border-radius: 50%;
+}
+
+.pl-stage text {
+  font-family: var(--hand, "LXGW WenKai Screen", "Kaiti SC", "STKaiti", "KaiTi", cursive);
+  paint-order: stroke;
+  stroke: rgba(251, 247, 236, 0.62);
+  stroke-width: 1.8px;
+  stroke-linejoin: round;
+}
+
+.pl-stage .lv-toolbar {
+  margin-top: -2px;
+}
+
+.pl-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+@media (max-width: 700px) {
+  .pl-stage .lv-svg {
+    width: 100%;
+  }
+}

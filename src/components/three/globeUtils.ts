@@ -1,0 +1,339 @@
+/**
+ * 地球仪/球面类场景的公共工具（1:1 复刻原站 c-B-gbQlD_.js 的调色板、步骤与经纬度文案，
+ * 并按规格用 world-atlas/land-110m 离线程序化生成 4096×2048 物理地球纹理，零外链）。
+ */
+import * as THREE from 'three';
+import { geoEquirectangular, geoPath } from 'd3-geo';
+import { feature } from 'topojson-client';
+import type { Topology, GeometryCollection } from 'topojson-specification';
+import land110m from 'world-atlas/land-110m.json';
+import { asTexture, canvas2d } from './room3d';
+
+export const DEG = Math.PI / 180;
+
+/** 原站调色板（c-B-gbQlD_.js 的 C） */
+export const PALETTE = {
+  ink: '#2f261e',
+  ink2: '#4a3f34',
+  soft: '#6f6150',
+  surface: '#fffdf6',
+  red: '#b23a38',
+  amber: '#c9771a',
+  amberHi: '#d9650f',
+  blue: '#2b67a3',
+  blueHi: '#1f5bb8',
+  pm: '#1d4f86',
+  trop: '#a8550f',
+  polar: '#3a6f9a',
+  hemi: '#7b4fa0',
+  ok: '#3d7a4f',
+} as const;
+
+export const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
+
+/** 把经度折回 [-180, 180) */
+export const wrapLon = (lon: number): number => ((((lon + 180) % 360) + 360) % 360) - 180;
+
+export interface LatCode {
+  zh: string;
+  code: string;
+}
+
+export const latCode = (lat: number): LatCode => {
+  const value = Math.round(lat * 10) / 10;
+  if (value === 0) return { zh: '赤道', code: '0°' };
+  if (Math.abs(value) === 90) return { zh: value > 0 ? '北极点' : '南极点', code: `90°${value > 0 ? 'N' : 'S'}` };
+  return { zh: `${value > 0 ? '北纬' : '南纬'} ${Math.abs(value)}°`, code: `${Math.abs(value)}°${value > 0 ? 'N' : 'S'}` };
+};
+
+export const lonCode = (lon: number): LatCode => {
+  const value = Math.round(wrapLon(lon) * 10) / 10;
+  if (value === 0) return { zh: '0° 经线', code: '0°' };
+  if (Math.abs(value) === 180) return { zh: '180° 经线', code: '180°' };
+  return { zh: `${value > 0 ? '东经' : '西经'} ${Math.abs(value)}°`, code: `${Math.abs(value)}°${value > 0 ? 'E' : 'W'}` };
+};
+
+export const latBand = (lat: number): string => {
+  const value = Math.round(Math.abs(lat) * 10) / 10;
+  if (value === 30) return '低、中纬度的分界';
+  if (value === 60) return '中、高纬度的分界';
+  if (value < 30) return '低纬度';
+  if (value < 60) return '中纬度';
+  return '高纬度';
+};
+
+export const hemiNS = (lat: number): string => (lat > 0 ? '北半球' : lat < 0 ? '南半球' : '南北半球的分界');
+
+export const hemiEW = (lon: number): string => {
+  const value = wrapLon(lon);
+  if (value === -20 || value === 160) return '东西半球的分界';
+  return value > -20 && value < 160 ? '东半球' : '西半球';
+};
+
+export interface GlobeStep {
+  key: 'globe' | 'lat' | 'lon' | 'grid';
+  name: string;
+  caption: string;
+}
+
+/** /globe 四步（原站 c-B-gbQlD_.js 的 L） */
+export const GLOBE_STEPS: readonly GlobeStep[] = [
+  { key: 'globe', name: '认识地球仪', caption: '桌上的地球仪' },
+  { key: 'lat', name: '纬线和纬度', caption: '地球仪上的纬线' },
+  { key: 'lon', name: '经线和经度', caption: '地球仪上的经线' },
+  { key: 'grid', name: '用经纬网定位', caption: '经纬网' },
+];
+
+export interface GlobeCity {
+  n: string;
+  lat: number;
+  lon: number;
+}
+
+export const GLOBE_CITIES: readonly GlobeCity[] = [
+  { n: '北京', lat: 39.9, lon: 116.4 },
+  { n: '伦敦', lat: 51.5, lon: -0.1 },
+  { n: '纽约', lat: 40.7, lon: -74 },
+  { n: '悉尼', lat: -33.9, lon: 151.2 },
+  { n: '开普敦', lat: -33.9, lon: 18.4 },
+  { n: '里约热内卢', lat: -22.9, lon: -43.2 },
+];
+
+export interface GlobeChallenge {
+  lat: number;
+  lon: number;
+  where: string;
+}
+
+/** 定位挑战目标（原站 c-B-gbQlD_.js 的 a） */
+export const GLOBE_CHALLENGES: readonly GlobeChallenge[] = [
+  { lat: 30, lon: 120, where: '中国杭州附近' },
+  { lat: 0, lon: 0, where: '大西洋的几内亚湾，赤道与本初子午线的交点' },
+  { lat: 40, lon: -74, where: '美国纽约附近' },
+  { lat: -34, lon: 18, where: '南非开普敦附近' },
+  { lat: 60, lon: 30, where: '俄罗斯圣彼得堡附近' },
+  { lat: -23.5, lon: -46.6, where: '巴西圣保罗附近，紧挨着南回归线' },
+  { lat: 35.7, lon: 139.7, where: '日本东京' },
+];
+
+/** 经纬度 → 单位球坐标（与原站 globe 场景的 uo() 一致：x=cos(lat)cos(lon), y=sin(lat), z=-cos(lat)sin(lon)） */
+export function lonLatToVec3(lon: number, lat: number, out = new THREE.Vector3(), radius = 1): THREE.Vector3 {
+  return out.set(
+    Math.cos(lat * DEG) * Math.cos(lon * DEG) * radius,
+    Math.sin(lat * DEG) * radius,
+    -Math.cos(lat * DEG) * Math.sin(lon * DEG) * radius,
+  );
+}
+
+/** 单位球坐标 → [经度, 纬度] */
+export function vec3ToLonLat(point: THREE.Vector3): [number, number] {
+  const lon = Math.atan2(-point.z, point.x) / DEG;
+  return [lon, Math.asin(clamp(point.y, -1, 1)) / DEG];
+}
+
+// ───────────────────────── 程序化物理地球纹理 ─────────────────────────
+let landFeature: ReturnType<typeof feature> | null = null;
+
+function getLand(): ReturnType<typeof feature> {
+  if (!landFeature) {
+    const topology = land110m as unknown as Topology<{ land: GeometryCollection }>;
+    landFeature = feature(topology, topology.objects.land);
+  }
+  return landFeature;
+}
+
+/** 256×256 随机表，供双线性值噪声使用（比逐像素哈希快一个数量级） */
+const NOISE_SIZE = 256;
+const noiseTable = (() => {
+  const table = new Float32Array(NOISE_SIZE * NOISE_SIZE);
+  let state = 20240607;
+  for (let i = 0; i < table.length; i += 1) {
+    state = (state * 16807) % 2147483647;
+    table[i] = (state - 1) / 2147483646;
+  }
+  return table;
+})();
+
+function valueNoise(x: number, y: number): number {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const fx = x - xi;
+  const fy = y - yi;
+  const u = fx * fx * (3 - 2 * fx);
+  const v = fy * fy * (3 - 2 * fy);
+  const x0 = xi & 255;
+  const x1 = (xi + 1) & 255;
+  const y0 = (yi & 255) * NOISE_SIZE;
+  const y1 = ((yi + 1) & 255) * NOISE_SIZE;
+  const a = noiseTable[y0 + x0];
+  const b = noiseTable[y0 + x1];
+  const c = noiseTable[y1 + x0];
+  const d = noiseTable[y1 + x1];
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+
+export interface EarthTextureResult {
+  canvas: HTMLCanvasElement;
+  texture: THREE.CanvasTexture;
+}
+
+/**
+ * 4096×2048 程序化物理地球：自然海洋深浅渐变 + 海岸浅滩 + 纬度生物群系陆地 + 柔和山脉地形着色。
+ * 完全离线（world-atlas/land-110m + d3-geo），不请求任何外部图片。
+ */
+export function createEarthTexture(
+  renderer: THREE.WebGLRenderer,
+  { width = 4096, height = 2048 }: { width?: number; height?: number } = {},
+): EarthTextureResult {
+  const [canvas, ctx] = canvas2d(width, height);
+  const land = getLand();
+  const projection = geoEquirectangular()
+    .scale(width / (2 * Math.PI))
+    .translate([width / 2, height / 2])
+    .precision(0.2);
+  const path = geoPath(projection, ctx);
+
+  // 1) 海洋：赤道暖蓝、两极深蓝
+  const ocean = ctx.createLinearGradient(0, 0, 0, height);
+  ocean.addColorStop(0, '#12365a');
+  ocean.addColorStop(0.18, '#14456f');
+  ocean.addColorStop(0.5, '#1a5c8c');
+  ocean.addColorStop(0.82, '#14456f');
+  ocean.addColorStop(1, '#12365a');
+  ctx.fillStyle = ocean;
+  ctx.fillRect(0, 0, width, height);
+
+  // 2) 大陆架：沿海岸线由宽到窄叠三层浅蓝
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  path(land as never);
+  for (const [lineWidth, alpha] of [
+    [width * 0.012, 0.1],
+    [width * 0.007, 0.14],
+    [width * 0.003, 0.2],
+  ]) {
+    ctx.lineWidth = lineWidth;
+    ctx.strokeStyle = `rgba(96,168,206,${alpha})`;
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 3) 陆地：裁剪后按纬度铺生物群系渐变
+  ctx.save();
+  ctx.beginPath();
+  path(land as never);
+  ctx.clip();
+  const landGradient = ctx.createLinearGradient(0, 0, 0, height);
+  const stops: Array<[number, string]> = [
+    [0, '#f4f7fa'],
+    [0.06, '#eef3f6'],
+    [0.12, '#b9c7b4'],
+    [0.2, '#7f9a78'],
+    [0.27, '#5f8557'],
+    [0.33, '#8f9a5e'],
+    [0.39, '#c2b06e'],
+    [0.44, '#b79a5c'],
+    [0.5, '#4f8a4b'],
+    [0.56, '#3f7a41'],
+    [0.62, '#6f8f4c'],
+    [0.69, '#a89a5e'],
+    [0.76, '#7f9a78'],
+    [0.84, '#c6d0d6'],
+    [0.92, '#f2f6f9'],
+    [1, '#ffffff'],
+  ];
+  for (const [offset, color] of stops) landGradient.addColorStop(offset, color);
+  ctx.fillStyle = landGradient;
+  ctx.fillRect(0, 0, width, height);
+
+  // 4) 柔和山脉地形着色 + 沙漠/森林斑块（逐像素，值噪声）
+  const image = ctx.getImageData(0, 0, width, height);
+  const data = image.data;
+  const invW = 1 / width;
+  const invH = 1 / height;
+  for (let y = 0; y < height; y += 1) {
+    const lat = 90 - (y + 0.5) * invH * 180;
+    const absLat = Math.abs(lat);
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      // 海洋像素（蓝通道显著高于红通道）只加极轻微的深浅变化
+      const isSea = b > r + 40;
+      const nx = x * invW * 90;
+      const ny = y * invH * 45;
+      if (isSea) {
+        const n = valueNoise(nx * 0.6, ny * 0.6) - 0.5;
+        data[i] = r + n * 6;
+        data[i + 1] = g + n * 8;
+        data[i + 2] = b + n * 10;
+        continue;
+      }
+      const ridge = valueNoise(nx, ny) * 0.55 + valueNoise(nx * 2.1 + 13.7, ny * 2.1 + 5.3) * 0.3 + valueNoise(nx * 4.7 + 3.1, ny * 4.7 + 9.2) * 0.15;
+      // 山脉：噪声高处更亮（雪线/岩石），低处更暗（植被）
+      const relief = (ridge - 0.5) * 46;
+      // 干旱带（15°–32°）偏黄，湿热带偏绿
+      const dry = Math.exp(-Math.pow((absLat - 24) / 9, 2)) * (valueNoise(nx * 0.35 + 40, ny * 0.35 + 11) - 0.35);
+      const wet = Math.exp(-Math.pow(absLat / 12, 2)) * 0.35;
+      let nr = r + relief + dry * 40 - wet * 26;
+      let ng = g + relief + dry * 22 - wet * 6;
+      let nb = b + relief * 0.8 - dry * 26 - wet * 20;
+      // 高纬冰雪
+      if (absLat > 62) {
+        const snow = Math.min(1, (absLat - 62) / 14) * (0.55 + ridge * 0.6);
+        nr += (236 - nr) * snow;
+        ng += (242 - ng) * snow;
+        nb += (248 - nb) * snow;
+      }
+      data[i] = nr;
+      data[i + 1] = ng;
+      data[i + 2] = nb;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  ctx.restore();
+
+  // 5) 海岸墨线（很淡，让海陆交界在球面上更干净）
+  ctx.save();
+  ctx.beginPath();
+  path(land as never);
+  ctx.lineWidth = Math.max(1, width / 2048);
+  ctx.strokeStyle = 'rgba(18,42,66,.28)';
+  ctx.stroke();
+  ctx.restore();
+
+  const texture = asTexture(canvas, renderer);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  return { canvas, texture };
+}
+
+/** 判断某个经纬度是否落在陆地上（用陆地多边形做射线法，供后续波次的数据球使用） */
+export function isLand(lon: number, lat: number): boolean {
+  const land = getLand() as unknown as { features?: Array<{ geometry: { type: string; coordinates: unknown } }> };
+  const point: [number, number] = [lon, lat];
+  const inRing = (ring: number[][]): boolean => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i];
+      const [xj, yj] = ring[j];
+      if (yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  };
+  const polygons = (geometry: { type: string; coordinates: unknown }): number[][][][] => {
+    if (geometry.type === 'Polygon') return [geometry.coordinates as number[][][]];
+    if (geometry.type === 'MultiPolygon') return geometry.coordinates as number[][][][];
+    return [];
+  };
+  void point;
+  for (const item of land.features ?? []) {
+    for (const polygon of polygons(item.geometry)) {
+      if (polygon.length && inRing(polygon[0])) return true;
+    }
+  }
+  return false;
+}

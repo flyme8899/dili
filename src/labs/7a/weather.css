@@ -1,0 +1,104 @@
+.wx-stage {
+  gap: 6px;
+}
+
+.wx-stage .lv-svg {
+  width: min(100%, 680px);
+}
+
+.wx-note {
+  margin: 0;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.wx-readout-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.wx-sort {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 8px;
+  width: min(100%, 660px);
+}
+
+.wx-sort-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 7px;
+  background: var(--surface);
+  font-family: var(--sans);
+  font-size: 8.5px;
+  color: var(--soft);
+}
+
+.wx-sort-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wx-sort-row button {
+  padding: 2px 5px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 999px;
+  background: var(--alt);
+  font-size: 7.5px;
+  color: var(--soft);
+}
+
+.wx-sort-row button.on {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff8ec;
+}
+
+.wx-sort-row em {
+  font-style: normal;
+  font-size: 8px;
+}
+
+.wx-sort-row.ok {
+  border-color: #7aa083;
+  background: #eef5eb;
+}
+
+.wx-sort-row.no {
+  border-color: #d3a09a;
+  background: #f9ece9;
+}
+
+.wx-city-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+
+.wx-stage input[type="range"] {
+  width: min(280px, 46vw);
+  accent-color: var(--red);
+}
+
+.wx-stage text {
+  font-family: var(--hand, "LXGW WenKai Screen", "Kaiti SC", "STKaiti", "KaiTi", cursive);
+  paint-order: stroke;
+  stroke: rgba(251, 247, 236, 0.62);
+  stroke-width: 1.6px;
+  stroke-linejoin: round;
+}
+
+@media (max-width: 760px) {
+  .wx-sort {
+    grid-template-columns: 1fr;
+  }
+}

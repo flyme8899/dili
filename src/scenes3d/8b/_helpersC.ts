@@ -1,0 +1,498 @@
+/**
+ * Batch C 私有辅助（仅供 tarim / plateau / sanjiang / chinaworld 使用）。
+ * 中国立体沙盘：等距圆柱投影、程序化地形高度、管线/弧线、灯光与主题、资源回收。
+ */
+import * as THREE from 'three';
+import type { BaseLab3DState, World3DPose } from '@/contracts/scene3d';
+import { buildGenericHeightfield, fbm, valueNoise } from '@/components/three/terrainUtils';
+
+export const DEG = Math.PI / 180;
+
+/** 中国示意经纬范围（含近海缓冲） */
+export const CN = {
+  lon0: 73,
+  lon1: 135,
+  lat0: 17.5,
+  lat1: 54.5,
+  worldW: 28,
+  worldD: 22,
+  /** 海拔米 → 世界 Y 夸张系数 */
+  hScale: 0.00115,
+} as const;
+
+export const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+export const smoothstep = (e0: number, e1: number, v: number): number => {
+  const t = clamp((v - e0) / (e1 - e0), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+export const numOf = (state: BaseLab3DState, key: string, fallback: number): number => {
+  const value = state[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+};
+export const strOf = (state: BaseLab3DState, key: string, fallback: string): string => {
+  const value = state[key];
+  return typeof value === 'string' ? value : fallback;
+};
+export const boolOf = (state: BaseLab3DState, key: string, fallback: boolean): boolean => {
+  const value = state[key];
+  return typeof value === 'boolean' ? value : fallback;
+};
+export const isDarkTheme = (): boolean =>
+  typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark';
+
+/** lon/lat → 世界 XZ（北为 -Z） */
+export function lonLatToXZ(lon: number, lat: number): { x: number; z: number } {
+  const u = (lon - CN.lon0) / (CN.lon1 - CN.lon0);
+  const v = (lat - CN.lat0) / (CN.lat1 - CN.lat0);
+  return {
+    x: (u - 0.5) * CN.worldW,
+    z: (0.5 - v) * CN.worldD,
+  };
+}
+
+export function xzToLonLat(x: number, z: number): { lon: number; lat: number } {
+  const u = x / CN.worldW + 0.5;
+  const v = 0.5 - z / CN.worldD;
+  return {
+    lon: CN.lon0 + u * (CN.lon1 - CN.lon0),
+    lat: CN.lat0 + v * (CN.lat1 - CN.lat0),
+  };
+}
+
+export function heightToY(hMeters: number): number {
+  return Math.max(hMeters, -80) * CN.hScale;
+}
+
+/** 粗略中国陆地掩码（示意多边形 + 噪声扰动，供着色/拾取） */
+export function chinaLandMask(lon: number, lat: number): number {
+  const n = (valueNoise(lon * 0.12 + 3.1, lat * 0.14 + 7.7) - 0.5) * 1.8;
+  const la = lat + n * 0.35;
+  const lo = lon + n * 0.45;
+  // 主陆矩形 + 东北凸出 + 海南/台湾近似
+  let m = 0;
+  if (lo > 73 && lo < 135 && la > 18 && la < 53.8) {
+    // 西北沙漠盆地仍算陆地
+    m = 1;
+    // 切割南海大片空白：南方沿海以南、经度偏东的开阔海
+    if (la < 20.2 && lo > 108 && lo < 120) m *= smoothstep(20.2, 18.5, la);
+    // 渤海/黄海凹口
+    if (la > 36 && la < 41 && lo > 119.5 && lo < 124.5) m *= 0.35 + 0.65 * smoothstep(119.5, 117.8, lo);
+  }
+  // 台湾
+  if (lo > 119.8 && lo < 122.2 && la > 21.8 && la < 25.4) m = Math.max(m, 1);
+  // 海南
+  if (lo > 108.5 && lo < 111.2 && la > 18.0 && la < 20.2) m = Math.max(m, 1);
+  // 西边界收紧（帕米尔尖角）
+  if (lo < 78 && la < 38) m *= smoothstep(73, 78, lo);
+  return clamp(m, 0, 1);
+}
+
+/**
+ * 程序化中国海拔（米）：青藏高原、塔里木/准噶尔、四川盆地、黄土高原、
+ * 东北平原、东南丘陵、华北平原、云贵高原示意。
+ */
+export function chinaHeight(lon: number, lat: number): number {
+  const land = chinaLandMask(lon, lat);
+  if (land < 0.05) return -40 - fbm(lon * 0.2, lat * 0.2) * 60;
+
+  let h = 180;
+  // 青藏高原主体
+  const tibet = smoothstep(95, 88, lon) * smoothstep(28, 36, lat) * smoothstep(40, 32, lat);
+  h += tibet * 4200;
+  // 喜马拉雅南缘抬升
+  h += smoothstep(86, 92, lon) * smoothstep(30, 27, lat) * smoothstep(26, 28.5, lat) * 1800;
+  // 塔里木盆地凹陷
+  const tarim = smoothstep(75, 82, lon) * smoothstep(92, 88, lon) * smoothstep(36, 40, lat) * smoothstep(42, 39, lat);
+  h += tarim * (-900);
+  // 准噶尔
+  h += smoothstep(82, 88, lon) * smoothstep(44, 46, lat) * smoothstep(48, 45, lat) * (-400);
+  // 四川盆地
+  const sichuan = smoothstep(102, 106, lon) * smoothstep(110, 107, lon) * smoothstep(28, 31, lat) * smoothstep(33, 30, lat);
+  h += sichuan * (-700);
+  // 黄土高原
+  h += smoothstep(104, 110, lon) * smoothstep(34, 38, lat) * smoothstep(41, 37, lat) * 900;
+  // 云贵高原
+  h += smoothstep(100, 108, lon) * smoothstep(23, 27, lat) * smoothstep(29, 26, lat) * 1400;
+  // 大兴安岭 / 长白
+  h += smoothstep(118, 125, lon) * smoothstep(42, 48, lat) * 700;
+  h += smoothstep(126, 130, lon) * smoothstep(41, 44, lat) * 900;
+  // 东南丘陵
+  h += smoothstep(110, 120, lon) * smoothstep(23, 28, lat) * 450;
+  // 华北 / 长江中下游平原压低
+  const plain =
+    smoothstep(112, 120, lon) * smoothstep(30, 38, lat) * smoothstep(40, 35, lat) +
+    smoothstep(112, 122, lon) * smoothstep(28, 32, lat) * 0.7;
+  h -= plain * 350;
+  // 东北平原
+  h -= smoothstep(122, 128, lon) * smoothstep(43, 48, lat) * 280;
+  // 秦岭山脉脊
+  h += Math.exp(-Math.pow((lat - 34) / 1.2, 2)) * smoothstep(104, 112, lon) * 1100;
+  // 噪声细节
+  h += (fbm(lon * 0.35 + 2.2, lat * 0.4 + 5.1) - 0.45) * 420;
+  h += (valueNoise(lon * 1.1, lat * 1.2) - 0.5) * 160;
+  return lerp(-30, h, land);
+}
+
+export type ChinaTerrainBundle = {
+  root: THREE.Group;
+  mesh: THREE.Mesh;
+  material: THREE.MeshStandardMaterial;
+  heights: Float32Array;
+  sampleY: (lon: number, lat: number) => number;
+  dispose: () => void;
+};
+
+/** 构建中国立体地形底座（顶点着色按海拔+陆地掩码） */
+export function buildChinaTerrain(options?: {
+  seg?: number;
+  tint?: 'natural' | 'agri' | 'industry' | 'disaster' | 'water';
+}): ChinaTerrainBundle {
+  const seg = options?.seg ?? (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 96 : 140);
+  const tint = options?.tint ?? 'natural';
+
+  const { geometry, heights } = buildGenericHeightfield({
+    segU: seg,
+    segV: Math.round(seg * (CN.worldD / CN.worldW)),
+    heightAt: (u, v) => {
+      const lon = CN.lon0 + u * (CN.lon1 - CN.lon0);
+      const lat = CN.lat0 + v * (CN.lat1 - CN.lat0);
+      return chinaHeight(lon, lat);
+    },
+    toWorld: (u, v) => {
+      const lon = CN.lon0 + u * (CN.lon1 - CN.lon0);
+      const lat = CN.lat0 + v * (CN.lat1 - CN.lat0);
+      const { x, z } = lonLatToXZ(lon, lat);
+      return [x, z];
+    },
+    scale: CN.hScale,
+  });
+
+  // 把 aH 抬到真实 Y，并写入顶点色
+  const pos = geometry.getAttribute('position') as THREE.BufferAttribute;
+  const aH = geometry.getAttribute('aH') as THREE.BufferAttribute;
+  const colors = new Float32Array(pos.count * 3);
+  const cLow = new THREE.Color();
+  const cMid = new THREE.Color();
+  const cHigh = new THREE.Color();
+  const cSea = new THREE.Color('#6fa3b8');
+  if (tint === 'agri') {
+    cLow.set('#c9b56a');
+    cMid.set('#6f9e4a');
+    cHigh.set('#8a9a6e');
+  } else if (tint === 'industry') {
+    cLow.set('#8a9aa8');
+    cMid.set('#6f7f8e');
+    cHigh.set('#5a6a78');
+  } else if (tint === 'disaster') {
+    cLow.set('#8a7a68');
+    cMid.set('#6e7a5e');
+    cHigh.set('#7a6e62');
+  } else if (tint === 'water') {
+    cLow.set('#9ab07a');
+    cMid.set('#7a9460');
+    cHigh.set('#8a9a78');
+  } else {
+    cLow.set('#b7c27a');
+    cMid.set('#7d9a5a');
+    cHigh.set('#9a8f7a');
+  }
+
+  for (let i = 0; i < pos.count; i += 1) {
+    const h = aH.getX(i);
+    pos.setY(i, heightToY(h));
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    const { lon, lat } = xzToLonLat(x, z);
+    const land = chinaLandMask(lon, lat);
+    if (land < 0.35 || h < 0) {
+      colors[i * 3] = cSea.r;
+      colors[i * 3 + 1] = cSea.g;
+      colors[i * 3 + 2] = cSea.b;
+    } else {
+      const t = smoothstep(200, 4200, h);
+      cLow.clone().lerp(cMid, smoothstep(50, 900, h)).lerp(cHigh, t);
+      const shade = 0.88 + 0.12 * land;
+      colors[i * 3] = cLow.r * shade;
+      colors[i * 3 + 1] = cLow.g * shade;
+      colors[i * 3 + 2] = cLow.b * shade;
+      // 秦岭—淮河附近略微偏暖，便于南北对照
+      if (lat > 32 && lat < 35 && lon > 105 && lon < 120) {
+        colors[i * 3] = Math.min(1, colors[i * 3] * 1.08);
+        colors[i * 3 + 1] = colors[i * 3 + 1] * 0.96;
+      }
+    }
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+
+  const material = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.92,
+    metalness: 0.02,
+    flatShading: false,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.receiveShadow = true;
+  mesh.castShadow = true;
+  mesh.name = 'chinaTerrain';
+
+  const root = new THREE.Group();
+  root.name = 'chinaTerrainRoot';
+  root.add(mesh);
+
+  // 海底托盘
+  const tray = new THREE.Mesh(
+    new THREE.BoxGeometry(CN.worldW + 1.2, 0.18, CN.worldD + 1.2),
+    new THREE.MeshStandardMaterial({ color: '#5f8798', roughness: 0.95, metalness: 0.05 }),
+  );
+  tray.position.y = heightToY(-120) - 0.12;
+  tray.receiveShadow = true;
+  root.add(tray);
+
+  const sampleY = (lon: number, lat: number): number => heightToY(chinaHeight(lon, lat));
+
+  return {
+    root,
+    mesh,
+    material,
+    heights,
+    sampleY,
+    dispose: () => {
+      geometry.dispose();
+      material.dispose();
+      (tray.material as THREE.Material).dispose();
+      tray.geometry.dispose();
+    },
+  };
+}
+
+export type TubeStyle = {
+  color: string;
+  radius: number;
+  tubularSegments?: number;
+  radialSegments?: number;
+  opacity?: number;
+  emissive?: string;
+  emissiveIntensity?: number;
+};
+
+/** 经纬折线 → 贴地 Tube */
+export function buildLonLatTube(
+  path: ReadonlyArray<readonly [number, number]>,
+  sampleY: (lon: number, lat: number) => number,
+  style: TubeStyle,
+  yLift = 0.04,
+): THREE.Mesh {
+  const pts: THREE.Vector3[] = [];
+  for (const [lon, lat] of path) {
+    const { x, z } = lonLatToXZ(lon, lat);
+    pts.push(new THREE.Vector3(x, sampleY(lon, lat) + yLift, z));
+  }
+  if (pts.length < 2) pts.push(pts[0]?.clone() ?? new THREE.Vector3(), new THREE.Vector3(0.1, 0, 0));
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+  const geometry = new THREE.TubeGeometry(
+    curve,
+    style.tubularSegments ?? Math.max(24, pts.length * 6),
+    style.radius,
+    style.radialSegments ?? 6,
+    false,
+  );
+  const material = new THREE.MeshStandardMaterial({
+    color: style.color,
+    roughness: 0.45,
+    metalness: 0.15,
+    transparent: (style.opacity ?? 1) < 1,
+    opacity: style.opacity ?? 1,
+    emissive: new THREE.Color(style.emissive ?? '#000000'),
+    emissiveIntensity: style.emissiveIntensity ?? 0,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.castShadow = true;
+  return mesh;
+}
+
+/** 两点间发光抛物弧（东数西算等） */
+export function buildGlowArc(
+  from: readonly [number, number],
+  to: readonly [number, number],
+  sampleY: (lon: number, lat: number) => number,
+  color: string,
+  height = 2.4,
+): THREE.Mesh {
+  const a = lonLatToXZ(from[0], from[1]);
+  const b = lonLatToXZ(to[0], to[1]);
+  const ya = sampleY(from[0], from[1]) + 0.08;
+  const yb = sampleY(to[0], to[1]) + 0.08;
+  const mid = new THREE.Vector3((a.x + b.x) * 0.5, Math.max(ya, yb) + height, (a.z + b.z) * 0.5);
+  const curve = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(a.x, ya, a.z),
+    mid,
+    new THREE.Vector3(b.x, yb, b.z),
+  );
+  const geometry = new THREE.TubeGeometry(curve, 48, 0.035, 5, false);
+  const material = new THREE.MeshStandardMaterial({
+    color,
+    emissive: color,
+    emissiveIntensity: 0.85,
+    roughness: 0.35,
+    metalness: 0.2,
+    transparent: true,
+    opacity: 0.92,
+  });
+  return new THREE.Mesh(geometry, material);
+}
+
+export function addWorldLights(scene: THREE.Scene, accent = '#fff2dd'): {
+  hemi: THREE.HemisphereLight;
+  key: THREE.DirectionalLight;
+  fill: THREE.DirectionalLight;
+  applyTheme: (dark: boolean) => void;
+} {
+  const hemi = new THREE.HemisphereLight('#e8f0f6', '#8a7a68', 0.55);
+  scene.add(hemi);
+  const key = new THREE.DirectionalLight(accent, 1.15);
+  key.position.set(8, 14, 6);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.camera.near = 1;
+  key.shadow.camera.far = 40;
+  key.shadow.camera.left = -16;
+  key.shadow.camera.right = 16;
+  key.shadow.camera.top = 14;
+  key.shadow.camera.bottom = -14;
+  scene.add(key);
+  const fill = new THREE.DirectionalLight('#b8d0e8', 0.35);
+  fill.position.set(-8, 6, -4);
+  scene.add(fill);
+
+  const applyTheme = (dark: boolean): void => {
+    hemi.intensity = dark ? 0.28 : 0.55;
+    key.intensity = dark ? 0.7 : 1.15;
+    fill.intensity = dark ? 0.22 : 0.35;
+    hemi.color.set(dark ? '#9aa8b8' : '#e8f0f6');
+    hemi.groundColor.set(dark ? '#2a2420' : '#8a7a68');
+  };
+  applyTheme(isDarkTheme());
+  return { hemi, key, fill, applyTheme };
+}
+
+export const DEFAULT_CAM = {
+  fov: 36,
+  near: 0.2,
+  far: 80,
+  dist: [10, 42] as const,
+  el: [18, 78] as const,
+  az: [-160, 160] as const,
+  pan: 10,
+  panMode: 'ground' as const,
+};
+
+export function poseAt(
+  lon: number,
+  lat: number,
+  sampleY: (lon: number, lat: number) => number,
+  opts?: { az?: number; el?: number; dist?: number; yLift?: number },
+): World3DPose {
+  const { x, z } = lonLatToXZ(lon, lat);
+  return {
+    target: new THREE.Vector3(x, sampleY(lon, lat) + (opts?.yLift ?? 0.2), z),
+    az: opts?.az ?? -35,
+    el: opts?.el ?? 48,
+    dist: opts?.dist ?? 22,
+  };
+}
+
+export function chinaOverviewPose(sampleY: (lon: number, lat: number) => number): World3DPose {
+  return poseAt(105, 35, sampleY, { az: -28, el: 52, dist: 30, yLift: 0.4 });
+}
+
+/** 标注辅助：经纬 → 屏幕 tag（防遮挡交给 labelLayer） */
+export function tagLonLat(
+  helper: {
+    scr: (p: THREE.Vector3) => { x: number; y: number; z: number } | null;
+    tag: (id: string, text: string, x: number, y: number, opts?: Record<string, unknown>) => number | null;
+  },
+  id: string,
+  text: string,
+  lon: number,
+  lat: number,
+  sampleY: (lon: number, lat: number) => number,
+  opts?: Record<string, unknown>,
+  yLift = 0.25,
+): void {
+  const { x, z } = lonLatToXZ(lon, lat);
+  const p = helper.scr(new THREE.Vector3(x, sampleY(lon, lat) + yLift, z));
+  if (p) helper.tag(id, text, p.x, p.y, opts);
+}
+
+export function disposeObject3D(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry) mesh.geometry.dispose();
+    const mats = mesh.material;
+    if (!mats) return;
+    for (const mat of Array.isArray(mats) ? mats : [mats]) {
+      const m = mat as THREE.Material & { map?: THREE.Texture; emissiveMap?: THREE.Texture };
+      m.map?.dispose();
+      m.emissiveMap?.dispose();
+      m.dispose();
+    }
+  });
+}
+
+export function clearGroup(group: THREE.Group): void {
+  while (group.children.length) {
+    const child = group.children.pop()!;
+    disposeObject3D(child);
+  }
+}
+
+/** 沿路径插值移动的小体（列车/水流指示） */
+export function pointOnLonLatPath(
+  path: ReadonlyArray<readonly [number, number]>,
+  t: number,
+  sampleY: (lon: number, lat: number) => number,
+  yLift = 0.1,
+): THREE.Vector3 {
+  if (path.length === 0) return new THREE.Vector3();
+  if (path.length === 1) {
+    const [lon, lat] = path[0];
+    const { x, z } = lonLatToXZ(lon, lat);
+    return new THREE.Vector3(x, sampleY(lon, lat) + yLift, z);
+  }
+  const u = clamp(t, 0, 1) * (path.length - 1);
+  const i = Math.floor(u);
+  const f = u - i;
+  const a = path[Math.min(i, path.length - 1)];
+  const b = path[Math.min(i + 1, path.length - 1)];
+  const lon = lerp(a[0], b[0], f);
+  const lat = lerp(a[1], b[1], f);
+  const { x, z } = lonLatToXZ(lon, lat);
+  return new THREE.Vector3(x, sampleY(lon, lat) + yLift, z);
+}
+
+/** 简易盒子建筑（工厂/温室） */
+export function makeBoxBuilding(
+  w: number,
+  h: number,
+  d: number,
+  color: string,
+  opts?: { emissive?: string; emissiveIntensity?: number },
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshStandardMaterial({
+      color,
+      roughness: 0.7,
+      metalness: 0.15,
+      emissive: new THREE.Color(opts?.emissive ?? '#000000'),
+      emissiveIntensity: opts?.emissiveIntensity ?? 0,
+    }),
+  );
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.position.y = h / 2;
+  return mesh;
+}

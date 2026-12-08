@@ -1,0 +1,57 @@
+.sc-stage {
+  min-height: 452px;
+}
+
+.sc-formula {
+  margin: 0;
+  padding: 8px 9px;
+  border-left: 3px solid var(--red);
+  border-radius: 0 7px 7px 0;
+  background: color-mix(in srgb, var(--red) 7%, var(--surface));
+  color: var(--ink-2);
+  font-family: var(--sans);
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.sc-convert {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 8px;
+  padding: 8px 9px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 8px;
+  background: var(--surface);
+  font-family: var(--sans);
+  font-size: 8.5px;
+}
+
+.sc-convert span {
+  color: var(--soft);
+}
+
+.sc-convert b {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.sc-measure {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sc-measure span {
+  padding: 4px 8px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+}
+
+.sc-measure b {
+  color: var(--red);
+  font-weight: 600;
+}

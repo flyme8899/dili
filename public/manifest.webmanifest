@@ -1,0 +1,28 @@
+{
+  "name": "粒子先生的地理小册",
+  "short_name": "地理小册",
+  "description": "人教版初中地理七、八年级四册 65 个可交互实验，支持离线使用。",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#fbf7ec",
+  "theme_color": "#fbf7ec",
+  "categories": ["education", "books"],
+  "icons": [
+    {
+      "src": "/assets/img/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/img/logo-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

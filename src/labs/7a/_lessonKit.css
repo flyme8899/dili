@@ -1,0 +1,305 @@
+/* 7a 共用纸面舞台原语：各课只补充自己的图形细节。 */
+
+.lv-stage {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 8px;
+  min-height: 440px;
+  padding: 4px 4px 8px;
+  user-select: none;
+  touch-action: none;
+}
+
+.lv-svg {
+  width: min(100%, 660px);
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 14px 20px rgba(60, 44, 24, 0.12));
+}
+
+.lv-svg text {
+  font-family: var(--hand, "LXGW WenKai Screen", "Kaiti SC", "STKaiti", "KaiTi", cursive);
+  paint-order: stroke;
+  stroke: rgba(251, 247, 236, 0.7);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+}
+
+.lv-stage.paused .lv-svg {
+  opacity: 0.42;
+  filter: drop-shadow(0 10px 16px rgba(60, 44, 24, 0.08)) blur(1px);
+}
+
+.mz-paper.is-custom .lv-stage {
+  min-height: 0;
+  padding: 0;
+  pointer-events: none;
+}
+
+.mz-paper.is-custom .lv-svg {
+  width: min(92vw, 780px);
+  filter: drop-shadow(0 22px 30px rgba(0, 0, 0, 0.22));
+}
+
+.mz-paper.is-custom .lv-legend,
+.mz-paper.is-custom .lv-hud,
+.mz-paper.is-custom .lv-toolbar {
+  display: none;
+}
+
+.lv-legend {
+  position: absolute;
+  z-index: 3;
+  top: 2px;
+  left: 4px;
+  display: grid;
+  gap: 3px;
+  padding: 7px 10px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  box-shadow: 0 4px 12px rgba(60, 44, 24, 0.06);
+  font-family: var(--sans);
+  font-size: 8.5px;
+  color: var(--soft);
+  pointer-events: none;
+}
+
+.lv-legend span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.lv-legend i {
+  width: 14px;
+  height: 0;
+  border-top: 2px solid var(--ink);
+}
+
+.lv-hud {
+  position: absolute;
+  z-index: 3;
+  right: 6px;
+  bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.lv-hud-card {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  box-shadow: 0 5px 14px rgba(60, 44, 24, 0.07);
+  font-family: var(--sans);
+  font-size: 8.5px;
+  color: var(--soft);
+}
+
+.lv-hud-card b {
+  color: var(--red);
+  font-family: var(--song);
+  font-size: 13px;
+}
+
+.lv-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  justify-content: center;
+  align-items: center;
+}
+
+.lv-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 25px;
+  padding: 2px 9px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 9px;
+  transition: 0.18s ease;
+}
+
+.lv-btn:hover {
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.lv-btn.on {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff8ec;
+}
+
+.lv-card {
+  padding: 9px 11px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: 0 4px 12px rgba(60, 44, 24, 0.06);
+}
+
+.lv-card h4 {
+  margin: 0 0 4px;
+  font-family: var(--song);
+  font-size: 12px;
+}
+
+.lv-card p {
+  margin: 0;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 9px;
+  line-height: 1.55;
+}
+
+.lv-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 999px;
+  background: var(--surface);
+  font-family: var(--sans);
+  font-size: 8.5px;
+  color: var(--soft);
+}
+
+.lv-meter {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--alt);
+}
+
+.lv-meter i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--red);
+}
+
+.lv-readouts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.lv-readout {
+  padding: 7px 8px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.lv-readout span {
+  display: block;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8px;
+}
+
+.lv-readout b {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--song);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.lv-readout b small {
+  margin-left: 2px;
+  font-family: var(--sans);
+  font-size: 8px;
+  color: var(--soft);
+}
+
+.lv-mono {
+  font-family: var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.lv-scroll {
+  display: grid;
+  gap: 7px;
+  max-height: 188px;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.lv-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 8px;
+  background: var(--surface);
+  text-align: left;
+  font-family: var(--sans);
+  font-size: 9px;
+  color: var(--soft);
+}
+
+.lv-option:hover {
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.lv-option.on {
+  border-color: var(--red);
+  background: color-mix(in srgb, var(--red) 9%, var(--surface));
+  color: var(--ink);
+}
+
+.lv-option.ok {
+  border-color: #3d7a4f;
+  background: color-mix(in srgb, #3d7a4f 10%, var(--surface));
+}
+
+.lv-option.no {
+  border-color: #b23a38;
+  background: color-mix(in srgb, #b23a38 9%, var(--surface));
+}
+
+.lv-option i {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--alt);
+  font-style: normal;
+  font-size: 8px;
+  color: var(--ink);
+}
+
+@media (max-width: 760px) {
+  .lv-stage {
+    min-height: 360px;
+  }
+
+  .lv-readouts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

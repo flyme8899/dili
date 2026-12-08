@@ -1,0 +1,74 @@
+.pp-stage {
+  min-height: 480px;
+}
+
+.pp-svg {
+  width: min(100%, 700px);
+}
+
+.pp-progress {
+  position: relative;
+  height: 7px;
+  margin-top: 7px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--alt);
+}
+
+.pp-progress i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #c9771a, #b23a38);
+}
+
+.pp-pyramid-legend {
+  display: grid;
+  gap: 4px;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+}
+
+.pp-pyramid-legend i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 5px;
+  border-radius: 2px;
+}
+
+.pp-pyramid-legend i.niger {
+  background: #b23a38;
+}
+
+.pp-pyramid-legend i.japan {
+  background: #2b67a3;
+}
+
+.pp-mini {
+  margin: 6px 0 0;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+  line-height: 1.55;
+}
+
+.pp-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  z-index: 4;
+  max-width: 88%;
+  margin: 0;
+  padding: 5px 12px;
+  transform: translateX(-50%);
+  border: 1px solid var(--paper-edge);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(60, 44, 24, 0.08);
+}

@@ -1,0 +1,154 @@
+.rot-stage {
+  gap: 6px;
+  min-height: 520px;
+}
+
+.rot-svg {
+  max-width: 680px;
+}
+
+.rot-clocks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.rot-clock {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 108px;
+  padding: 5px 8px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 3px 8px rgba(60, 44, 24, 0.05);
+}
+
+.rot-clock.day {
+  border-color: color-mix(in srgb, #e5b45a 60%, var(--paper-edge));
+}
+
+.rot-clock.night {
+  background: color-mix(in srgb, #2b3a5c 8%, var(--surface));
+}
+
+.rot-clock b {
+  display: block;
+  font-family: var(--song);
+  font-size: 10px;
+}
+
+.rot-clock span {
+  display: block;
+  font-family: var(--sans);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--red);
+}
+
+.rot-clock small {
+  display: block;
+  font-family: var(--sans);
+  font-size: 7.5px;
+  color: var(--soft);
+}
+
+.rot-clock-face {
+  flex: 0 0 auto;
+}
+
+.rot-clocks.compare .rot-clock {
+  min-width: 150px;
+}
+
+.rot-city-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.rot-city-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 999px;
+  font-family: var(--sans);
+  font-size: 8.5px;
+  color: var(--soft);
+  cursor: pointer;
+}
+
+.rot-city-toggle input {
+  display: none;
+}
+
+.rot-city-toggle i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  opacity: 0.4;
+}
+
+.rot-city-toggle:has(input:checked) {
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.rot-city-toggle:has(input:checked) i {
+  opacity: 1;
+}
+
+.rot-compare {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.rot-compare select {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 4px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 9px;
+}
+
+.rot-compare span {
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 9px;
+}
+
+.rot-diff {
+  margin: 7px 0 0;
+  font-family: var(--sans);
+  font-size: 9.5px;
+  color: var(--soft);
+}
+
+.rot-diff b {
+  color: var(--red);
+  font-size: 13px;
+}
+
+.rot-sun-buttons {
+  display: flex;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.rot-footer {
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+}

@@ -1,0 +1,324 @@
+/**
+ * `/antarctica` 星空极地对比·南极冰盖·科考站一年（Pattern B · Wave 2-C）
+ */
+import * as THREE from 'three';
+import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DLabelHelper } from '@/contracts/scene3d';
+import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { lonLatToVec3 } from '@/components/three/globeUtils';
+import { smoothstep, clamp, lerp } from '@/components/three/terrainUtils';
+import {
+  DEFAULT_CAM,
+  addWorldLights,
+  buildGlobeEarth,
+  buildStarPoints,
+  disposeObject3D,
+  isDarkTheme,
+  makeBoxBuilding,
+  numOf,
+  strOf,
+} from './_helpersC';
+
+export interface AntarcticaState extends BaseLab3DState {
+  sceneMode?: string;
+  month?: number;
+  stationId?: string;
+  siteLon?: number;
+  siteLat?: number;
+  seaIceYear?: number;
+}
+
+const EARTH_R = 1.52;
+
+const CHINA_STATIONS: ReadonlyArray<{ id: string; name: string; lon: number; lat: number }> = [
+  { id: 'greatwall', name: '长城站', lon: -58.96, lat: -62.22 },
+  { id: 'zhongshan', name: '中山站', lon: 76.37, lat: -69.37 },
+  { id: 'kunlun', name: '昆仑站', lon: 77.09, lat: -80.25 },
+  { id: 'taishan', name: '泰山站', lon: 76.58, lat: -73.85 },
+  { id: 'qinling', name: '秦岭站', lon: -76.19, lat: -74.82 },
+  { id: 'yellowriver', name: '黄河站', lon: 11.25, lat: 78.92 },
+];
+
+function antarcticaLandMask(lon: number, lat: number): boolean {
+  return lat < -60 && Math.abs(lon) < 180;
+}
+
+function iceHeight(lon: number, lat: number): number {
+  if (!antarcticaLandMask(lon, lat)) return -80;
+  const edge = smoothstep(-72, -62, lat);
+  return lerp(800, 3800, edge) + (Math.sin(lon * 0.08) * 0.5 + 0.5) * 400;
+}
+
+function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaState> {
+  const scene = new THREE.Scene();
+  const earthRoot = new THREE.Group();
+  const iceRoot = new THREE.Group();
+  const stationRoot = new THREE.Group();
+  scene.add(earthRoot, iceRoot, stationRoot);
+  iceRoot.visible = false;
+  stationRoot.visible = false;
+  stationRoot.position.set(8, 0, 0);
+
+  earthRoot.add(buildStarPoints(400, 40, 58));
+  const globe = buildGlobeEarth(host, EARTH_R);
+  earthRoot.add(globe.group);
+
+  const arcticIce = new THREE.Mesh(
+    new THREE.SphereGeometry(EARTH_R * 1.008, 48, 24, 0, Math.PI * 2, 0, 0.22),
+    new THREE.MeshStandardMaterial({ color: '#e8f4ff', transparent: true, opacity: 0.55, depthWrite: false }),
+  );
+  arcticIce.rotation.x = Math.PI;
+  earthRoot.add(arcticIce);
+
+  const antShelf = new THREE.Mesh(
+    new THREE.SphereGeometry(EARTH_R * 1.006, 32, 16, 0, Math.PI * 2, 0.72, 0.22),
+    new THREE.MeshStandardMaterial({ color: '#d0e8f8', transparent: true, opacity: 0.45, depthWrite: false }),
+  );
+  earthRoot.add(antShelf);
+
+  const lights = addWorldLights(scene, '#c0d8f0');
+  lights.key.intensity = 0.5;
+  scene.add(new THREE.AmbientLight('#283848', 0.38));
+  const icePlate = new THREE.Group();
+  iceRoot.add(icePlate);
+  const seg = 48;
+  const W = 22;
+  const D = 18;
+  const geo = new THREE.PlaneGeometry(W, D, seg, seg);
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const colors = new Float32Array(pos.count * 3);
+  const cIce = new THREE.Color('#e8f4fc');
+  const cRock = new THREE.Color('#8a98a8');
+  for (let i = 0; i < pos.count; i += 1) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    const lon = (x / W) * 60 - 30;
+    const lat = -72 - (z / D) * 16;
+    const h = iceHeight(lon, lat) * 0.0009;
+    pos.setY(i, h);
+    const t = smoothstep(1200, 3500, iceHeight(lon, lat));
+    const col = cIce.clone().lerp(cRock, t * 0.35);
+    colors[i * 3] = col.r;
+    colors[i * 3 + 1] = col.g;
+    colors[i * 3 + 2] = col.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  const iceMesh = new THREE.Mesh(
+    geo,
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.05 }),
+  );
+  iceMesh.rotation.x = -Math.PI / 2;
+  iceMesh.receiveShadow = true;
+  icePlate.add(iceMesh);
+
+  const stationMarkers: THREE.Mesh[] = [];
+  for (const st of CHINA_STATIONS) {
+    if (st.lat > 0) continue;
+    const pin = new THREE.Mesh(
+      new THREE.ConeGeometry(0.12, 0.35, 6),
+      new THREE.MeshStandardMaterial({ color: '#e85040', emissive: '#c03020', emissiveIntensity: 0.7 }),
+    );
+    const px = ((st.lon + 180) / 360) * W - W / 2;
+    const pz = ((st.lat + 90) / 180) * D - D / 2;
+    pin.position.set(px * 0.35, iceHeight(st.lon, st.lat) * 0.0009 + 0.2, pz * 0.35);
+    pin.userData.stationId = st.id;
+    icePlate.add(pin);
+    stationMarkers.push(pin);
+  }
+
+  const windCount = 120;
+  const windGeo = new THREE.BufferGeometry();
+  const windPos = new Float32Array(windCount * 3);
+  windGeo.setAttribute('position', new THREE.BufferAttribute(windPos, 3));
+  const wind = new THREE.Points(
+    windGeo,
+    new THREE.PointsMaterial({ color: '#c0e0ff', size: 0.08, transparent: true, opacity: 0.6, depthWrite: false }),
+  );
+  icePlate.add(wind);
+
+  const stationScene = new THREE.Group();
+  stationRoot.add(stationScene);
+  const plat = new THREE.Mesh(
+    new THREE.BoxGeometry(8, 0.15, 6),
+    new THREE.MeshStandardMaterial({ color: '#e8f0f8', roughness: 0.4 }),
+  );
+  plat.receiveShadow = true;
+  stationScene.add(plat);
+
+  const modules = makeBoxBuilding(1.2, 0.6, 0.8, '#d0e0f0');
+  modules.position.set(-1.5, 0, -1);
+  stationScene.add(modules);
+  const tower = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.08, 0.1, 2.2, 8),
+    new THREE.MeshStandardMaterial({ color: '#a0b0c0', metalness: 0.4 }),
+  );
+  tower.position.set(1.8, 1.1, 0.5);
+  stationScene.add(tower);
+
+  const sunOrb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.25, 16, 12),
+    new THREE.MeshStandardMaterial({ color: '#fff8d0', emissive: '#ffe080', emissiveIntensity: 1.2 }),
+  );
+  stationScene.add(sunOrb);
+
+  const auroraMat = new THREE.MeshBasicMaterial({
+    color: '#60ffa0',
+    transparent: true,
+    opacity: 0.35,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const aurora = new THREE.Mesh(new THREE.PlaneGeometry(7, 2.5), auroraMat);
+  aurora.position.set(0, 3.5, -2);
+  stationScene.add(aurora);
+
+  const penguinCount = 16;
+  const pengGeo = new THREE.ConeGeometry(0.06, 0.18, 5);
+  const pengMat = new THREE.MeshStandardMaterial({ color: '#1a1a28' });
+  const penguins = new THREE.InstancedMesh(pengGeo, pengMat, penguinCount);
+  stationScene.add(penguins);
+  const tmp = new THREE.Object3D();
+  for (let i = 0; i < penguinCount; i += 1) {
+    tmp.position.set(-2.5 + (i % 4) * 1.2, 0.12, 1 + Math.floor(i / 4) * 0.8);
+    tmp.updateMatrix();
+    penguins.setMatrixAt(i, tmp.matrix);
+  }
+
+  let themeDark = isDarkTheme();
+  let earthSpin = 0;
+  let windPhase = 0;
+  const resolveMode = (state: AntarcticaState, viewKey?: string): 'earth' | 'icecap' | 'station' => {
+    const v = viewKey ?? strOf(state, 'view', '');
+    if (v === 'earth' || v === 'icecap' || v === 'station') return v;
+    const m = strOf(state, 'sceneMode', 'earth');
+    return m === 'icecap' || m === 'station' ? m : 'earth';
+  };
+
+  const definition: ThemedWorld3DDefinition<AntarcticaState> = {
+    scene,
+    exposure: 0.88,
+    style: { bgTop: '#0a1420', bgBottom: '#1a2838' },
+    theme: { dark: { bgTop: '#060c14', bgBottom: '#101c28', exposure: 0.65 } },
+    cam: { ...DEFAULT_CAM, dist: [8, 50] as const, far: 110 },
+
+    poseKey(state) {
+      return `${resolveMode(state)}|${strOf(state, 'view', '')}|${numOf(state, 'month', 1)}`;
+    },
+
+    pose(state, viewKey) {
+      const mode = resolveMode(state, viewKey);
+      if (mode === 'station') {
+        return { target: new THREE.Vector3(8, 1.2, 0), az: 40, el: 26, dist: 10 };
+      }
+      if (mode === 'icecap') {
+        return { target: new THREE.Vector3(0, 0.8, 0), az: -35, el: 42, dist: 20 };
+      }
+      return { target: new THREE.Vector3(0, 0, 0), az: 0, el: -28, dist: 4.5 };
+    },
+
+    update(state, dt) {
+      const dark = isDarkTheme();
+      if (dark !== themeDark) {
+        themeDark = dark;
+        lights.applyTheme(dark);
+      }
+
+      const mode = resolveMode(state);
+      earthRoot.visible = mode === 'earth';
+      iceRoot.visible = mode === 'icecap';
+      stationRoot.visible = mode === 'station';
+
+      earthSpin += dt * 0.05;
+      globe.earth.rotation.y = earthSpin;
+
+      const iceYear = numOf(state, 'seaIceYear', 2010);
+      const iceFrac = clamp(1 - (iceYear - 1979) / 46 * 0.38, 0.42, 1);
+      (arcticIce.material as THREE.MeshStandardMaterial).opacity = 0.35 + iceFrac * 0.35;
+
+      const month = Math.max(1, Math.min(12, Math.round(numOf(state, 'month', 1))));
+      const sel = strOf(state, 'stationId', 'zhongshan');
+      for (const pin of stationMarkers) {
+        const on = pin.userData.stationId === sel;
+        (pin.material as THREE.MeshStandardMaterial).emissiveIntensity = on ? 1.2 : 0.35;
+        pin.scale.setScalar(on ? 1.3 : 1);
+      }
+
+      if (mode === 'icecap') {
+        windPhase += dt;
+        const sp = windGeo.getAttribute('position') as THREE.BufferAttribute;
+        for (let i = 0; i < windCount; i += 1) {
+          const a = (i / windCount) * Math.PI * 2 + windPhase * 0.8;
+          const r = 2 + (i % 7) * 0.4;
+          sp.setXYZ(i, Math.cos(a) * r, 0.5 + (i % 5) * 0.15, Math.sin(a) * r);
+        }
+        sp.needsUpdate = true;
+      }
+
+      if (mode === 'station') {
+        const summer = month >= 10 || month <= 2;
+        const winter = month >= 4 && month <= 8;
+        const dayT = (month / 12) * Math.PI * 2;
+        sunOrb.position.set(Math.cos(dayT) * 2.8, 0.8 + Math.sin(dayT) * 1.5, Math.sin(dayT) * 1.2);
+        sunOrb.visible = summer || month === 3 || month === 9;
+        aurora.visible = winter;
+        auroraMat.opacity = winter ? 0.25 + Math.sin(windPhase * 2) * 0.12 : 0;
+        penguins.visible = summer || month === 12;
+      }
+    },
+
+    labels(helper: World3DLabelHelper, state, alpha) {
+      const mode = resolveMode(state);
+      if (mode === 'station') {
+        const p = helper.scr(new THREE.Vector3(8, 2.8, 0));
+        if (p) helper.tag('st', `南极站 · ${Math.round(numOf(state, 'month', 1))} 月`, p.x, p.y, { key: '#e8f4fc', op: alpha });
+        return;
+      }
+      if (mode === 'icecap') {
+        const st = CHINA_STATIONS.find((s) => s.id === strOf(state, 'stationId', 'zhongshan'));
+        if (st && st.lat < 0) {
+          const px = ((st.lon + 180) / 360) * 22 - 11;
+          const pz = ((st.lat + 90) / 180) * 18 - 9;
+          const p = helper.scr(new THREE.Vector3(px * 0.35, 1.2, pz * 0.35));
+          if (p) helper.tag('pin', st.name, p.x, p.y, { key: '#e85040', size: 0.82, op: alpha });
+        }
+        return;
+      }
+      const v = new THREE.Vector3();
+      lonLatToVec3(0, -75, v, EARTH_R * 1.04);
+      let p = helper.scr(v);
+      if (p) helper.tag('ant', '南极大陆', p.x, p.y, { key: '#d0e8f8', size: 0.85, op: alpha });
+      lonLatToVec3(0, 85, v, EARTH_R * 1.04);
+      p = helper.scr(v);
+      if (p) helper.tag('arc', `北极海冰 ${Math.round(numOf(state, 'seaIceYear', 2010))}`, p.x, p.y, { key: '#e8f4ff', size: 0.78, op: alpha });
+    },
+
+    pick(raycaster, state, engine: LabEngine3DBridge<AntarcticaState>) {
+      if (resolveMode(state) !== 'icecap') return;
+      for (const pin of stationMarkers) {
+        if (raycaster.intersectObject(pin, false)[0]) {
+          engine.patchState?.({ stationId: pin.userData.stationId as string });
+        }
+      }
+    },
+
+    dispose() {
+      globe.dispose();
+      geo.dispose();
+      (iceMesh.material as THREE.Material).dispose();
+      windGeo.dispose();
+      (wind.material as THREE.Material).dispose();
+      pengGeo.dispose();
+      pengMat.dispose();
+      auroraMat.dispose();
+      aurora.geometry.dispose();
+      disposeObject3D(earthRoot);
+      disposeObject3D(iceRoot);
+      disposeObject3D(stationRoot);
+    },
+  };
+
+  return definition;
+}
+
+const module = createWorldSceneModule<AntarcticaState>(buildWorld);
+export default module as unknown as Scene3DModule<BaseLab3DState>;

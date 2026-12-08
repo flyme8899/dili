@@ -1,0 +1,141 @@
+.so-stage {
+  min-height: 470px;
+}
+
+.so-svg {
+  max-width: 700px;
+}
+
+.so-mini-legend {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 244, 214, 0.25);
+  border-radius: 8px;
+  background: rgba(13, 20, 36, 0.72);
+  color: #cbd6e6;
+  font-family: var(--sans);
+  font-size: 8.5px;
+}
+
+.so-mini-legend span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.so-mini-legend i {
+  width: 12px;
+  height: 2px;
+}
+
+.so-hint {
+  margin: 6px 0 0;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 9px;
+  line-height: 1.55;
+}
+
+.so-tray-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.so-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+}
+
+.so-chip i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.so-chip.on {
+  border-color: var(--gold);
+  color: var(--ink);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold) 30%, transparent);
+}
+
+.so-chip:disabled {
+  opacity: 0.35;
+}
+
+.so-slot-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.so-slot-btn {
+  min-height: 24px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8px;
+}
+
+.so-slot-btn.ready {
+  border-color: var(--gold);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.so-law-list {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.so-law-list span {
+  padding: 5px 7px;
+  border-left: 3px solid var(--red);
+  background: var(--alt);
+  font-family: var(--sans);
+  font-size: 9px;
+  color: var(--soft);
+}
+
+.so-law-list b {
+  color: var(--ink);
+  margin-right: 5px;
+}
+
+.so-footer-chip {
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+}
+
+.so-slot {
+  cursor: pointer;
+}
+
+.so-tray {
+  cursor: grab;
+}
+
+.so-tray.on rect {
+  filter: drop-shadow(0 0 5px rgba(229, 180, 90, 0.8));
+}
+
+.so-tray.used {
+  cursor: default;
+}

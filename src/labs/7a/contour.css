@@ -1,0 +1,300 @@
+/* /contour 一座小岛：2D 等高线舞台、剖面、控制台与放大镜 */
+
+.ct-shell {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  padding: 10px 2px 12px;
+}
+
+.ct-map-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 380px;
+  border: 1px solid rgba(120, 100, 72, 0.28);
+  border-radius: 5px;
+  background: #fbf7ec;
+  box-shadow:
+    0 1px 1px rgba(70, 52, 30, 0.08),
+    4px 8px 14px -8px rgba(70, 52, 30, 0.28),
+    14px 22px 40px -24px rgba(70, 52, 30, 0.35);
+  overflow: hidden;
+  rotate: -0.25deg;
+}
+
+.ct-map {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.ct-map.dragging {
+  cursor: grabbing;
+}
+
+.ct-shell.paused .ct-map {
+  cursor: default;
+}
+
+.ct-corner-note {
+  position: absolute;
+  left: 9px;
+  bottom: 8px;
+  max-width: calc(100% - 120px);
+  padding: 2px 7px;
+  border: 1px solid rgba(120, 100, 72, 0.2);
+  border-radius: 3px;
+  background: rgba(255, 253, 246, 0.82);
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+.ct-profile {
+  display: block;
+  flex: none;
+  width: 100%;
+  height: 116px;
+  border: 1px solid rgba(120, 100, 72, 0.2);
+  border-radius: 4px;
+  background: rgba(255, 253, 246, 0.6);
+  rotate: 0.15deg;
+}
+
+.ct-flag-readouts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.ct-part-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ct-part-cards button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 9px;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.ct-part-cards button i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--pc);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--pc) 18%, transparent);
+}
+
+.ct-part-cards button b {
+  font-weight: 500;
+}
+
+.ct-part-cards button:hover,
+.ct-part-cards button.on {
+  border-color: color-mix(in srgb, var(--pc) 55%, transparent);
+  background: color-mix(in srgb, var(--pc) 9%, var(--surface));
+  color: var(--ink);
+}
+
+.ct-part-hint {
+  margin: 2px 0 0;
+  padding: 7px 8px;
+  border-left: 2px solid var(--paper-edge);
+  background: color-mix(in srgb, var(--paper) 70%, transparent);
+  color: var(--soft);
+  font-size: 9.5px;
+  line-height: 1.55;
+}
+
+.ct-part-hint b {
+  margin-right: 5px;
+}
+
+.ct-band-legend {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 6px;
+  margin: 0 0 14px;
+}
+
+.ct-band-legend div {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 20px;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8px;
+}
+
+.ct-band-legend div.on {
+  border-color: var(--paper-edge);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.ct-band-legend i {
+  flex: none;
+  width: 13px;
+  height: 11px;
+  border: 1px solid rgba(47, 38, 30, 0.22);
+  border-radius: 2px;
+}
+
+.ct-route-readouts {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 16px;
+}
+
+.ct-route-readouts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--paper-edge);
+  border-left: 3px solid var(--rc);
+  border-radius: 3px;
+  background: var(--paper);
+  font-family: var(--sans);
+  font-size: 8.5px;
+}
+
+.ct-route-readouts b {
+  color: var(--rc);
+  font-weight: 600;
+}
+
+.ct-route-readouts span {
+  color: var(--soft);
+}
+
+.ct-mark-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 7px;
+}
+
+.ct-mark-tabs button {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--soft);
+  font-family: var(--song);
+  font-size: 10px;
+}
+
+.ct-mark-tabs button.on {
+  border-color: var(--red);
+  background: var(--red);
+  color: #fff9ec;
+}
+
+.ct-quiz-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ct-quiz-nav button {
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+}
+
+.ct-quiz-nav button:hover:not(:disabled) {
+  color: var(--bc);
+}
+
+.ct-quiz-nav button:disabled {
+  opacity: 0.4;
+}
+
+.ct-zoom {
+  z-index: 130;
+}
+
+.ct-zoom-stage {
+  position: relative;
+  z-index: 1;
+  width: min(94vw, 1040px);
+  height: min(76vh, 820px);
+  display: flex;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow: 0 30px 80px -22px rgba(0, 0, 0, 0.8);
+}
+
+.ct-zoom-stage .ct-shell {
+  flex: 1;
+  padding: 0;
+}
+
+.ct-zoom-stage .ct-map-wrap {
+  min-height: 0;
+}
+
+.ct-zoom-stage .ct-profile {
+  height: min(15vh, 132px);
+}
+
+@media (max-width: 900px) {
+  .ct-shell {
+    padding-top: 4px;
+  }
+  .ct-map-wrap {
+    min-height: 360px;
+  }
+  .ct-profile {
+    height: 100px;
+  }
+}
+
+@media (max-width: 760px) {
+  .ct-map-wrap {
+    min-height: 320px;
+  }
+  .ct-profile {
+    height: 88px;
+  }
+  .ct-corner-note {
+    font-size: 7.5px;
+  }
+  .ct-zoom-stage {
+    width: 96vw;
+    height: 72vh;
+    padding: 6px;
+  }
+  .ct-zoom-stage .ct-profile {
+    height: 82px;
+  }
+}

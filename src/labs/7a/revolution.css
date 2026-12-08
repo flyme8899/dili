@@ -1,0 +1,13 @@
+.rv-stage {
+  min-height: 470px;
+}
+
+.rv-svg {
+  max-width: 690px;
+}
+
+.rv-footer {
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8.5px;
+}
