@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   DEFAULT_CAM,
   addWorldLights,
@@ -248,7 +248,23 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NorthState
       const lp = hit.point.clone();
       terrain.root.worldToLocal(lp);
       const { lon, lat } = xzToLonLat(lp.x, lp.z);
-      if (inNorth(lon, lat)) engine.patchState?.({ cityCompare: 'jinan' });
+      if (!inNorth(lon, lat)) return;
+      const cities: Array<{ key: string; lon: number; lat: number }> = [
+        { key: 'qiqihaer', lon: 123.9, lat: 47.35 },
+        { key: 'jinan', lon: 117.0, lat: 36.65 },
+        { key: 'yanan', lon: 109.5, lat: 36.6 },
+      ];
+      let best = cities[1]!;
+      let bestDist = Number.POSITIVE_INFINITY;
+      for (const city of cities) {
+        const d = Math.hypot(city.lon - lon, city.lat - lat);
+        if (d < bestDist) {
+          bestDist = d;
+          best = city;
+        }
+      }
+      engine.patchState?.({ cityCompare: best.key });
+      engine.pickAt3d?.(lon, lat, best.key);
     },
 
     dispose() {
@@ -262,6 +278,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NorthState
       (spray.material as THREE.Material).dispose();
       disposeObject3D(mapRoot);
       disposeObject3D(fieldRoot);
+      releaseWorldResources(scene);
     },
   };
 

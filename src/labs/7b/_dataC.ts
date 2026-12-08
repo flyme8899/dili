@@ -81,6 +81,15 @@ export function savannaGrassColor(month: number): string {
   return '#9a9848';
 }
 
+/** 学生读数卡用：干湿季草场物候（不展示 HEX 色码） */
+export function savannaGrassPhenology(month: number): string {
+  const m = Math.round(month);
+  if (m >= 4 && m <= 5) return '干季末期·草场枯黄';
+  if (m >= 11 || m <= 2) return '湿季·牧草繁茂';
+  if (m >= 6 && m <= 10) return '干季·迁徙寻水草';
+  return '季过渡·半绿半黄';
+}
+
 export function africaElev(lon: number, lat: number): number {
   let h = 400;
   h += smoothstep(-12, 4, lat) * smoothstep(18, 8, lat) * 600;
@@ -224,7 +233,7 @@ export const CHINA_STATIONS = [
   { id: 'zhongshan', name: '中山站', lon: 76.37, lat: -69.37 },
   { id: 'kunlun', name: '昆仑站', lon: 77.09, lat: -80.25 },
   { id: 'taishan', name: '泰山站', lon: 76.58, lat: -73.85 },
-  { id: 'qinling', name: '秦岭站', lon: -76.19, lat: -74.82 },
+  { id: 'qinling', name: '秦岭站', lon: 163.71, lat: -74.93 },
   { id: 'yellowriver', name: '黄河站', lon: 11.25, lat: 78.92 },
 ] as const;
 

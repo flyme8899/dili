@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { geoOrthographic, geoPath } from 'd3-geo';
+import { geoCircle, geoOrthographic, geoPath } from 'd3-geo';
 import { feature } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
 import land110m from 'world-atlas/land-110m.json';
@@ -116,9 +116,11 @@ const readExtra = (state: Parameters<typeof numOf>[0]): RotationExtra => {
 const pad = (value: number): string => String(Math.floor(value)).padStart(2, '0');
 const localHour = (hourUtc: number, zone: number): number => ((hourUtc + zone) % 24 + 24) % 24;
 const clockText = (hour: number): string => `${pad(hour)}:${pad((hour % 1) * 60)}`;
-const isDay = (hourUtc: number, zone: number): boolean => {
-  const local = localHour(hourUtc, zone);
-  return local >= 6 && local < 18;
+const isDay = (hourUtc: number, city: City): boolean => {
+  const subsolar = ((12 - hourUtc) * 15 + 540) % 360 - 180;
+  const hourAngle = (((city.lon - subsolar + 540) % 360) - 180) * (Math.PI / 180);
+  const lat = city.lat * (Math.PI / 180);
+  return Math.cos(lat) * Math.cos(hourAngle) > 0;
 };
 
 function ClockFace({ hour, color, size = 44 }: { hour: number; color: string; size?: number }) {
@@ -163,24 +165,28 @@ function EarthSvg({
   const cy = 206;
   const radius = 148;
   const subsolar = ((12 - extra.hourUtc) * 15 + 540) % 360 - 180;
+  const antiSolar = ((subsolar + 540) % 360) - 180;
   const projection = useMemo(
     () =>
       geoOrthographic()
-        .rotate([20, -16])
+        .rotate([20 + (extra.hourUtc - 8) * 15, -16])
         .translate([cx, cy])
         .scale(radius)
         .clipAngle(90),
-    [cx, cy, radius],
+    [cx, cy, radius, extra.hourUtc],
   );
   const landPath = useMemo(() => geoPath(projection)(land) ?? '', [projection]);
+  const nightPath = useMemo(() => {
+    const night = geoCircle().center([antiSolar, 0]).radius(90)();
+    return geoPath(projection)(night) ?? '';
+  }, [antiSolar, projection]);
   const sunPoint = projection([subsolar, 0]);
-  const antiPoint = projection([((subsolar + 540) % 360) - 180, 0]);
+  const antiPoint = projection([antiSolar, 0]);
   const sunAngleRad = sunPoint
     ? Math.atan2(sunPoint[1] - cy, sunPoint[0] - cx)
     : antiPoint
       ? Math.atan2(antiPoint[1] - cy, antiPoint[0] - cx) + Math.PI
       : Math.PI;
-  const sunAngle = (sunAngleRad * 180) / Math.PI;
   const sunX = cx + Math.cos(sunAngleRad) * (radius + 64);
   const sunY = cy + Math.sin(sunAngleRad) * (radius + 64);
   const shown = cityFilter ?? extra.cities;
@@ -233,9 +239,9 @@ function EarthSvg({
         <path d={landPath} fill="#d9cdaa" stroke="#6f6150" strokeWidth="0.7" />
         <ellipse cx={cx - 40} cy={cy - 70} rx="54" ry="28" fill="#fffdf6" opacity="0.12" />
         {extra.showTerminator ? (
-          <g transform={`rotate(${sunAngle} ${cx} ${cy})`}>
-            <rect x={cx - radius * 1.2} y={cy - radius * 1.2} width={radius * 1.2} height={radius * 2.4} fill="url(#rot-night)" />
-            <line x1={cx} y1={cy - radius} x2={cx} y2={cy + radius} stroke="#b23a38" strokeWidth="1.6" strokeDasharray="5 4" />
+          <g>
+            <path d={nightPath} fill="url(#rot-night)" />
+            <path d={nightPath} fill="none" stroke="#b23a38" strokeWidth="1.4" strokeDasharray="5 4" />
           </g>
         ) : null}
         <g opacity="0.26">
@@ -252,7 +258,7 @@ function EarthSvg({
           if (!point) return null;
           const distance = Math.hypot(point[0] - cx, point[1] - cy);
           if (distance > radius - 2) return null;
-          const day = isDay(extra.hourUtc, city.zone);
+          const day = isDay(extra.hourUtc, city);
           return (
             <g key={city.name}>
               <circle cx={point[0]} cy={point[1]} r="4" fill={day ? '#e5b45a' : '#3b5f9c'} stroke="#fff8e8" strokeWidth="1" />
@@ -316,7 +322,7 @@ function CityClocks({ hourUtc, cities, step }: { hourUtc: number; cities: readon
     <div className={`rot-clocks${step === 2 ? ' compare' : ''}`}>
       {list.map((city) => {
         const local = localHour(hourUtc, city.zone);
-        const day = isDay(hourUtc, city.zone);
+        const day = isDay(hourUtc, city);
         return (
           <div key={city.name} className={`rot-clock${day ? ' day' : ' night'}`}>
             <ClockFace hour={local} color={city.color} />
@@ -408,7 +414,7 @@ export default function RotationLab() {
             onChange={(value) => patch({ hourUtc: value })}
           />
           {state.step === 0 ? (
-            <ToggleSwitch checked={extra.spin} onChange={(checked) => patch({ spin: checked })} label="自动转动" hint="地球自西向东，一圈 24 小时" />
+            <ToggleSwitch checked={Boolean(state.spin)} onChange={() => runtime.engine.toggleSpin?.()} label="自动转动" hint="地球自西向东，一圈 24 小时" />
           ) : null}
           {state.step === 1 ? (
             <ToggleSwitch checked={extra.showTerminator} onChange={(checked) => patch({ showTerminator: checked })} label="显示晨昏线" hint="昼夜半球的分界线" />
@@ -475,7 +481,9 @@ export default function RotationLab() {
       }
       notes={notes}
       stageFooter={<span className="rot-footer">{state.step === 3 ? '五城同刻' : '自西向东 · 24 小时'}</span>}
-      onTogglePlay={() => patch({ spin: !extra.spin })}
+      onTogglePlay={() => runtime.engine.toggleSpin?.()}
+      playActive={Boolean(state.spin)}
+      playLabels={['转一转', '停一停']}
       zoomTitle="此刻，世界几点了？ · 矢量放大"
       theaterState={{ ...runtime.displayState, legend: LEGENDS[state.step] ?? LEGENDS[0] }}
     />

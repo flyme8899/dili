@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   H_EXAG_15,
   H_EXAG_32,
@@ -67,6 +67,8 @@ function buildTerrainMesh(exag: number): THREE.Mesh {
     cols,
     rows,
   );
+  // 先把平面放平（法线朝 +Y），再写高程；否则高程会被后面的 rotateX 甩到 -Z，地形竖成墙 / 首帧塌成细带
+  geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
   const cx = (seaToX(lon0) + seaToX(lon1)) / 2;
@@ -75,7 +77,7 @@ function buildTerrainMesh(exag: number): THREE.Mesh {
   const gd = seaToZ(lat0) - seaToZ(lat1);
   for (let i = 0; i < pos.count; i += 1) {
     const px = pos.getX(i);
-    const pz = pos.getY(i);
+    const pz = pos.getZ(i);
     const lx = cx + px;
     const lz = cz + pz;
     const lon = seaLon(lx);
@@ -89,7 +91,6 @@ function buildTerrainMesh(exag: number): THREE.Mesh {
     colors[i * 3 + 2] = c.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.rotateX(-Math.PI / 2);
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(
     geo,
@@ -106,6 +107,7 @@ function heightAt(lon: number, lat: number, exag: number): number {
 }
 
 function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaState> {
+  const host = _host;
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog('#dfe7ea', 300, 900);
   const hemi = new THREE.HemisphereLight(0xd4e4f0, 0x8f8470, 0.85);
@@ -180,7 +182,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
     false,
     'centripetal',
   );
-  const ships: Array<{ mesh: THREE.Group; curve: THREE.CatmullRomCurve3; t: number; speed: number }> = [];
+  const ships: Array<{ mesh: THREE.Group; curve: THREE.CatmullRomCurve3; route: 'malacca' | 'sunda'; t: number; speed: number }> = [];
   for (let i = 0; i < 8; i += 1) {
     const g = new THREE.Group();
     const hull = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.35, 0.5), new THREE.MeshStandardMaterial({ color: '#2f4a6b' }));
@@ -191,6 +193,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
     ships.push({
       mesh: g,
       curve: i % 2 === 0 ? malaccaCurve : sundaCurve,
+      route: i % 2 === 0 ? 'malacca' : 'sunda',
       t: i / 8,
       speed: i % 2 === 0 ? 0.012 : 0.018,
     });
@@ -224,16 +227,102 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
     clouds.push(cloud);
   }
 
-  const riverMat = new THREE.MeshBasicMaterial({ color: '#2f79c2', transparent: true, opacity: 0.85 });
+  // 河流：与 2D 的 river 字段对齐（以前只有一条“湄公河”，且错用了铁路线点）
+  const RIVER_PATHS: Record<string, ReadonlyArray<readonly [number, number]>> = {
+    mekong: [
+      [99.5, 25.5],
+      [100.5, 23.5],
+      [101.5, 21.5],
+      [102.2, 20.0],
+      [102.6, 18.0],
+      [103.5, 16.5],
+      [104.5, 14.5],
+      [105.2, 12.5],
+      [104.9, 11.5],
+      [105.5, 10.5],
+      [106.2, 9.8],
+    ],
+    chao: [
+      [99.5, 18.5],
+      [100.1, 17.5],
+      [100.5, 16.2],
+      [100.6, 15.0],
+      [100.5, 13.8],
+    ],
+    red: [
+      [103.0, 22.6],
+      [104.5, 22.2],
+      [105.2, 21.6],
+      [105.8, 21.0],
+      [106.3, 20.4],
+    ],
+    irawaddy: [
+      [97.2, 24.5],
+      [96.6, 22.5],
+      [96.0, 20.5],
+      [95.3, 18.5],
+      [95.8, 16.8],
+      [95.2, 15.8],
+    ],
+    kelang: [
+      [101.3, 3.6],
+      [101.55, 3.3],
+      [101.75, 3.1],
+    ],
+  };
+  const RIVER_ZH: Record<string, string> = {
+    mekong: '湄公河',
+    chao: '湄南河',
+    red: '红河',
+    irawaddy: '伊洛瓦底江',
+    kelang: '巴生河',
+  };
   const rivers = new THREE.Group();
   scene.add(rivers);
-  const mekongPts = RAIL_PTS.map(([lon, lat]) => new THREE.Vector3(seaToX(lon), heightAt(lon, lat, H_EXAG_15) + 0.05, seaToZ(lat)));
-  rivers.add(
-    new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(mekongPts, false, 'centripetal'), 120, 0.12, 6, false),
-      riverMat,
-    ),
-  );
+  const riverMeshes: Record<string, THREE.Mesh> = {};
+  for (const [key, pts] of Object.entries(RIVER_PATHS)) {
+    const mat = new THREE.MeshBasicMaterial({ color: '#2f79c2', transparent: true, opacity: 0.85 });
+    const curve = new THREE.CatmullRomCurve3(
+      pts.map(([lon, lat]) => new THREE.Vector3(seaToX(lon), heightAt(lon, lat, H_EXAG_15) + 0.05, seaToZ(lat))),
+      false,
+      'centripetal',
+    );
+    const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 120, 0.12, 6, false), mat);
+    mesh.userData.river = key;
+    rivers.add(mesh);
+    riverMeshes[key] = mesh;
+  }
+
+  // 作物（2D 的 crop：rice / rubber / oil）：中南半岛上的小片农田色块
+  const CROP_ZH: Record<string, string> = { rice: '水稻', rubber: '橡胶', oil: '油棕' };
+  const CROP_COLOR: Record<string, string> = { rice: '#8fc85a', rubber: '#2f6b3f', oil: '#c98a2e' };
+  const CROP_SPOTS: ReadonlyArray<readonly [number, number]> = [
+    [100.5, 15.5],
+    [101.2, 14.2],
+    [102.8, 15.2],
+    [103.5, 13.5],
+    [105.5, 16.5],
+    [105.2, 18.2],
+    [104.2, 20.3],
+    [98.5, 17.5],
+    [99.2, 15.8],
+    [101.8, 12.2],
+    [103.0, 11.8],
+    [106.5, 14.2],
+  ];
+  const cropMat = new THREE.MeshStandardMaterial({ color: CROP_COLOR.rice, roughness: 0.9 });
+  const cropGeo = new THREE.PlaneGeometry(1.8, 1.3);
+  const cropGroup = new THREE.Group();
+  const cropPatches: THREE.Mesh[] = [];
+  for (const [lon, lat] of CROP_SPOTS) {
+    const patch = new THREE.Mesh(cropGeo, cropMat);
+    patch.rotation.x = -Math.PI / 2;
+    patch.userData.lon = lon;
+    patch.userData.lat = lat;
+    cropGroup.add(patch);
+    cropPatches.push(patch);
+  }
+  scene.add(cropGroup);
 
   const sliceGroup = new THREE.Group();
   sliceGroup.visible = false;
@@ -275,6 +364,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
 
   let terrainExag = H_EXAG_15;
   let targetExag = H_EXAG_15;
+  let lastRebuildExag = H_EXAG_15;
   let clipBlend = 0;
   let trainT = 0.35;
   let lastStep = -1;
@@ -300,6 +390,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
     clipPlane.constant = zCut + blend * 0.01;
     clipPlane.normal.set(0, 0, -1);
     sliceGroup.visible = blend > 0.02;
+    // 只在真正剖切时才开局部剖剪，否则会把 16°N 以南的整片地形误裁掉
+    host.renderer.localClippingEnabled = blend > 0.01;
   };
 
   const seaPose = (state: MalaccaState, view: string): { target: THREE.Vector3; az: number; el: number; dist: number } => {
@@ -352,8 +444,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
     },
     poseKey(state) {
       const step = numOf(state, 'step', 0);
-      if (step === 0) return `${state.country ?? ''}`;
-      if (step === 2) return `${state.view}|${state.view === 'cut' ? numOf(state, 'secLat', 16).toFixed(1) : ''}|${state.city ?? ''}`;
+      // 不含 secLat（连续滑块）：拖剖切纬度不应把相机拽回预设机位
+      if (step === 0) return `0|${state.view ?? ''}|${state.country ?? ''}`;
+      if (step === 2) return `${state.view}|${state.city ?? ''}`;
       if (step === 3 && state.view === 'train') return 'train';
       return `${step}|${state.view ?? ''}`;
     },
@@ -366,7 +459,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
       }
       targetExag = step === 2 ? H_EXAG_32 : H_EXAG_15;
       terrainExag += (targetExag - terrainExag) * Math.min(1, dt * 2.5);
-      rebuildTerrainHeights(terrainExag);
+      if (Math.abs(lastRebuildExag - terrainExag) > 1e-3) {
+        rebuildTerrainHeights(terrainExag);
+        lastRebuildExag = terrainExag;
+      }
 
       const secLat = numOf(state, 'secLat', 16);
       const wantCut = step === 2 && strOf(state, 'view', '') === 'cut';
@@ -377,9 +473,44 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
       shipGroup.visible = step === 0;
       windGeo.visible = step === 1;
       cloudGroup.visible = step === 1;
+      cropGroup.visible = step === 1;
       rivers.visible = step === 2 || step === 3;
       railLine.visible = step === 3;
       train.visible = step === 3;
+
+      // 2D 的 view1：步骤 0 选航线（malacca / sunda），步骤 1 选天气（noon / storm）
+      const view1 = strOf(state, 'view1', '');
+      if (shipGroup.visible) {
+        for (const s of ships) s.mesh.visible = !view1 || view1 === s.route;
+      }
+      if (cloudGroup.visible) {
+        const storm = view1 === 'storm';
+        for (let i = 0; i < clouds.length; i += 1) {
+          const cloud = clouds[i];
+          const material = cloud.material as THREE.MeshStandardMaterial;
+          cloud.scale.setScalar(storm ? 1.55 : 1);
+          material.opacity = storm ? 0.92 : 0.75;
+          material.color.set(storm ? '#b9c2cc' : '#e9edf1');
+        }
+      }
+      if (cropGroup.visible) {
+        const crop = strOf(state, 'crop', 'rice');
+        cropMat.color.set(CROP_COLOR[crop] ?? CROP_COLOR.rice);
+        for (const patch of cropPatches) {
+          const lon = patch.userData.lon as number;
+          const lat = patch.userData.lat as number;
+          patch.position.set(seaToX(lon), heightAt(lon, lat, terrainExag) + 0.08, seaToZ(lat));
+        }
+      }
+      if (rivers.visible) {
+        const river = strOf(state, 'river', 'mekong');
+        for (const [key, mesh] of Object.entries(riverMeshes)) {
+          const material = mesh.material as THREE.MeshBasicMaterial;
+          const on = !river || key === river;
+          material.opacity = on ? 0.9 : 0.28;
+          material.color.set(on ? '#2f79c2' : '#7fa9c9');
+        }
+      }
 
       const sel = strOf(state, 'country', '');
       for (const [code, mesh] of Object.entries(countryMeshes)) {
@@ -427,7 +558,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
           clouds[i].position.y = 4.5 + Math.sin(elapsed * 0.5 + i) * 0.5;
         }
       }
-
       if (step === 2) {
         for (let i = 0; i < cities.length; i += 1) {
           const cm = CITY_MARKERS[i];
@@ -485,6 +615,16 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
         );
         const cb = helper.scr(clouds[1]?.position.clone().add(new THREE.Vector3(0, 5.6, 0)) ?? new THREE.Vector3());
         if (cb) helper.tag('cb', '积雨云：午后的对流雨', cb.x, cb.y, { size: 0.8, op: alpha });
+        const crop = strOf(state, 'crop', 'rice');
+        const view1 = strOf(state, 'view1', '');
+        const cropAt = helper.scr(new THREE.Vector3(seaToX(100.5), heightAt(100.5, 15.5, exag) + 1.2, seaToZ(15.5)));
+        if (cropAt) {
+          helper.tag('crop', `作物：${CROP_ZH[crop] ?? CROP_ZH.rice}（${view1 === 'storm' ? '午后对流雨' : '热带雨林气候'}）`, cropAt.x, cropAt.y, {
+            key: CROP_COLOR[crop] ?? CROP_COLOR.rice,
+            size: 0.82,
+            op: alpha,
+          });
+        }
       }
       if (step === 2) {
         helper.tag('ve', '高度放大了 32 倍', helper.VW * (helper.VW > 760 ? 0.3 : 0.5), helper.VH - helper.fs * 3.2, {
@@ -501,6 +641,12 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
               op: alpha * clipBlend,
             });
           }
+        }
+        const river = strOf(state, 'river', '');
+        if (river && RIVER_PATHS[river]) {
+          const mid = RIVER_PATHS[river][Math.floor(RIVER_PATHS[river].length / 2)];
+          const at = scr(mid[0], mid[1]);
+          if (at) helper.tag('river', RIVER_ZH[river] ?? river, at.x, at.y, { key: '#2f79c2', size: 0.82, op: alpha });
         }
         for (const cm of CITY_MARKERS) {
           if (clipBlend > 0.5 && cm.at[1] < numOf(state, 'secLat', 16)) continue;
@@ -535,6 +681,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
       return (step === 0 || step === 2) && raycaster.intersectObject(terrain, false).length > 0;
     },
     dispose() {
+      host.renderer.localClippingEnabled = false;
       terrain.geometry.dispose();
       (terrain.material as THREE.Material).dispose();
       ocean.geometry.dispose();
@@ -550,8 +697,11 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
         if (m.geometry) m.geometry.dispose();
         if (m.material) (m.material as THREE.Material).dispose();
       });
+      cropGeo.dispose();
+      cropMat.dispose();
       railLine.geometry.dispose();
       (railLine.material as THREE.Material).dispose();
+      releaseWorldResources(scene);
     },
   };
 }

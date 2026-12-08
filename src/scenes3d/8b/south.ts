@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   DEFAULT_CAM,
   addWorldLights,
@@ -18,6 +18,7 @@ import {
   strOf,
   tagLonLat,
   tickDujiangyanFlow,
+  xzToLonLat,
 } from './_helpersB';
 
 export interface SouthState extends BaseLab3DState {
@@ -150,7 +151,15 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SouthState
     cam: DEFAULT_CAM,
 
     poseKey(state) {
-      return `${resolveSceneMode(state, 'sceneMode', state.view, SOUTH_MODES, 'southMap')}|${numOf(state, 'month', 7)}`;
+      const mode = resolveSceneMode(state, 'sceneMode', state.view, SOUTH_MODES, 'southMap');
+      const month = numOf(state, 'month', 7);
+      if (mode === 'southMap') {
+        return `${mode}|${month}|${strOf(state, 'landformType', 'basin')}`;
+      }
+      if (mode === 'fishRiceYear') {
+        return `${mode}|${month}|${strOf(state, 'cropCalendar', 'all')}`;
+      }
+      return `${mode}|${month}`;
     },
 
     pose(state, viewKey) {
@@ -190,16 +199,29 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SouthState
       }
 
       if (fishRoot.visible) {
+        const crop = strOf(state, 'cropCalendar', 'all');
         const col = paddyColor(month);
         for (const p of paddies) {
-          (p.material as THREE.MeshStandardMaterial).color.set(col);
+          const mat = p.material as THREE.MeshStandardMaterial;
+          mat.color.set(col);
+          const on = crop === 'all' || crop === 'paddy';
+          mat.emissive.set(on ? '#1a4020' : '#000000');
+          mat.emissiveIntensity = on ? 0.35 : 0;
+          p.scale.setScalar(on ? 1.08 : 0.92);
         }
         const teaHue = month >= 4 && month <= 9 ? '#4f8a3a' : '#6a7a52';
         for (const t of teaTerraces) {
-          (t.material as THREE.MeshStandardMaterial).color.set(teaHue);
+          const mat = t.material as THREE.MeshStandardMaterial;
+          mat.color.set(teaHue);
+          const on = crop === 'all' || crop === 'tea';
+          mat.emissiveIntensity = on ? 0.25 : 0;
+          t.scale.setScalar(on ? 1.05 : 0.9);
         }
+        const fishOn = crop === 'all' || crop === 'fish';
         pond.position.y = 0.14 + Math.sin(time * 1.2) * 0.008;
-        (pond.material as THREE.MeshStandardMaterial).opacity = 0.65 + (month >= 6 && month <= 9 ? 0.15 : 0);
+        (pond.material as THREE.MeshStandardMaterial).opacity =
+          0.45 + (fishOn ? 0.35 : 0.1) + (month >= 6 && month <= 9 ? 0.1 : 0);
+        pond.scale.setScalar(fishOn ? 1.05 : 0.85);
       }
     },
 
@@ -233,12 +255,20 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SouthState
     pick(raycaster, state, engine: LabEngine3DBridge<SouthState>) {
       if (resolveSceneMode(state, 'sceneMode', state.view, SOUTH_MODES, 'southMap') !== 'southMap') return;
       const hits = raycaster.intersectObjects(markers, false);
-      const hit = hits[0];
-      if (!hit?.object.userData.landKey) return;
-      engine.patchState?.({ landformType: String(hit.object.userData.landKey) });
+      const markerHit = hits[0];
+      if (markerHit?.object.userData.landKey) {
+        const { lon, lat } = xzToLonLat(markerHit.point.x, markerHit.point.z);
+        engine.pickAt3d?.(lon, lat, 'south');
+        return;
+      }
+      const terrainHit = raycaster.intersectObject(terrain.mesh, false)[0];
+      if (!terrainHit) return;
+      const { lon, lat } = xzToLonLat(terrainHit.point.x, terrainHit.point.z);
+      engine.pickAt3d?.(lon, lat, 'south');
     },
 
     dispose() {
+      releaseWorldResources(scene);
       terrain.dispose();
       djy.disposeExtras();
       disposeObject3D(mapRoot);

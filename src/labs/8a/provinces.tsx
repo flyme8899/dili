@@ -82,7 +82,7 @@ const INITIAL_EXTRA: ProvincesExtra = {
 const STEP_DEFAULTS: Record<number, Partial<ProvincesExtra> & { view?: string }> = {
   0: { adminLevel: 0, view: 'top' },
   1: { filterGroup: 'all', view: 'tilt' },
-  2: { stampMode: true, quizActive: false, view: 'detail' },
+  2: { filterGroup: 'all', stampMode: true, quizActive: false, view: 'detail' },
   3: { filterGroup: 'all', view: 'top' },
 };
 
@@ -208,7 +208,19 @@ function AdminLevels({
   const towns = 12;
 
   return (
-    <svg className="cn8-svg" viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} role="img" aria-label="省县乡三级行政区划">
+    <svg
+      className="cn8-svg"
+      viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+      role="img"
+      aria-label="省县乡三级行政区划"
+      overflow="hidden"
+    >
+      <defs>
+        <clipPath id="prov-admin-clip">
+          <rect x="0" y="0" width={STAGE_W} height={STAGE_H} />
+        </clipPath>
+      </defs>
+      <g clipPath="url(#prov-admin-clip)">
       <rect x="0" y="0" width={STAGE_W} height={STAGE_H} fill={SEA} opacity="0.45" />
       <Graticule proj={proj} />
       <g
@@ -269,7 +281,7 @@ function AdminLevels({
           : null}
       </g>
 
-      <g transform="translate(18 22)">
+      <g transform="translate(18 82)">
         {ADMIN_LEVELS.map((item, index) => (
           <g
             key={item.key}
@@ -302,6 +314,7 @@ function AdminLevels({
             ? `县级：${focus.name}下辖若干县、县级市、市辖区（示意）`
             : `乡级：县下辖乡、民族乡、镇、街道（示意）`}
       </text>
+      </g>
     </svg>
   );
 }
@@ -332,7 +345,19 @@ function PuzzleMap({
   );
 
   return (
-    <svg className="cn8-svg" viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} role="img" aria-label="34 块省级行政区拼图">
+    <svg
+      className="cn8-svg"
+      viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+      role="img"
+      aria-label="34 块省级行政区拼图"
+      overflow="hidden"
+    >
+      <defs>
+        <clipPath id="prov-puzzle-clip">
+          <rect x="0" y="0" width={STAGE_W} height={STAGE_H} />
+        </clipPath>
+      </defs>
+      <g clipPath="url(#prov-puzzle-clip)">
       <rect x="0" y="0" width={STAGE_W} height={STAGE_H} fill={SEA} opacity="0.4" />
       <Graticule proj={proj} />
       <path d={mainland} fill="#efe6d2" stroke="#6b5a44" strokeWidth="1.3" strokeLinejoin="round" />
@@ -365,9 +390,10 @@ function PuzzleMap({
           </g>
         );
       })}
-      <text x="18" y="26" fontSize="12.5" fill={INK} className="cn8-label cn8-plain">
+      <text x={STAGE_W - 18} y={STAGE_H - 20} fontSize="12.5" fill={INK} textAnchor="end" className="cn8-label cn8-plain">
         点一块选中 · 再点一次放入 / 取出拼图
       </text>
+      </g>
     </svg>
   );
 }
@@ -395,8 +421,11 @@ export default function ProvincesLab() {
   const quiz = useMemo(() => quizFor(quizIndex), [quizIndex]);
 
   const visible = useMemo(
-    () => PROVINCES.filter((def) => matchesFilter(def, extra.filterGroup)),
-    [extra.filterGroup],
+    () =>
+      step === 2
+        ? PROVINCES
+        : PROVINCES.filter((def) => matchesFilter(def, extra.filterGroup)),
+    [extra.filterGroup, step],
   );
 
   const pickProv = useCallback(
@@ -451,7 +480,7 @@ export default function ProvincesLab() {
       ) : null}
 
       {step === 1 || step === 2 ? (
-        <div className="cn8-panel cn8-scroll">
+        <div className="cn8-panel cn8-scroll" style={{ marginTop: 62 }}>
           <div className="cn8-cards">
             {visible.map((def) => {
               const isSelected = def.id === extra.selectedProv;
@@ -594,7 +623,7 @@ export default function ProvincesLab() {
                       const cls = quizPick === null ? '' : correct ? ' ok' : picked ? ' no' : '';
                       return (
                         <button key={option.id} type="button" className={`cn8-btn${cls}`} onClick={() => answerQuiz(option.id)}>
-                          {quiz.askAbbr ? `${option.abbr}（${option.name}）` : option.capital}
+                          {quiz.askAbbr ? option.abbr : option.capital}
                         </button>
                       );
                     })}

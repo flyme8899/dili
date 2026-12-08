@@ -2,7 +2,7 @@
  * `/westeurope` 欧洲西部 · 牧场和旅游（7b Wave 2-2D-B）
  * 3D：sectionLon, westerlyStrength, subregion, agriMode, landmarkId · view overview/slice/alps/fjord
  */
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import type { LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import { ControlSection, PresetPills, Readout, TickSlider } from '@/components/lab/ConsolePanel';
 import { pageBySlug } from '@/data/catalog';
@@ -36,6 +36,7 @@ import {
   extraRecord,
   pillItems,
   viewPillItems,
+  createStepPlayHandlers,
 } from './_sharedB';
 
 const page = pageBySlug.get('westeurope')!;
@@ -124,6 +125,50 @@ export default function WesteuropeLab() {
     return [['旅游地标', GOLD, 'dot']];
   }, []);
 
+  const rtRef = useRef<ReturnType<typeof useRegionalLesson> | null>(null);
+  const windDirRef = useRef(1);
+  const lmIdxRef = useRef(0);
+  const lmKeys = WESTEUROPE_LANDMARKS.map((l) => l.key);
+  const playHandlers = useMemo(
+    () =>
+      createStepPlayHandlers({
+        getEngine: () => rtRef.current!.engine,
+        patch: (p) => rtRef.current!.patch(p),
+        timers: {
+          2: {
+            ms: 100,
+            tick: () => {
+              const extra = readExtra(rtRef.current!.state);
+              let w = extra.westerlyStrength + windDirRef.current * 0.05;
+              if (w >= 1.5) {
+                w = 1.5;
+                windDirRef.current = -1;
+              } else if (w <= 0) {
+                w = 0;
+                windDirRef.current = 1;
+              }
+              rtRef.current!.patch({ westerlyStrength: w });
+            },
+          },
+          3: {
+            ms: 1600,
+            tick: () => {
+              lmIdxRef.current = (lmIdxRef.current + 1) % lmKeys.length;
+              const key = lmKeys[lmIdxRef.current];
+              rtRef.current!.patch({ landmarkId: key });
+              const viewMap: Record<string, string> = { fjord: 'fjord', alps: 'alps' };
+              if (viewMap[key]) rtRef.current!.setView(viewMap[key]);
+            },
+          },
+        },
+        onResetExtra: () => {
+          windDirRef.current = 1;
+          lmIdxRef.current = 0;
+        },
+      }),
+    [lmKeys],
+  );
+
   const rt = useRegionalLesson({
     page,
     steps: STEPS,
@@ -131,6 +176,8 @@ export default function WesteuropeLab() {
     initialExtra: extraRecord(INITIAL),
     legend,
     stepDefaults: (s) => STEP_DEFAULTS[s] ?? {},
+    onPlay: playHandlers.onPlay,
+    onReset: playHandlers.onReset,
     bridge: (engine) => ({
       pickAt3d(lon, lat, tag) {
         if (tag && WESTEUROPE_LANDMARKS.some((l) => l.key === tag)) {
@@ -142,14 +189,16 @@ export default function WesteuropeLab() {
       },
     }),
   });
+  rtRef.current = rt;
 
   const extra = readExtra(rt.state);
   const pastureGreen = extra.agriMode === 'dairy' ? 0.35 + extra.westerlyStrength * 0.45 : 0.25;
 
   const onMapPointer = useCallback(
-    (e: React.PointerEvent<SVGElement>) => {
+    (e: React.PointerEvent<SVGSVGElement>) => {
+      if (rt.state.step !== 0) return;
       const ll = pointerLonLat(e, proj);
-      if (ll && rt.state.step === 0) rt.patch({ sectionLon: ll[0] });
+      if (ll) rt.patch({ sectionLon: clamp(ll[0], -5, 20) });
     },
     [proj, rt],
   );
@@ -158,6 +207,7 @@ export default function WesteuropeLab() {
     <StageShell
       paused={rt.paused2d}
       legend={rt.displayState.legend}
+      onMapPointer={onMapPointer}
       hud={
         <div className="n-readouts">
           {rt.state.step === 0 ? <Readout label="剖面经度" value={formatLon(extra.sectionLon)} tone="red" /> : null}
@@ -174,7 +224,6 @@ export default function WesteuropeLab() {
         fill={LAND}
         stroke="#6b5a44"
         strokeWidth={0.6}
-        onPointerDown={rt.state.step === 0 ? onMapPointer : undefined}
       />
       {rt.state.step === 0 ? (
         <line
@@ -206,7 +255,7 @@ export default function WesteuropeLab() {
             return (
               <g key={c.name}>
                 <circle cx={x} cy={y} r={5} fill={RED} opacity={0.75} />
-                <text x={x + 8} y={y + 3} fontSize={9} className="7bb-label" fill={INK}>
+                <text x={x + 8} y={y + 3} fontSize={9} className="r7b-label" fill={INK}>
                   {c.name}
                 </text>
               </g>
@@ -242,7 +291,7 @@ export default function WesteuropeLab() {
             rx={6}
           />
           {extra.agriMode !== 'tourism' ? (
-            <text x={proj.project(2, 52)[0]} y={proj.project(2, 52)[1]} fontSize={10} fill={INK} className="7bb-label">
+            <text x={proj.project(2, 52)[0]} y={proj.project(2, 52)[1]} fontSize={10} fill={INK} className="r7b-label">
               多汁牧草 · 乳畜业
             </text>
           ) : null}
@@ -263,7 +312,7 @@ export default function WesteuropeLab() {
             return (
               <g key={lm.key} opacity={on ? 1 : 0.35}>
                 <circle cx={x} cy={y} r={extra.landmarkId === lm.key ? 9 : 6} fill={GOLD} opacity={0.75} />
-                <text x={x + 10} y={y + 4} fontSize={10} className="7bb-label" fill={INK}>
+                <text x={x + 10} y={y + 4} fontSize={10} className="r7b-label" fill={INK}>
                   {lm.label}
                 </text>
               </g>
@@ -295,9 +344,9 @@ export default function WesteuropeLab() {
         {rt.state.step === 1 ? (
           <>
             <PresetPills items={pillItems(SUBREGIONS)} active={extra.subregion} onSelect={(k) => rt.patch({ subregion: k })} />
-            <div className="7bb-panel">
+            <div className="r7b-panel">
               <h5>主要国都 GDP 示意（万亿美元）</h5>
-              <svg viewBox="0 0 360 100">
+              <svg viewBox="0 0 360 100" className="r7b-chart ar360x100">
                 {WESTEUROPE_CAPS.filter((c) => capVisible(extra.subregion, c.sub)).map((c, i) => {
                   const x = 30 + (i % 4) * 80;
                   const y = 20 + Math.floor(i / 4) * 40;

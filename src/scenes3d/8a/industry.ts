@@ -12,7 +12,7 @@ import type {
   Scene3DModule,
   World3DLabelHelper,
 } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   DEFAULT_CAM,
   addWorldLights,
@@ -77,6 +77,18 @@ const HUBS: ReadonlyArray<{ key: string; name: string; lon: number; lat: number;
   { key: 'gansu', name: '甘肃', lon: 103.8, lat: 36.0, east: false },
   { key: 'ningxia', name: '宁夏', lon: 106.3, lat: 38.5, east: false },
 ];
+
+/** 大国重器 → 示意厂址高亮（与 2D heavyEquipId 联动） */
+const HEAVY_EQUIP_SITE: Readonly<Record<string, string>> = {
+  c919: 'beijing',
+  shield: 'nanjing',
+  space: 'beijing',
+  deepsea: 'dalian',
+  hexie: 'shanghai',
+  hualong: 'yibin',
+  lngship: 'ningbo',
+  nev: 'shenzhen',
+};
 
 const EDW_LINKS: ReadonlyArray<readonly [string, string]> = [
   ['jingjinji', 'neimeng'],
@@ -249,10 +261,13 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IndustrySt
         themeDark = dark;
         lights.applyTheme(dark);
       }
-      time += dt;
+      const playing = boolOf(state, 'play', false);
+      time += playing ? dt : 0;
 
       const filter = strOf(state, 'beltFilter', 'all');
       const selected = strOf(state, 'factorySite', '');
+      const heavyEquipId = strOf(state, 'heavyEquipId', 'c919');
+      const equipSite = HEAVY_EQUIP_SITE[heavyEquipId] ?? '';
       for (const site of SITES) {
         const obj = siteMeshes.get(site.key);
         if (!obj) continue;
@@ -264,12 +279,14 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IndustrySt
           (filter === 'changjiang' && site.belt === 'changjiang');
         obj.visible = on;
         const halo = obj.getObjectByName('halo') as THREE.Mesh | undefined;
+        const equipHit = equipSite && site.key === equipSite;
         if (halo) {
           const mat = halo.material as THREE.MeshBasicMaterial;
-          mat.opacity = site.key === selected ? 0.75 : 0;
-          if (site.key === selected) halo.rotation.z = time * 0.8;
+          mat.opacity = site.key === selected || equipHit ? 0.75 : 0;
+          mat.color.set(equipHit ? '#ff9040' : '#ffb84a');
+          if (site.key === selected || equipHit) halo.rotation.z = time * 0.8;
         }
-        obj.scale.setScalar(site.key === selected ? 1.25 : 1);
+        obj.scale.setScalar(site.key === selected || equipHit ? 1.25 : 1);
       }
 
       const showEdw = boolOf(state, 'showEastDataWest', true);
@@ -292,8 +309,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IndustrySt
         }
       });
       energyGroup.visible = green > 0.15;
-
-      void strOf(state, 'heavyEquipId', '');
     },
 
     labels(helper: World3DLabelHelper, state, alpha) {
@@ -347,6 +362,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IndustrySt
       disposeObject3D(siteGroup);
       disposeObject3D(arcGroup);
       disposeObject3D(energyGroup);
+      releaseWorldResources(scene);
     },
   };
 

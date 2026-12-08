@@ -221,10 +221,18 @@ export function RegionMapFrame({
 }) {
   const auto = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const clipId = `cn8b-clip-${auto}`;
+  const { className: svgClassName, ...restSvgProps }: SVGProps<SVGSVGElement> = svgProps ?? {};
+  const draggable = Boolean(restSvgProps.onPointerDown || restSvgProps.onPointerMove || restSvgProps.onTouchStart);
   return (
     <div className="cn8-map" style={{ aspectRatio: `${width} / ${height}` }}>
       {raster}
-      <svg className="cn8-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} {...svgProps}>
+      <svg
+        className={`cn8-svg${draggable ? ' cn8-drag' : ''}${svgClassName ? ` ${svgClassName}` : ''}`}
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label={label}
+        {...restSvgProps}
+      >
         <defs>
           <clipPath id={clipId}>
             <rect x={0} y={0} width={width} height={height} rx={6} />

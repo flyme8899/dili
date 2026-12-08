@@ -130,6 +130,10 @@ const MAP_H = 620;
 const GLOBE_CX = 450;
 const GLOBE_CY = 310;
 const GLOBE_R = 250;
+/** 自转一圈（来回摆动）的节拍数与摆幅：保证中国始终在正面 */
+const SPIN_STEPS = 160;
+const SPIN_AMPLITUDE = 22;
+const SPIN_INTERVAL_MS = 110;
 
 function readExtra(state: LabEngineState): ChinaworldExtra {
   const mode = typeof state.sceneMode === 'string' ? state.sceneMode : 'earth';
@@ -181,16 +185,37 @@ const TRAIN_GEO = lineString(TRAIN_EURASIA);
 function GlobeView({
   layer,
   onCycleLayer,
-  tick,
+  spinning,
 }: {
   layer: GlobeLayerKey;
   onCycleLayer: () => void;
-  tick: number;
+  spinning: boolean;
 }) {
   const [lam, setLam] = useState(0);
+  const [spin, setSpin] = useState(0);
   const drag = useRef<{ x: number; y: number; lam: number; moved: boolean } | null>(null);
 
-  const centerLon = 105 + lam + tick * 0.12;
+  // 空闲自转只在本组件内部重绘（rAF 节流到 ~110ms），不再每 80ms 重渲染整页
+  useEffect(() => {
+    if (!spinning) return undefined;
+    let raf = 0;
+    let last = performance.now();
+    const loop = (now: number) => {
+      if (now - last >= SPIN_INTERVAL_MS) {
+        last = now;
+        setSpin((value) => (value + 1) % SPIN_STEPS);
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [spinning]);
+
+  // 地球自西向东转：地表向屏幕右侧移动 ⇔ 视野中心经度减小。
+  // 这里围绕 105°E 来回摆动（先向西转），中国始终在正面，不会被转走。
+  const autoLon = -Math.sin((spin / SPIN_STEPS) * Math.PI * 2) * SPIN_AMPLITUDE;
+  // 量化到 0.25°，拖动/自转时相同的投影可以命中 useMemo，避免每帧重算世界陆地轮廓
+  const centerLon = Math.round((105 + lam + autoLon) * 4) / 4;
   const centerLat = 30;
   const projection = useMemo(
     () =>
@@ -220,6 +245,36 @@ function GlobeView({
   const showBeidou = layer === 'beidou';
   const showShipping = layer === 'shipping';
   const showPeace = layer === 'peacekeeping';
+
+  // 北斗轨道与自转无关，整体记忆化，避免每帧重算
+  const beidouOverlay = useMemo(() => {
+    if (!showBeidou) return null;
+    return BEIDOU_ORBITS.map((orbit, index) => {
+      const rx = GLOBE_R * 1.35;
+      const ry = Math.max(18, Math.abs(Math.sin(orbit.inc)) * rx);
+      const angle = (orbit.raan * 180) / Math.PI;
+      return (
+        <g key={index} transform={`translate(${GLOBE_CX},${GLOBE_CY}) rotate(${angle})`}>
+          <ellipse cx={0} cy={0} rx={rx} ry={ry} fill="none" stroke="#6ab0ff" strokeWidth={1.2} opacity={0.6} />
+          {Array.from({ length: orbit.count }, (_, i) => {
+            const a = (i / orbit.count) * Math.PI * 2;
+            return (
+              <rect
+                key={i}
+                x={Math.cos(a) * rx - 4}
+                y={Math.sin(a) * ry - 4}
+                width={8}
+                height={8}
+                fill="#c0d8ff"
+                stroke="#6090ff"
+                strokeWidth={1}
+              />
+            );
+          })}
+        </g>
+      );
+    });
+  }, [showBeidou]);
 
   return (
     <svg
@@ -284,33 +339,7 @@ function GlobeView({
             );
           })
         : null}
-      {showBeidou
-        ? BEIDOU_ORBITS.map((orbit, index) => {
-            const rx = GLOBE_R * 1.35;
-            const ry = Math.max(18, Math.abs(Math.sin(orbit.inc)) * rx);
-            const angle = (orbit.raan * 180) / Math.PI;
-            return (
-              <g key={index} transform={`translate(${GLOBE_CX},${GLOBE_CY}) rotate(${angle})`}>
-                <ellipse cx={0} cy={0} rx={rx} ry={ry} fill="none" stroke="#6ab0ff" strokeWidth={1.2} opacity={0.6} />
-                {Array.from({ length: orbit.count }, (_, i) => {
-                  const a = (i / orbit.count) * Math.PI * 2;
-                  return (
-                    <rect
-                      key={i}
-                      x={Math.cos(a) * rx - 4}
-                      y={Math.sin(a) * ry - 4}
-                      width={8}
-                      height={8}
-                      fill="#c0d8ff"
-                      stroke="#6090ff"
-                      strokeWidth={1}
-                    />
-                  );
-                })}
-              </g>
-            );
-          })
-        : null}
+      {beidouOverlay}
       <text x={18} y={28} fontSize={13} fill="#e8f0f8" className="cc-label cc-plain">
         转动地球 · 点一点切换图层（{GLOBE_LAYERS.find((item) => item.key === layer)?.name}）
       </text>
@@ -365,6 +394,9 @@ function ShenzhenDiagram({ year }: { year: number }) {
   const pop = seriesAt(SHENZHEN_SERIES, year, (row) => row.pop);
   const built = seriesAt(SHENZHEN_SERIES, year, (row) => row.built);
   const towerScale = lerp(0.15, 1, grow);
+  // 塔楼高度上限：未封顶时 300px 会把塔顶顶到 y=-60（画框外被裁掉）
+  const towerA = Math.min(180, 220 * towerScale);
+  const towerB = Math.min(196, 300 * towerScale);
   const x0 = 40;
   const x1 = 520;
   const yTop = 40;
@@ -390,9 +422,9 @@ function ShenzhenDiagram({ year }: { year: number }) {
       {grow > 0.35 ? (
         <rect
           x={600}
-          y={240 - 220 * towerScale}
+          y={240 - towerA}
           width={40 * towerScale + 12}
-          height={220 * towerScale}
+          height={towerA}
           fill="#a8c0e0"
           stroke="#6080b0"
           strokeWidth={1}
@@ -401,9 +433,9 @@ function ShenzhenDiagram({ year }: { year: number }) {
       {grow > 0.55 ? (
         <rect
           x={680}
-          y={240 - 300 * towerScale}
+          y={240 - towerB}
           width={46 * towerScale + 12}
-          height={300 * towerScale}
+          height={towerB}
           fill="#d0e0f8"
           stroke="#90b0e8"
           strokeWidth={1}
@@ -557,13 +589,8 @@ export default function ChinaworldLab() {
   const gdp = seriesAt(SHENZHEN_SERIES, extra.shenzhenYear, (row) => row.gdp);
   const cover = seriesAt(SAIHANBA_SERIES, extra.saihanbaYear, (row) => row.cover);
 
-  // 空闲时让地球缓慢自转（进入 3D 剧场后自动暂停）
-  const [spinTick, setSpinTick] = useState(0);
-  useEffect(() => {
-    if (rt.paused2d || extra.sceneMode !== 'earth') return undefined;
-    const id = window.setInterval(() => setSpinTick((value) => value + 1), 80);
-    return () => window.clearInterval(id);
-  }, [extra.sceneMode, rt.paused2d]);
+  // 空闲时让地球缓慢自转（进入 3D 剧场后自动暂停）；自转状态放在 GlobeView 内部，不拖整页重渲染
+  const spinning = !rt.paused2d && extra.sceneMode === 'earth';
 
   const stage = (
     <C8Stage paused={rt.paused2d}>
@@ -573,7 +600,7 @@ export default function ChinaworldLab() {
         <SaihanbaDiagram year={extra.saihanbaYear} />
       ) : (
         <div className="cc-map" style={{ aspectRatio: `${MAP_W} / ${MAP_H}` }}>
-          <GlobeView layer={extra.globeLayer} onCycleLayer={cycleLayer} tick={spinTick} />
+          <GlobeView layer={extra.globeLayer} onCycleLayer={cycleLayer} spinning={spinning} />
         </div>
       )}
       {state.step === 0 ? <TimelinePanel year={extra.timelineYear} /> : null}

@@ -14,6 +14,7 @@ import type {
 } from '@/contracts/scene3d';
 import {
   createWorldSceneModule,
+  releaseWorldResources,
   type ThemedWorld3DDefinition,
   type WorldHostContext,
 } from '@/components/three/worldHost';
@@ -601,6 +602,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<EthnicStat
       disposeObject(houseRoot);
       sun.dispose();
       fill.dispose();
+      releaseWorldResources(scene);
     },
   };
 }

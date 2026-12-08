@@ -2,8 +2,8 @@
  * `/northwest` 西北干旱梯度 · 雨云西移 + 坎儿井剖面
  */
 import * as THREE from 'three';
-import type { BaseLab3DState, Scene3DModule, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DLabelHelper } from '@/contracts/scene3d';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   DEFAULT_CAM,
   addWorldLights,
@@ -20,6 +20,7 @@ import {
   resolveSceneMode,
   strOf,
   tagLonLat,
+  xzToLonLat,
 } from './_helpersB';
 
 export interface NorthwestState extends BaseLab3DState {
@@ -64,6 +65,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NorthwestS
         new THREE.MeshStandardMaterial({ color: nwVegetationColor(lon), roughness: 0.9 }),
       );
       patch.position.set(x, y + 0.03, z);
+      patch.userData.patchLon = lon;
       mapRoot.add(patch);
       overlayVerts.push(patch);
     }
@@ -211,7 +213,11 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NorthwestS
     cam: DEFAULT_CAM,
 
     poseKey(state) {
-      return `${resolveSceneMode(state, 'sceneMode', state.view, NW_MODES, 'nwMap')}|${numOf(state, 'cloudLon', 115).toFixed(1)}`;
+      const mode = resolveSceneMode(state, 'sceneMode', state.view, NW_MODES, 'nwMap');
+      if (mode === 'nwMap') {
+        return `${mode}|${numOf(state, 'cloudLon', 115).toFixed(1)}|${strOf(state, 'agriRegion', 'hexi')}`;
+      }
+      return `${mode}|${numOf(state, 'cloudLon', 115).toFixed(1)}`;
     },
 
     pose(state, viewKey) {
@@ -238,7 +244,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NorthwestS
       const mode = resolveSceneMode(state, 'sceneMode', state.view, NW_MODES, 'nwMap');
       setMode(mode);
 
-      const cloudLon = clamp(numOf(state, 'cloudLon', 115), 95, 118);
+      const cloudLon = clamp(numOf(state, 'cloudLon', 115), 78, 118);
       const { x, z } = lonLatToXZ(cloudLon, 42);
       cloud.position.set(x, sampleY(cloudLon, 42) + 1.5, z);
       const rain = nwRainMm(cloudLon);
@@ -258,10 +264,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NorthwestS
       }
 
       for (const p of overlayVerts) {
+        const baseLon = typeof p.userData.patchLon === 'number' ? p.userData.patchLon : cloudLon;
         const near = Math.abs(p.position.x - x) < 1.4;
-        if (near) {
-          (p.material as THREE.MeshStandardMaterial).color.copy(nwVegetationColor(cloudLon));
-        }
+        (p.material as THREE.MeshStandardMaterial).color.copy(nwVegetationColor(near ? cloudLon : baseLon));
       }
 
       jiuquan.scale.y = 1 + Math.sin(time * 2) * 0.05;
@@ -306,7 +311,16 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NorthwestS
       tagLonLat(helper, 'nw', '西北内陆', 95, 42, sampleY, { size: 0.82, op: alpha, dot: '#c9a24a' });
     },
 
+    pick(raycaster, state, engine: LabEngine3DBridge<NorthwestState>) {
+      if (resolveSceneMode(state, 'sceneMode', state.view, NW_MODES, 'nwMap') !== 'nwMap') return;
+      const hit = raycaster.intersectObject(terrainMesh, false)[0];
+      if (!hit) return;
+      const { lon, lat } = xzToLonLat(hit.point.x, hit.point.z);
+      engine.pickAt3d?.(lon, lat, 'northwest');
+    },
+
     dispose() {
+      releaseWorldResources(scene);
       disposeTerrain();
       flowGeo.dispose();
       (flowPts.material as THREE.Material).dispose();

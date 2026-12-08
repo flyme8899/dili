@@ -252,10 +252,14 @@ function WorldMap({
   const selected = [...CONTINENTS, ...OCEANS].find((region) => region.key === extra.selectedContinent || region.key === extra.selectedOcean);
   const feature = FEATURES.find((item) => item.key === featureKey);
   const path = useMemo(() => routePoints(route.legs), [route]);
+  let previousX: number | null = null;
   const routeD = path
     .map((coord, index) => {
       const point = projection(coord);
-      return point ? `${index === 0 ? 'M' : 'L'}${point[0].toFixed(1)} ${point[1].toFixed(1)}` : '';
+      if (!point) return '';
+      const jump = previousX !== null && Math.abs(point[0] - previousX) > W / 2;
+      previousX = point[0];
+      return `${jump || index === 0 ? 'M' : 'L'}${point[0].toFixed(1)} ${point[1].toFixed(1)}`;
     })
     .join(' ');
   const routeIndex = Math.min(path.length - 1, Math.floor(routeProgress * (path.length - 1)));
@@ -555,7 +559,7 @@ export default function WorldLab() {
             </ControlSection>
             <ControlSection title="海上航道" note="选择路线并播放">
               <PresetPills items={ROUTES.map((item) => ({ key: item.key, label: item.name }))} active={routeKey} onSelect={(key) => setRouteKey(key as typeof routeKey)} />
-              <ToggleSwitch checked={Boolean(state.play)} onChange={(checked) => patch({ play: checked })} label="让货轮航行" hint="空格 / P 也可以" />
+              <ToggleSwitch checked={Boolean(state.play)} onChange={() => runtime.engine.togglePlay?.()} label="让货轮航行" hint="空格 / P 也可以" />
               <TickSlider label="地图卷成地球" value={Math.round(extra.curlProgress * 100)} min={0} max={100} step={1} unit="%" onChange={(value) => patch({ curlProgress: value / 100 })} />
             </ControlSection>
           </>
@@ -592,7 +596,7 @@ export default function WorldLab() {
       }
       notes={notes}
       stageFooter={<span className="wd-footer">{state.step === 0 ? '随机撒点 · 估计海陆比' : state.step === 3 ? route.name : '点击地图互动'}</span>}
-      onTogglePlay={() => patch({ play: !state.play })}
+      onTogglePlay={() => runtime.engine.togglePlay?.()}
       zoomTitle="七个大洲，四片大洋 · 矢量放大"
       theaterState={{ ...runtime.displayState, legend: LEGENDS[state.step] ?? LEGENDS[0] }}
     />

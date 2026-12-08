@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   SANDBOX_CAM,
   addSandboxLights,
@@ -105,7 +105,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
     style: { bgTop: '#dce8f0', bgBottom: '#f0ebe3' },
     theme: { dark: { bgTop: '#10161e', bgBottom: '#1a222a', exposure: 0.84 } },
     cam: SANDBOX_CAM,
-    poseKey: (s) => `${s.view}|${strOf(s, 'barMetric', 'pop')}|${numOf(s, 'year', 2000)}`,
+    poseKey: (s) => `${s.view}|${strOf(s, 'barMetric', 'pop')}`,
     pose: (state, view) => {
       const v = view || state.view || 'overview';
       if (v === 'eastAsia') return defaultAsiaPose('eastAsia');
@@ -122,8 +122,11 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
         barMat.emissiveIntensity = dark ? 0.15 : 0;
       }
       const overlay = strOf(state, 'overlay', 'none');
-      terrain.mesh.visible = overlay !== 'climate' || true;
-      (terrain.mesh.material as THREE.MeshStandardMaterial).opacity = overlay === 'none' ? 1 : 0.92;
+      const terrainMat = terrain.mesh.material as THREE.MeshStandardMaterial;
+      terrain.mesh.visible = overlay !== 'climate';
+      terrainMat.transparent = overlay !== 'none';
+      terrainMat.opacity = overlay === 'none' ? 1 : overlay === 'relief' ? 0.82 : 0.55;
+      terrainMat.needsUpdate = true;
       updateBars(state);
     },
     labels(helper: World3DLabelHelper, state, alpha) {
@@ -149,6 +152,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
       terrain.dispose();
       barGeo.dispose();
       barMat.dispose();
+      releaseWorldResources(scene);
     },
   };
 }

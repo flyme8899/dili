@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   DEFAULT_CAM,
   addWorldLights,
@@ -17,6 +17,7 @@ import {
   smoothstep,
   strOf,
   tagLonLat,
+  xzToLonLat,
 } from './_helpersC';
 
 export interface SanjiangState extends BaseLab3DState {
@@ -167,7 +168,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SanjiangSt
     theme: { dark: { bgTop: '#101820', bgBottom: '#182430', exposure: 0.8 } },
     cam: DEFAULT_CAM,
     cutOnPose: true,
-    poseKey: (s) => `${resolveMode(s)}|${s.view}|${numOf(s, 'expeditionYear', 1985)}`,
+    poseKey: (s) => `${resolveMode(s)}|${s.view}`,
     pose: (state, view) => {
       const mode = resolveMode(state, view);
       if (mode === 'marshBlock') {
@@ -212,8 +213,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SanjiangSt
         }
       });
 
+      const marshDepth = 0.55 + melt * 0.45;
       for (const w of waterPockets) {
-        w.scale.y = 0.8 + Math.sin(elapsed * 2 + w.position.x) * 0.15;
+        w.scale.y = marshDepth * (0.85 + Math.sin(elapsed * 2 + w.position.x) * 0.12);
+        w.position.y = 0.42 - melt * 0.18 + (w.position.x % 0.2) * 0.08;
       }
     },
     labels(helper: World3DLabelHelper, state: SanjiangState, alpha: number) {
@@ -243,16 +246,18 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SanjiangSt
       }
     },
     pick(raycaster, state, engine: LabEngine3DBridge<SanjiangState>) {
+      if (resolveMode(state) !== 'sanjiangMap') return;
       const hit = raycaster.intersectObject(terrain.mesh, false)[0];
-      if (hit && resolveMode(state) === 'sanjiangMap') {
-        engine.patchState?.({ cutActive: !boolCut(state) });
-      }
+      if (!hit) return;
+      const { lon, lat } = xzToLonLat(hit.point.x, hit.point.z);
+      engine.pickAt3d?.(lon, lat, 'sanjiang');
     },
     hover(raycaster, state) {
       if (resolveMode(state) !== 'sanjiangMap') return true;
       return raycaster.intersectObject(terrain.mesh, false).length > 0;
     },
     dispose() {
+      releaseWorldResources(scene);
       terrain.dispose();
       meltPts.geometry.dispose();
       (meltPts.material as THREE.Material).dispose();

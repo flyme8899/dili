@@ -265,7 +265,7 @@ function DayLengthStage({ extra }: { extra: RevolutionExtra }) {
     length: dayLength(extra.probeLat, declination(season.day)),
   }));
   const current = dayLength(extra.probeLat, declination(extra.dayOfYear));
-  const polar = Math.abs(extra.probeLat) >= 66.5;
+  const polar = current >= 23.999 || current <= 0.001;
   return (
     <div className="lv-stage rv-stage">
       <svg className="lv-svg rv-svg" viewBox="0 0 660 400" role="img" aria-label="不同纬度的昼夜长短">
@@ -292,10 +292,10 @@ function DayLengthStage({ extra }: { extra: RevolutionExtra }) {
           <text x="10" y="34" fontSize="11" fill="#b23a38">{dateOf(extra.dayOfYear)} · 昼长 {current.toFixed(1)} 小时</text>
         </g>
         <g transform="translate(326 334)">
-          <rect width="232" height="50" rx="8" fill={polar ? (bars[1].length > 12 ? '#eef8ef' : '#eef2fb') : '#fffdf6'} stroke={polar ? '#3d7a4f' : '#d8c7aa'} />
+          <rect width="232" height="50" rx="8" fill={polar ? (current >= 23.999 ? '#eef8ef' : '#eef2fb') : '#fffdf6'} stroke={polar ? '#3d7a4f' : '#d8c7aa'} />
           <text x="10" y="18" fontSize="8.5" fill="#6f6150">昼夜状态</text>
           <text x="10" y="37" fontSize="11" fill={polar ? '#3d7a4f' : '#2f261e'}>
-            {polar ? (bars[1].length > 12 ? '出现极昼' : '出现极夜') : `昼 ${current.toFixed(1)} h · 夜 ${(24 - current).toFixed(1)} h`}
+            {polar ? (current >= 23.999 ? '出现极昼' : '出现极夜') : `昼 ${current.toFixed(1)} h · 夜 ${(24 - current).toFixed(1)} h`}
           </text>
         </g>
         <g transform="translate(590 70)">
@@ -367,10 +367,18 @@ function ZonesStage({ extra }: { extra: RevolutionExtra }) {
           <rect width="204" height="58" rx="9" fill="#fffdf6" stroke="#d8c7aa" />
           <text x="10" y="18" fontSize="8.5" fill="#6f6150">极昼极夜</text>
           <text x="10" y="35" fontSize="9" fill="#2f261e">
-            {subsolar > 0 ? '北极圈内出现极昼' : subsolar < 0 ? '北极圈内出现极夜' : '全球昼夜平分'}
+            {Math.abs(subsolar) < 0.3
+              ? '全球昼夜平分'
+              : subsolar > 0
+                ? `北纬 ${(90 - Math.abs(subsolar)).toFixed(1)}° 以北为极昼`
+                : `南纬 ${(90 - Math.abs(subsolar)).toFixed(1)}° 以南为极昼`}
           </text>
           <text x="10" y="50" fontSize="7.5" fill="#8a7c68">
-            {subsolar > 0 ? '南极圈内出现极夜' : subsolar < 0 ? '南极圈内出现极昼' : '太阳直射赤道'}
+            {Math.abs(subsolar) < 0.3
+              ? '太阳直射赤道'
+              : subsolar > 0
+                ? `南纬 ${(90 - Math.abs(subsolar)).toFixed(1)}° 以南为极夜`
+                : `北纬 ${(90 - Math.abs(subsolar)).toFixed(1)}° 以北为极夜`}
           </text>
         </g>
       </svg>
@@ -411,7 +419,10 @@ export default function RevolutionLab() {
   const setDay = (day: number) => patch({ dayOfYear: day, seasonPreset: '' });
   const setSeason = (key: string) => {
     const season = SEASONS.find((item) => item.key === key);
-    if (season) patch({ dayOfYear: season.day, seasonPreset: season.key, play: false });
+    if (season) {
+      if (state.play) runtime.engine.togglePlay?.();
+      patch({ dayOfYear: season.day, seasonPreset: season.key });
+    }
   };
 
   const notes = (
@@ -441,7 +452,7 @@ export default function RevolutionLab() {
             onChange={(value) => setDay(value)}
           />
           <PresetPills items={SEASONS.map((season) => ({ key: season.key, label: season.name }))} active={extra.seasonPreset} onSelect={setSeason} />
-          <ToggleSwitch checked={extra.play} onChange={(checked) => patch({ play: checked })} label="自动走一年" hint="看直射点怎样南北移动" />
+          <ToggleSwitch checked={Boolean(state.play)} onChange={() => runtime.engine.togglePlay?.()} label="自动走一年" hint="看直射点怎样南北移动" />
         </ControlSection>
         {state.step >= 1 ? (
           <ControlSection title="观察选项" note="直射光线与五带">
@@ -483,7 +494,7 @@ export default function RevolutionLab() {
       }
       notes={notes}
       stageFooter={<span className="rv-footer">{extra.seasonPreset ? SEASONS.find((season) => season.key === extra.seasonPreset)?.name : seasonName(extra.dayOfYear)}</span>}
-      onTogglePlay={() => patch({ play: !extra.play })}
+      onTogglePlay={() => runtime.engine.togglePlay?.()}
       zoomTitle="绕着太阳走一年 · 矢量放大"
       theaterState={{ ...runtime.displayState, legend: LEGENDS[state.step] ?? LEGENDS[0] }}
     />

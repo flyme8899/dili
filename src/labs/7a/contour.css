@@ -1,4 +1,4 @@
-/* /contour 一座小岛：2D 等高线舞台、剖面、控制台与放大镜 */
+/* /contour 一座小岛：2.5D 水箱舞台、右页实验控件与放大灯箱 */
 
 .ct-shell {
   position: relative;
@@ -7,76 +7,314 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 7px;
   width: 100%;
-  padding: 10px 2px 12px;
+  height: 100%;
+  padding: 6px 0 8px;
+}
+
+.ct-shell.compact {
+  padding: 0;
 }
 
 .ct-map-wrap {
   position: relative;
   flex: 1;
-  min-height: 380px;
-  border: 1px solid rgba(120, 100, 72, 0.28);
+  min-height: 0;
+  width: 100%;
+  border: 1px solid rgba(120, 100, 72, 0.22);
   border-radius: 5px;
-  background: #fbf7ec;
+  background: #f5eedb;
   box-shadow:
     0 1px 1px rgba(70, 52, 30, 0.08),
-    4px 8px 14px -8px rgba(70, 52, 30, 0.28),
-    14px 22px 40px -24px rgba(70, 52, 30, 0.35);
+    4px 8px 14px -8px rgba(70, 52, 30, 0.22);
   overflow: hidden;
-  rotate: -0.25deg;
+}
+
+.ct-shell.compact .ct-map-wrap {
+  border: none;
+  border-radius: 4px;
+  box-shadow: none;
 }
 
 .ct-map {
   display: block;
   width: 100%;
   height: 100%;
-  cursor: crosshair;
   touch-action: none;
   user-select: none;
 }
 
 .ct-map.dragging {
-  cursor: grabbing;
+  cursor: grabbing !important;
 }
 
 .ct-shell.paused .ct-map {
   cursor: default;
 }
 
-.ct-corner-note {
+.ct-stage-hint {
   position: absolute;
-  left: 9px;
-  bottom: 8px;
-  max-width: calc(100% - 120px);
-  padding: 2px 7px;
-  border: 1px solid rgba(120, 100, 72, 0.2);
-  border-radius: 3px;
-  background: rgba(255, 253, 246, 0.82);
+  left: 10px;
+  top: 8px;
+  max-width: calc(100% - 20px);
+  padding: 3px 9px;
+  border: 1px solid rgba(120, 100, 72, 0.22);
+  border-radius: 999px;
+  background: rgba(255, 253, 246, 0.88);
   color: var(--soft);
   font-family: var(--sans);
-  font-size: 8px;
-  line-height: 1.5;
+  font-size: 9px;
+  line-height: 1.4;
   pointer-events: none;
+  backdrop-filter: blur(4px);
 }
 
-.ct-profile {
-  display: block;
-  flex: none;
-  width: 100%;
-  height: 116px;
-  border: 1px solid rgba(120, 100, 72, 0.2);
+.ct-view-bar {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid rgba(120, 100, 72, 0.28);
+  border-radius: 999px;
+  background: rgba(255, 253, 246, 0.92);
+  box-shadow: 0 3px 10px -4px rgba(47, 38, 30, 0.24);
+  backdrop-filter: blur(6px);
+}
+
+.ct-view-bar button {
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 9.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.ct-view-bar button:hover {
+  color: var(--ink);
+}
+
+.ct-view-bar button.on {
+  background: var(--ink);
+  color: #fffdf6;
+}
+
+.ct-view-bar .short {
+  display: none;
+}
+
+/* 右页大读数与说明 */
+.ct-reading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--paper-edge);
   border-radius: 4px;
-  background: rgba(255, 253, 246, 0.6);
-  rotate: 0.15deg;
+  background: var(--paper);
 }
 
-.ct-flag-readouts {
+.ct-reading .big {
+  color: var(--ink);
+  font-family: var(--song);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.ct-reading .code {
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 9px;
+}
+
+.ct-say {
+  margin: 0 0 10px;
+  color: var(--soft);
+  font-size: 10.5px;
+  line-height: 1.65;
+}
+
+.ct-say b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ct-note-p {
+  margin: 6px 0 0;
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 9px;
+  line-height: 1.55;
+}
+
+/* 相对高度计算卡片 */
+.ct-calc {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 14px;
+  padding: 8px 10px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--paper) 82%, transparent);
+  font-family: var(--sans);
+  font-size: 9.5px;
+}
+
+.ct-calc > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--soft);
+}
+
+.ct-calc > div b {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ct-calc > div.eq {
+  margin-top: 3px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--paper-edge);
+  color: #3d7a4f;
+}
+
+.ct-calc > div.eq b {
+  color: #3d7a4f;
+}
+
+/* 四组地标配对按钮 */
+.ct-pairs {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
 }
 
+.ct-pairs button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 4px;
+  background: var(--paper);
+  text-align: left;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.ct-pairs button b {
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.ct-pairs button span {
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ct-pairs button:hover,
+.ct-pairs button.on {
+  border-color: var(--red);
+  background: color-mix(in srgb, var(--red) 8%, var(--surface));
+}
+
+/* 通用药丸与内联视角按钮 */
+.ct-action-row,
+.ct-inline-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ct-pill,
+.ct-inline-views button {
+  padding: 5px 10px;
+  border: 1px solid var(--paper-edge);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--soft);
+  font-family: var(--sans);
+  font-size: 9px;
+  line-height: 1.25;
+  white-space: nowrap;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.ct-pill:hover,
+.ct-inline-views button:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.ct-pill.on,
+.ct-inline-views button.on {
+  border-color: var(--red);
+  background: var(--red);
+  color: #fffdf6;
+}
+
+/* 两条路线对比表 & 地形类型表 */
+.ct-cmp-table,
+.ct-lf-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 6px;
+  margin-bottom: 10px;
+  font-family: var(--sans);
+  font-size: 8.5px;
+}
+
+.ct-cmp-table th,
+.ct-cmp-table td,
+.ct-lf-table th,
+.ct-lf-table td {
+  padding: 5px 4px;
+  border-bottom: 1px solid var(--paper-edge);
+  text-align: left;
+  vertical-align: top;
+}
+
+.ct-cmp-table th,
+.ct-lf-table th {
+  color: var(--soft);
+  font-weight: 500;
+}
+
+.ct-cmp-table td,
+.ct-lf-table td {
+  color: var(--ink);
+  line-height: 1.45;
+}
+
+.ct-route-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--rc);
+  color: #fffdf6;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+/* 山体五部位按钮与解析卡 */
 .ct-part-cards {
   display: flex;
   flex-wrap: wrap;
@@ -87,13 +325,13 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 8px;
+  padding: 5px 9px;
   border: 1px solid var(--paper-edge);
   border-radius: 4px;
   background: var(--paper);
   color: var(--soft);
   font-family: var(--sans);
-  font-size: 9px;
+  font-size: 9.5px;
   transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
 }
 
@@ -112,29 +350,51 @@
 .ct-part-cards button:hover,
 .ct-part-cards button.on {
   border-color: color-mix(in srgb, var(--pc) 55%, transparent);
-  background: color-mix(in srgb, var(--pc) 9%, var(--surface));
+  background: color-mix(in srgb, var(--pc) 10%, var(--surface));
   color: var(--ink);
 }
 
-.ct-part-hint {
-  margin: 2px 0 0;
-  padding: 7px 8px;
-  border-left: 2px solid var(--paper-edge);
-  background: color-mix(in srgb, var(--paper) 70%, transparent);
-  color: var(--soft);
+.ct-part-card {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--paper-edge);
+  border-left: 3px solid var(--pc);
+  border-radius: 4px;
+  background: var(--paper);
   font-size: 9.5px;
-  line-height: 1.55;
+  line-height: 1.6;
 }
 
-.ct-part-hint b {
-  margin-right: 5px;
+.ct-part-card p {
+  margin: 0;
+  color: var(--ink);
 }
 
+.ct-part-card p.look {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--paper-edge);
+  color: var(--soft);
+}
+
+.ct-part-card p.look span {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--pc) 14%, transparent);
+  color: var(--pc);
+  font-family: var(--sans);
+  font-size: 8px;
+  font-weight: 600;
+}
+
+/* 六档分层设色图例 */
 .ct-band-legend {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px 6px;
-  margin: 0 0 14px;
+  margin: 0 0 12px;
 }
 
 .ct-band-legend div {
@@ -142,7 +402,7 @@
   align-items: center;
   gap: 5px;
   min-height: 20px;
-  padding: 2px 4px;
+  padding: 2px 5px;
   border: 1px solid transparent;
   border-radius: 3px;
   color: var(--soft);
@@ -151,150 +411,81 @@
 }
 
 .ct-band-legend div.on {
-  border-color: var(--paper-edge);
-  background: var(--paper);
+  border-color: var(--red);
+  background: color-mix(in srgb, var(--red) 7%, var(--paper));
   color: var(--ink);
+  font-weight: 600;
 }
 
 .ct-band-legend i {
   flex: none;
   width: 13px;
   height: 11px;
-  border: 1px solid rgba(47, 38, 30, 0.22);
+  border: 1px solid rgba(47, 38, 30, 0.24);
   border-radius: 2px;
 }
 
-.ct-route-readouts {
-  display: grid;
-  gap: 5px;
-  margin: 0 0 16px;
-}
-
-.ct-route-readouts div {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 6px 8px;
-  border: 1px solid var(--paper-edge);
-  border-left: 3px solid var(--rc);
-  border-radius: 3px;
-  background: var(--paper);
-  font-family: var(--sans);
-  font-size: 8.5px;
-}
-
-.ct-route-readouts b {
-  color: var(--rc);
-  font-weight: 600;
-}
-
-.ct-route-readouts span {
+/* 随堂小测按钮 */
+.ct-quiz-sub {
+  margin: 0 0 8px;
   color: var(--soft);
+  font-size: 9px;
+  line-height: 1.55;
 }
 
-.ct-mark-tabs {
+.ct-quiz-actions {
   display: flex;
-  gap: 4px;
-  margin: 0 0 7px;
-}
-
-.ct-mark-tabs button {
-  display: grid;
-  place-items: center;
-  width: 25px;
-  height: 25px;
-  border: 1px solid var(--paper-edge);
-  border-radius: 50%;
-  background: var(--surface);
-  color: var(--soft);
-  font-family: var(--song);
-  font-size: 10px;
-}
-
-.ct-mark-tabs button.on {
-  border-color: var(--red);
-  background: var(--red);
-  color: #fff9ec;
-}
-
-.ct-quiz-nav {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: flex-start;
   margin-top: 8px;
 }
 
-.ct-quiz-nav button {
-  color: var(--soft);
+.ct-btn-accent {
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: var(--red);
+  color: #fffdf6;
   font-family: var(--sans);
-  font-size: 8.5px;
+  font-size: 9.5px;
+  font-weight: 500;
 }
 
-.ct-quiz-nav button:hover:not(:disabled) {
-  color: var(--bc);
-}
-
-.ct-quiz-nav button:disabled {
-  opacity: 0.4;
-}
-
-.ct-zoom {
-  z-index: 130;
-}
-
-.ct-zoom-stage {
-  position: relative;
-  z-index: 1;
-  width: min(94vw, 1040px);
-  height: min(76vh, 820px);
-  display: flex;
-  padding: 10px;
-  border-radius: 6px;
-  background: var(--paper);
-  box-shadow: 0 30px 80px -22px rgba(0, 0, 0, 0.8);
-}
-
-.ct-zoom-stage .ct-shell {
-  flex: 1;
-  padding: 0;
-}
-
-.ct-zoom-stage .ct-map-wrap {
-  min-height: 0;
-}
-
-.ct-zoom-stage .ct-profile {
-  height: min(15vh, 132px);
+.ct-btn-accent:hover {
+  filter: brightness(1.06);
 }
 
 @media (max-width: 900px) {
   .ct-shell {
-    padding-top: 4px;
+    padding: 4px 0 6px;
   }
   .ct-map-wrap {
-    min-height: 360px;
+    flex: none;
+    aspect-ratio: 4 / 3;
+    min-height: 300px;
   }
-  .ct-profile {
-    height: 100px;
+  .ct-shell.compact .ct-map-wrap {
+    flex: 1;
+    aspect-ratio: auto;
+    min-height: 0;
   }
 }
 
 @media (max-width: 760px) {
   .ct-map-wrap {
-    min-height: 320px;
+    aspect-ratio: 1 / 1;
+    min-height: 300px;
   }
-  .ct-profile {
-    height: 88px;
+  .ct-stage-hint {
+    font-size: 8px;
+    padding: 2px 7px;
   }
-  .ct-corner-note {
-    font-size: 7.5px;
+  .ct-view-bar .long {
+    display: none;
   }
-  .ct-zoom-stage {
-    width: 96vw;
-    height: 72vh;
-    padding: 6px;
+  .ct-view-bar .short {
+    display: inline;
   }
-  .ct-zoom-stage .ct-profile {
-    height: 82px;
+  .ct-view-bar button {
+    padding: 4px 9px;
+    font-size: 9px;
   }
 }

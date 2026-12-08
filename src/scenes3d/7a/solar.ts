@@ -638,8 +638,23 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       side: THREE.DoubleSide,
     }),
   );
+  // 宜居带几何按当前尺度的内外半径重建（保持真圆环；不能用 scale(rIn, rOut, 1) 拉成椭圆）
+  let hzKey = '';
+  const setHzBand = (inner: number, outer: number): void => {
+    const key = `${inner.toFixed(4)}|${outer.toFixed(4)}`;
+    if (key === hzKey) return;
+    hzKey = key;
+    const geo = new THREE.RingGeometry(inner, outer, 128, 1);
+    const pos = geo.attributes.position;
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < pos.count; i += 1) uv.setXY(i, (Math.hypot(pos.getX(i), pos.getY(i)) - inner) / Math.max(1e-6, outer - inner), 0.5);
+    uv.needsUpdate = true;
+    hzBand.geometry.dispose();
+    hzBand.geometry = geo;
+  };
   hzBand.rotation.x = -Math.PI / 2;
   hzBand.position.y = -0.002;
+  hzBand.scale.set(1, 1, 1);
   system.add(hzBand);
 
   // ── 航天器 ──
@@ -712,7 +727,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
     sunG.scale.setScalar(spec.sun);
     sunGlow.scale.setScalar(5.4);
     sunLight.intensity = 46 * spec.sun * spec.sun;
-    hzBand.scale.set(orbitRadius(HZ_INNER, lv), orbitRadius(HZ_OUTER, lv), 1);
+    setHzBand(orbitRadius(HZ_INNER, lv), orbitRadius(HZ_OUTER, lv));
     nodes.forEach((node, index) => {
       const au = index === 2 ? auDist : node.def.au;
       const radius = orbitRadius(au, lv);

@@ -13,6 +13,7 @@ import type {
 } from '@/contracts/scene3d';
 import {
   createWorldSceneModule,
+  releaseWorldResources,
   type ThemedWorld3DDefinition,
   type WorldHostContext,
 } from '@/components/three/worldHost';
@@ -505,6 +506,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<HulineState
       columns.dispose();
       dots.dispose();
       disposeObject(scene);
+      releaseWorldResources(scene);
     },
   };
 }

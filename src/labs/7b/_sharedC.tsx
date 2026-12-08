@@ -44,6 +44,13 @@ const CSS = `
 .w7c-chip{padding:4px 10px;border:1px solid var(--paper-edge);border-radius:999px;background:var(--surface);color:var(--ink);font-family:var(--sans);font-size:12px;cursor:pointer;}
 .w7c-chip.on{border-color:#c06f17;color:#c06f17;box-shadow:0 0 0 2px rgba(192,111,23,.12);}
 .w7c-hintline{font-family:var(--sans);font-size:12px;color:var(--soft);}
+@media (max-width:640px){
+.w7c-mapwrap{flex-direction:column;align-items:stretch;}
+.w7c-legend{position:relative;left:auto;top:auto;z-index:3;max-width:100%;margin-bottom:6px;}
+.w7c-readout{position:relative;right:auto;top:auto;z-index:3;text-align:left;margin-bottom:6px;}
+.w7c-panel svg{min-height:88px;}
+.w7c-stage{min-height:360px;}
+}
 `;
 
 function useW7cStyles(): void {

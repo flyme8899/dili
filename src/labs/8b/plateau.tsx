@@ -25,7 +25,6 @@ import {
   PLATEAU_BOUNDS,
   PLATEAU_CLIMATE_FACTS,
   PLATEAU_PEAKS,
-  PLATEAU_RAIL_PATH,
   PLATEAU_RANGES,
   PLATEAU_SOURCES,
   QINGHAI_TIBET_RAIL,
@@ -112,8 +111,7 @@ const LEGENDS: Record<number, ReadonlyArray<LegendItem>> = {
   0: [
     ['山脉', '#7f6f8f', 'line'],
     ['大江之源', '#3a8fd8', 'dot'],
-    ['青藏铁路', '#b23a38', 'line'],
-    ['铁路（3D 联动）', '#6a5040', 'dash'],
+    ['青藏铁路（3D 联动）', '#b23a38', 'line'],
   ],
   1: [
     ['气温曲线', '#c9771a', 'line'],
@@ -157,14 +155,63 @@ function readExtra(state: LabEngineState): PlateauExtra {
 const rasterColor = (lon: number, lat: number): readonly [number, number, number, number] =>
   isInChina(lon, lat) ? elevColor(plateauElevM(lon, lat)) : [233, 229, 216, 255];
 
+/** 按字符数硬折行（书页里的说明文字不能溢出 SVG 右边框） */
+function wrapText(text: string, maxChars: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const ch of text) {
+    line += ch;
+    if (line.length >= maxChars) {
+      lines.push(line);
+      line = '';
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/** 点到折线的最近进度（与 `pointOnPath` 同一套按段长线性参数化） */
+function progressNear(path: ReadonlyArray<readonly [number, number]>, lon: number, lat: number): number {
+  if (path.length < 2) return 0;
+  const lens: number[] = [];
+  let total = 0;
+  for (let i = 0; i < path.length - 1; i += 1) {
+    const len = Math.hypot(path[i + 1][0] - path[i][0], path[i + 1][1] - path[i][1]);
+    lens.push(len);
+    total += len;
+  }
+  if (total <= 0) return 0;
+  let best = 0;
+  let bestDist = Number.POSITIVE_INFINITY;
+  let acc = 0;
+  for (let i = 0; i < path.length - 1; i += 1) {
+    const [x0, y0] = path[i];
+    const dx = path[i + 1][0] - x0;
+    const dy = path[i + 1][1] - y0;
+    const len2 = dx * dx + dy * dy;
+    const k = len2 > 0 ? clamp(((lon - x0) * dx + (lat - y0) * dy) / len2, 0, 1) : 0;
+    const dist = Math.hypot(x0 + dx * k - lon, y0 + dy * k - lat);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = (acc + lens[i] * k) / total;
+    }
+    acc += lens[i];
+  }
+  return clamp(best, 0, 1);
+}
+
 // ───────────────────────── 世界屋脊地形图 ─────────────────────────
+/** 标注是否落在图框内（留出右侧文字宽度）；贴边或出框的山峰（如喀喇昆仑的乔戈里峰，x≈8）不画 */
+function inFrame(at: readonly [number, number] | null, rightPad = 96): at is readonly [number, number] {
+  return !!at && at[0] >= 14 && at[0] <= MAP_W - rightPad && at[1] >= 10 && at[1] <= MAP_H - 10;
+}
+
 function PlateauLayers({ proj, extra }: { proj: StageProj; extra: PlateauExtra }) {
   const ranges = useMemo(
     () => plateauRanges(proj),
     [proj],
   );
   const rail = useMemo(() => pointsToPath(proj, QINGHAI_TIBET_RAIL), [proj]);
-  const rail3d = useMemo(() => pointsToPath(proj, PLATEAU_RAIL_PATH), [proj]);
   const sources = useMemo(
     () => PLATEAU_SOURCES.map((item) => ({ item, at: proj.project(item.lon, item.lat) })),
     [proj],
@@ -172,7 +219,7 @@ function PlateauLayers({ proj, extra }: { proj: StageProj; extra: PlateauExtra }
   const peaks = useMemo(() => PLATEAU_PEAKS.map((item) => ({ item, at: proj.project(item.lon, item.lat) })), [proj]);
   const stations = useMemo(() => RAIL_STATIONS.map((item) => ({ item, at: proj.project(item.lon, item.lat) })), [proj]);
   const train = useMemo(() => {
-    const [lon, lat] = pointOnPath(PLATEAU_RAIL_PATH, extra.railProgress);
+    const [lon, lat] = pointOnPath(QINGHAI_TIBET_RAIL, extra.railProgress);
     return proj.project(lon, lat);
   }, [extra.railProgress, proj]);
 
@@ -211,10 +258,19 @@ function PlateauLayers({ proj, extra }: { proj: StageProj; extra: PlateauExtra }
             />
           );
         })}
-        <path d={rail3d} fill="none" stroke="#6a5040" strokeWidth={2} strokeDasharray="7 5" />
+        {/* 青藏铁路（西宁—格尔木—拉萨）：列车与 3D 场景跑同一条线 */}
         <path d={rail} fill="none" stroke={RED} strokeWidth={3} strokeLinecap="round" />
+        {/* 国界必须放在 clipPath 内：区域投影下整条国界会向右上溢出到 x≈3483 */}
+        <ChinaOutline proj={proj} />
+        {train ? (
+          <g>
+            <circle cx={train[0]} cy={train[1]} r={7} fill="#d4382a" stroke="#fffdf6" strokeWidth={1.4} />
+            <text x={train[0] + 10} y={train[1] - 8} fontSize={11} fill={RED} className="cc-label">
+              列车 {Math.round(extra.railProgress * 100)}%
+            </text>
+          </g>
+        ) : null}
       </g>
-      <ChinaOutline proj={proj} />
       {ranges.map(({ range, at }) =>
         at ? (
           <text key={`${range.id}-label`} x={at[0]} y={at[1]} fontSize={12} fill={INK} textAnchor="middle" className="cc-label">
@@ -223,7 +279,7 @@ function PlateauLayers({ proj, extra }: { proj: StageProj; extra: PlateauExtra }
         ) : null,
       )}
       {peaks.map(({ item, at }) =>
-        at ? (
+        inFrame(at) ? (
           <g key={item.name}>
             <path d={`M${at[0]},${at[1] - 9} l7,11 l-14,0 Z`} fill="#f4f8fc" stroke="#5f86a0" strokeWidth={1} />
             <text x={at[0] + 9} y={at[1] + 3} fontSize={10.5} fill={INK} className="cc-label">
@@ -243,7 +299,7 @@ function PlateauLayers({ proj, extra }: { proj: StageProj; extra: PlateauExtra }
         ) : null,
       )}
       {stations.map(({ item, at }) =>
-        at ? (
+        inFrame(at, 60) ? (
           <g key={item.name}>
             <rect x={at[0] - 4} y={at[1] - 4} width={8} height={8} fill="#fffdf6" stroke={RED} strokeWidth={1.4} />
             <text x={at[0] + 7} y={at[1] + 4} fontSize={10.5} fill={INK} className="cc-label">
@@ -252,19 +308,11 @@ function PlateauLayers({ proj, extra }: { proj: StageProj; extra: PlateauExtra }
           </g>
         ) : null,
       )}
-      {train ? (
-        <g>
-          <circle cx={train[0]} cy={train[1]} r={7} fill="#d4382a" stroke="#fffdf6" strokeWidth={1.4} />
-          <text x={train[0] + 10} y={train[1] - 8} fontSize={11} fill={RED} className="cc-label">
-            列车 {Math.round(extra.railProgress * 100)}%
-          </text>
-        </g>
-      ) : null}
       <text x={16} y={26} fontSize={13} fill={INK} className="cc-label cc-plain">
         世界屋脊 · 4000 m 以上
       </text>
       <text x={16} y={44} fontSize={10.5} fill={SOFT} className="cc-label cc-plain">
-        红线：青藏铁路（西宁—拉萨）；虚线：与 3D 联动的铁路线（示意）
+        红线：青藏铁路（西宁—格尔木—拉萨），列车与 3D 场景跑同一条线
       </text>
     </g>
   );
@@ -344,9 +392,11 @@ function LhasaDayDiagram({ hour }: { hour: number }) {
         <text x={50} y={14} fontSize={13} fill={INK}>
           {robe.name}
         </text>
-        <text x={50} y={32} fontSize={10.5} fill={SOFT}>
-          {robe.text}
-        </text>
+        {wrapText(robe.text, 17).map((line, index) => (
+          <text key={index} x={50} y={32 + index * 14} fontSize={10.5} fill={SOFT}>
+            {line}
+          </text>
+        ))}
       </g>
     </DiagramSvg>
   );
@@ -420,8 +470,8 @@ export default function PlateauLab() {
       pickAt3d(xOrLon, zOrLat) {
         const ll = pickToLonLat(xOrLon, zOrLat);
         if (!ll) return;
-        // 3D 场景点选会循环切换 sceneMode；这里把点击位置换算成 3D 所需的进度读数
-        patchRef.current({ railProgress: clamp((ll.lon - 78) / (103.5 - 78), 0, 1) });
+        // 3D 场景点选会循环切换 sceneMode；这里把点击位置换算成列车在线路上的进度读数
+        patchRef.current({ railProgress: progressNear(QINGHAI_TIBET_RAIL, ll.lon, ll.lat) });
       },
     }),
     [],

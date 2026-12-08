@@ -221,6 +221,9 @@ interface CoopArc {
   color: string;
 }
 
+/** 当前挂载的引擎桥（由外层 mountScene 捕获，destroy 时清空），用于 3D → 2D 回写 */
+let engineRef: LabEngine3DBridge<TshirtState> | null = null;
+
 const factory = (host: WorldHostContext): World3DDefinition<TshirtState> => {
   const { renderer } = host;
   const scene = new THREE.Scene();
@@ -449,6 +452,8 @@ const factory = (host: WorldHostContext): World3DDefinition<TshirtState> => {
   let spinGoal = 0;
   let playStep = 7;
   let playOzone = 2022;
+  let pushedSupplyStage = -1;
+  let pushedOzoneYear = -1;
   let hoverNode = -1;
 
   const hitGlobe = (raycaster: THREE.Raycaster): { lon: number; lat: number } | null => {
@@ -486,12 +491,13 @@ const factory = (host: WorldHostContext): World3DDefinition<TshirtState> => {
   const focusOf = (state: TshirtState, supplyStep: number): { lon: number; lat: number } => {
     if (state.view === 'southPole' || (state.step === 2 && state.view !== 'supply')) return { lon: 0, lat: -72 };
     if (state.view === 'europeAsia') return { lon: 60, lat: 38 };
-    if (state.step === 1) return { lon: 40, lat: 20 };
+    // 步骤 1「一件 T 恤的旅行」跟随当前供应链节点（以前被写死的 {40,20} 拦住，节点机位永远不跟随）
     const step = clamp(supplyStep, 0, 7);
     if (step >= 1 && step <= NODES.length) {
       const node = NODES[step - 1];
       return { lon: node.lon, lat: node.lat };
     }
+    if (state.step === 1) return { lon: 40, lat: 20 };
     return { lon: 80, lat: 28 };
   };
 
@@ -507,7 +513,8 @@ const factory = (host: WorldHostContext): World3DDefinition<TshirtState> => {
     },
 
     poseKey(state) {
-      return `${state.view}|${state.step}|${clamp(num(state.supplyStep, 7), 0, 7)}`;
+      // 不含 supplyStep：播放时它每帧连续变化，纳入会把相机反复拽回预设机位
+      return `${state.view}|${state.step}`;
     },
 
     pose(state, viewKey) {
@@ -522,20 +529,35 @@ const factory = (host: WorldHostContext): World3DDefinition<TshirtState> => {
       frameTick += 1;
       if (dark !== themeDark || frameTick % 30 === 0) applyTheme(dark);
 
-      // 供应链进度
-      if (state.play && state.step === 0) {
-        playStep = (playStep + dt * 0.45) % 8;
+      // 供应链进度：与 2D 步骤 1「一件 T 恤的旅行」对齐（以前写在 step===0，永远不自动推进），
+      // 并把整数阶段回写 2D（supplyStep），让 2D 的节点高亮 / 计数同步。
+      const playingSupply = Boolean(state.play) && state.step === 1;
+      if (playingSupply) {
+        playStep += dt * 0.45;
+        if (playStep >= 7.999) playStep = 0;
+        const stage = Math.floor(playStep);
+        if (stage !== pushedSupplyStage) {
+          pushedSupplyStage = stage;
+          engineRef?.patchState?.({ supplyStep: stage });
+        }
       } else {
         playStep = clamp(num(state.supplyStep, 7), 0, 7);
+        pushedSupplyStage = -1;
       }
       const supplyStep = playStep;
 
-      // 臭氧洞年份
+      // 臭氧洞年份（步骤 2），同样回写 2D 让滑块 / 读数跟随
       if (state.play && state.step === 2) {
         playOzone += dt * 3.2;
         if (playOzone > 2025) playOzone = 1979;
+        const year = Math.round(playOzone);
+        if (year !== pushedOzoneYear) {
+          pushedOzoneYear = year;
+          engineRef?.patchState?.({ ozoneYear: year });
+        }
       } else {
         playOzone = num(state.ozoneYear, 2022);
+        pushedOzoneYear = -1;
       }
       const ozoneYear = clamp(playOzone, 1979, 2025);
 
@@ -709,4 +731,24 @@ const factory = (host: WorldHostContext): World3DDefinition<TshirtState> => {
 
 const module = createWorldSceneModule<TshirtState>(factory);
 
-export default module as unknown as Scene3DModule<BaseLab3DState>;
+/**
+ * 外层包一层只为拿到 ctx.engine（不改 worldHost）：3D 自动推进供应链 / 臭氧洞时
+ * 需要把 supplyStep / ozoneYear 回写给 2D，destroy() 时清理引用。
+ */
+const tshirtScene: Scene3DModule<TshirtState> = {
+  prepareStage: (options) => module.prepareStage(options),
+  async mountScene(ctx) {
+    engineRef = ctx.engine;
+    const handle = await module.mountScene(ctx);
+    return {
+      open: () => handle.open(),
+      close: (done) => handle.close(done),
+      destroy() {
+        engineRef = null;
+        handle.destroy();
+      },
+    };
+  },
+};
+
+export default tshirtScene as unknown as Scene3DModule<BaseLab3DState>;

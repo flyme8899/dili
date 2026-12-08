@@ -20,7 +20,6 @@ import {
   MONSOON_BOUNDARY,
   MONSOON_SOURCES,
   RAIN_BANDS,
-  RAIN_BASE_COLOR,
   annualRainMm,
   dryWetAt,
   monsoonWind,
@@ -97,18 +96,15 @@ const LEGENDS: Record<number, LegendItem[]> = {
     ['夏季风', '#3aa88a', 'line'],
     ['雨带', '#8aabb8', 'fill'],
     ['季风源地', '#2f261e', 'dot'],
+    ...RAIN_BANDS.map((band): LegendItem => [band.label, band.color, 'fill']),
   ],
   2: [
     ['雨带', '#8aabb8', 'fill'],
     ['广州 / 武汉 / 北京', '#b23a38', 'dot'],
     ['夏季风', '#3aa88a', 'line'],
+    ...RAIN_BANDS.map((band): LegendItem => [band.label, band.color, 'fill']),
   ],
-  3: [
-    ['湿润区', '#5aa56c', 'fill'],
-    ['半湿润区', '#9fc97e', 'fill'],
-    ['半干旱区', '#cfd08c', 'fill'],
-    ['干旱区', '#d9bd86', 'fill'],
-  ],
+  3: RAIN_BANDS.map((band): LegendItem => [band.label, band.color, 'fill']),
 };
 
 function readExtra(state: LabEngineState): MonsoonExtra {
@@ -297,9 +293,11 @@ export default function MonsoonLab() {
 
   const arrows = useMemo(() => {
     const out: { x: number; y: number; d: string; head: string; key: string }[] = [];
-    for (let lat = 20; lat <= 50; lat += 5) {
+    for (let lat = 18; lat <= 50; lat += 4) {
       for (let lon = 76; lon <= 134; lon += 6) {
-        if (!pointInChina(lon, lat) && !(lon > 118 && lat < 32)) continue;
+        const indianOceanEdge =
+          extra.season === 'summer' && lon >= 86 && lon <= 104 && lat <= 23;
+        if (!pointInChina(lon, lat) && !(lon > 118 && lat < 32) && !indianOceanEdge) continue;
         const wind = monsoonWind(lon, lat, extra.season);
         const { shaft, head } = arrowPath(proj.x(lon), proj.y(lat), wind.dx, wind.dy, 30);
         out.push({ x: proj.x(lon), y: proj.y(lat), d: shaft, head, key: `${lon}-${lat}` });
@@ -308,7 +306,10 @@ export default function MonsoonLab() {
     return out;
   }, [extra.season, proj]);
 
-  const beltLat = rainBeltLat(extra.month);
+  const beltLat = Math.max(
+    MAP_BOUNDS.lat0 + 2,
+    Math.min(MAP_BOUNDS.lat1 - 2, rainBeltLat(extra.month) - 4),
+  );
   const beltVisible = extra.season === 'summer' || (extra.month >= 4 && extra.month <= 10);
   const windColor = extra.season === 'winter' ? '#4a7db8' : '#3aa88a';
   const pickedRain = picked ? annualRainMm(picked.lon, picked.lat) : null;
@@ -348,9 +349,10 @@ export default function MonsoonLab() {
             <>
               {extra.showIsohyets ? (
                 <g clipPath={`url(#${clipId})`}>
-                  <rect x={0} y={0} width={p.w} height={p.h} fill={RAIN_BASE_COLOR} />
+                  <rect x={0} y={0} width={p.w} height={p.h} fill={RAIN_BANDS[0].color} />
                   {rainBands.map((band) => {
-                    const spec = RAIN_BANDS.find((item) => item.value === band.value);
+                    const index = RAIN_BANDS.findIndex((item) => item.value === band.value);
+                    const spec = RAIN_BANDS[Math.min(Math.max(index, 0) + 1, RAIN_BANDS.length - 1)];
                     return <path key={band.value} d={band.d} fill={spec?.color ?? '#ccc'} />;
                   })}
                   {rainBands.map((band) => (
@@ -398,10 +400,19 @@ export default function MonsoonLab() {
               ))}
               {MONSOON_SOURCES.filter((source) => source.season === extra.season).map((source) => (
                 <g key={source.id}>
-                  <circle cx={p.x(source.lon)} cy={p.y(source.lat)} r={6} fill="#fffdf6" stroke="#2f261e" strokeWidth={1.6} />
-                  <text className="cb-city-label" x={p.x(source.lon) + 9} y={p.y(source.lat) + 4}>
-                    {source.name}
-                  </text>
+                  {(() => {
+                    const sourceLat = Math.max(MAP_BOUNDS.lat0 + 1.2, source.lat);
+                    const clipped = sourceLat > source.lat;
+                    return (
+                      <>
+                        <circle cx={p.x(source.lon)} cy={p.y(sourceLat)} r={6} fill="#fffdf6" stroke="#2f261e" strokeWidth={1.6} />
+                        <text className="cb-city-label" x={p.x(source.lon) + 9} y={p.y(sourceLat) + 4}>
+                          {source.name}
+                          {clipped ? '（图幅南缘）' : ''}
+                        </text>
+                      </>
+                    );
+                  })()}
                 </g>
               ))}
               {MONTHLY_RAIN.map((row) => (

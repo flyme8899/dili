@@ -9,7 +9,7 @@ import type {
   LabEngine3DBridge,
   World3DLabelHelper,
 } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import { createTreeGeometries } from '@/components/three/props';
 import {
   SANDBOX_CAM,
@@ -379,6 +379,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<LanduseSta
       trees.broadleaf.dispose();
       trees.pine.dispose();
       (treeMesh.material as THREE.Material).dispose();
+      releaseWorldResources(scene);
     },
   };
 }

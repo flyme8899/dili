@@ -2,6 +2,10 @@
  * Wave 2-C 私有辅助（savanna / australia / usfarm / rainforest / antarctica）。
  */
 import * as THREE from 'three';
+import { geoEquirectangular, geoPath } from 'd3-geo';
+import { feature } from 'topojson-client';
+import type { GeometryCollection, Topology } from 'topojson-specification';
+import land110m from 'world-atlas/land-110m.json';
 import type { World3DPose, World3DLabelHelper } from '@/contracts/scene3d';
 import type { WorldHostContext } from '@/components/three/worldHost';
 import { createEarthTexture, lonLatToVec3 } from '@/components/three/globeUtils';
@@ -35,13 +39,22 @@ export type RegionBox = {
   hScale: number;
 };
 
+/**
+ * 区域沙盘宽高比按中心纬度 cos(latMid) 校正：
+ * worldW / worldD = Δlon·cos(latMid) / Δlat；保留较大的那条边，避免沙盘超出视口。
+ */
+const aspectOf = (lon0: number, lon1: number, lat0: number, lat1: number): number =>
+  ((lon1 - lon0) * Math.cos(((lat0 + lat1) / 2) * (Math.PI / 180))) / (lat1 - lat0);
+const fitDepth = (w: number, ratio: number): number => Number((w / ratio).toFixed(2));
+const fitWidth = (d: number, ratio: number): number => Number((d * ratio).toFixed(2));
+
 export const AFRICA_BOX: RegionBox = {
   lon0: -18,
   lon1: 52,
   lat0: -35,
   lat1: 18,
   worldW: 26,
-  worldD: 22,
+  worldD: fitDepth(26, aspectOf(-18, 52, -35, 18)),
   hScale: 0.00105,
 };
 
@@ -51,7 +64,7 @@ export const AU_BOX: RegionBox = {
   lat0: -44,
   lat1: -10,
   worldW: 18,
-  worldD: 14,
+  worldD: fitDepth(18, aspectOf(112, 154, -44, -10)),
   hScale: 0.0012,
 };
 
@@ -61,7 +74,7 @@ export const USA_BOX: RegionBox = {
   lat0: 24,
   lat1: 50,
   worldW: 24,
-  worldD: 16,
+  worldD: fitDepth(24, aspectOf(-125, -66, 24, 50)),
   hScale: 0.0011,
 };
 
@@ -70,7 +83,7 @@ export const BRAZIL_BOX: RegionBox = {
   lon1: -34,
   lat0: -34,
   lat1: 6,
-  worldW: 16,
+  worldW: fitWidth(20, aspectOf(-74, -34, -34, 6)),
   worldD: 20,
   hScale: 0.00105,
 };
@@ -92,6 +105,54 @@ export function xzToLonLat(box: RegionBox, x: number, z: number): { lon: number;
 
 export function heightToY(box: RegionBox, hMeters: number): number {
   return Math.max(hMeters, -120) * box.hScale;
+}
+
+// ───────────────────────── 真实陆地掩码（world-atlas/land-110m） ─────────────────────────
+const LAND_MASK_W = 2048;
+const LAND_MASK_H = 1024;
+let landMaskCache: Uint8Array | null = null;
+
+function landMaskData(): Uint8Array {
+  if (landMaskCache) return landMaskCache;
+  const canvas = document.createElement('canvas');
+  canvas.width = LAND_MASK_W;
+  canvas.height = LAND_MASK_H;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) {
+    landMaskCache = new Uint8Array(LAND_MASK_W * LAND_MASK_H);
+    return landMaskCache;
+  }
+  const topology = land110m as unknown as Topology<{ land: GeometryCollection }>;
+  const land = feature(topology, topology.objects.land);
+  const projection = geoEquirectangular()
+    .scale(LAND_MASK_W / (2 * Math.PI))
+    .translate([LAND_MASK_W / 2, LAND_MASK_H / 2])
+    .precision(0.2);
+  const path = geoPath(projection, ctx);
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  path(land as never);
+  ctx.fill();
+  const rgba = ctx.getImageData(0, 0, LAND_MASK_W, LAND_MASK_H).data;
+  const data = new Uint8Array(LAND_MASK_W * LAND_MASK_H);
+  for (let i = 0; i < data.length; i += 1) data[i] = rgba[i * 4] > 127 ? 255 : 0;
+  landMaskCache = data;
+  return data;
+}
+
+/** 全球陆地掩码 0–1（双线性采样，2048×1024 模块级缓存） */
+export function worldLandMask(lon: number, lat: number): number {
+  const data = landMaskData();
+  const fx = Math.min(LAND_MASK_W - 1.001, Math.max(0, ((lon + 180) / 360) * LAND_MASK_W - 0.5));
+  const fy = Math.min(LAND_MASK_H - 1.001, Math.max(0, ((90 - lat) / 180) * LAND_MASK_H - 0.5));
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const tx = fx - x0;
+  const ty = fy - y0;
+  const at = (x: number, y: number): number => data[y * LAND_MASK_W + x] / 255;
+  const top = at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx;
+  const bottom = at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx;
+  return top * (1 - ty) + bottom * ty;
 }
 
 export type RegionTerrain = {
@@ -314,28 +375,167 @@ export function buildGlobeEarth(
   };
 }
 
+/** @deprecated 直接用 buildGlobePatch（它按真实经纬轮廓生成并可直接挂到旋转地球节点下） */
 export function highlightPatchOnGlobe(
   group: THREE.Group,
   ring: ReadonlyArray<readonly [number, number]>,
   radius: number,
   color: string,
 ): THREE.Mesh {
-  const pts: THREE.Vector3[] = [];
-  const tmp = new THREE.Vector3();
-  for (const [lon, lat] of ring) {
-    lonLatToVec3(lon, lat, tmp, radius * 1.003);
-    pts.push(tmp.clone());
-  }
-  if (pts.length < 3) return new THREE.Mesh();
-  const geo = new THREE.BufferGeometry().setFromPoints(pts);
-  const hull = new THREE.Mesh(
-    new THREE.SphereGeometry(radius * 1.004, 32, 32),
-    new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false }),
-  );
+  const hull = buildGlobePatch(radius, ring, color, 0.35);
   group.add(hull);
-  geo.dispose();
   return hull;
 }
+
+/**
+ * 在球面上按经纬轮廓（lon/lat 环）生成高亮片。
+ * 顶点一律用与地球贴图相同的 lonLatToVec3 约定生成，并返回可直接挂到旋转地球节点下的 Mesh，
+ * 这样高亮会跟着地球一起转（以前挂在外层 earthRoot 上，地球自转后高亮漂移 / 落入北太平洋）。
+ */
+export function buildGlobePatch(
+  radius: number,
+  outline: ReadonlyArray<readonly [number, number]>,
+  color: string,
+  opacity = 0.3,
+  step = 1.5,
+): THREE.Mesh {
+  const inside = (lon: number, lat: number): boolean => {
+    let hit = false;
+    for (let i = 0, j = outline.length - 1; i < outline.length; j = i, i += 1) {
+      const [xi, yi] = outline[i];
+      const [xj, yj] = outline[j];
+      if (yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) hit = !hit;
+    }
+    return hit;
+  };
+  let lon0 = Infinity;
+  let lon1 = -Infinity;
+  let lat0 = Infinity;
+  let lat1 = -Infinity;
+  for (const [lon, lat] of outline) {
+    lon0 = Math.min(lon0, lon);
+    lon1 = Math.max(lon1, lon);
+    lat0 = Math.min(lat0, lat);
+    lat1 = Math.max(lat1, lat);
+  }
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const tmp = new THREE.Vector3();
+  const r = radius * 1.004;
+  const cols = Math.max(1, Math.ceil((lon1 - lon0) / step));
+  const rows = Math.max(1, Math.ceil((lat1 - lat0) / step));
+  const push = (lon: number, lat: number): number => {
+    lonLatToVec3(lon, lat, tmp, r);
+    positions.push(tmp.x, tmp.y, tmp.z);
+    return positions.length / 3 - 1;
+  };
+  for (let i = 0; i < cols; i += 1) {
+    for (let j = 0; j < rows; j += 1) {
+      const a0 = lon0 + (i / cols) * (lon1 - lon0);
+      const a1 = lon0 + ((i + 1) / cols) * (lon1 - lon0);
+      const b0 = lat0 + (j / rows) * (lat1 - lat0);
+      const b1 = lat0 + ((j + 1) / rows) * (lat1 - lat0);
+      if (!inside((a0 + a1) / 2, (b0 + b1) / 2)) continue;
+      const v0 = push(a0, b0);
+      const v1 = push(a1, b0);
+      const v2 = push(a1, b1);
+      const v3 = push(a0, b1);
+      indices.push(v0, v1, v2, v0, v2, v3);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+}
+
+/** 美国本土简化轮廓（经度, 纬度） */
+export const USA_OUTLINE: ReadonlyArray<readonly [number, number]> = [
+  [-124.7, 48.4],
+  [-123.1, 49.0],
+  [-117.0, 49.0],
+  [-104.0, 49.0],
+  [-95.2, 49.0],
+  [-94.6, 48.6],
+  [-89.5, 48.0],
+  [-84.5, 46.5],
+  [-82.5, 43.0],
+  [-79.0, 43.2],
+  [-76.0, 44.5],
+  [-71.5, 45.0],
+  [-69.2, 47.3],
+  [-67.0, 44.8],
+  [-70.0, 43.5],
+  [-70.8, 42.5],
+  [-71.5, 41.3],
+  [-74.0, 40.5],
+  [-75.5, 38.5],
+  [-76.0, 36.8],
+  [-75.5, 35.2],
+  [-78.0, 33.9],
+  [-81.0, 31.5],
+  [-80.0, 27.0],
+  [-81.2, 25.2],
+  [-82.8, 28.0],
+  [-84.0, 30.0],
+  [-88.0, 30.3],
+  [-90.0, 29.2],
+  [-93.8, 29.7],
+  [-97.2, 27.8],
+  [-97.5, 25.8],
+  [-99.5, 27.5],
+  [-101.5, 29.8],
+  [-103.5, 29.0],
+  [-106.5, 31.8],
+  [-111.0, 31.3],
+  [-114.8, 32.5],
+  [-117.1, 32.5],
+  [-120.5, 34.5],
+  [-122.5, 37.8],
+  [-124.4, 40.4],
+];
+
+/** 巴西简化轮廓（经度, 纬度） */
+export const BRAZIL_OUTLINE: ReadonlyArray<readonly [number, number]> = [
+  [-60.0, 4.5],
+  [-52.0, 4.5],
+  [-50.0, 1.5],
+  [-48.5, -1.0],
+  [-44.0, -2.5],
+  [-38.5, -3.8],
+  [-35.0, -5.5],
+  [-34.8, -8.0],
+  [-38.5, -13.0],
+  [-39.0, -17.5],
+  [-41.0, -22.0],
+  [-44.5, -23.2],
+  [-48.5, -26.0],
+  [-49.5, -29.5],
+  [-53.0, -33.7],
+  [-57.5, -30.5],
+  [-58.0, -25.5],
+  [-57.8, -22.0],
+  [-55.5, -18.0],
+  [-58.0, -16.0],
+  [-60.5, -15.0],
+  [-65.0, -11.0],
+  [-69.5, -11.0],
+  [-73.5, -7.5],
+  [-70.0, -4.2],
+  [-69.5, -1.0],
+  [-67.0, 1.5],
+  [-64.0, 3.8],
+];
 
 export function savannaGrassColor(month: number): string {
   const m = Math.round(month);
@@ -346,48 +546,61 @@ export function savannaGrassColor(month: number): string {
 }
 
 export function africaHeight(lon: number, lat: number): number {
+  const land = worldLandMask(lon, lat);
+  if (land < 0.04) return -40;
   let h = 400;
   h += smoothstep(-12, 4, lat) * smoothstep(18, 8, lat) * 600;
-  h += smoothstep(28, 36, lat) * smoothstep(42, 34, lat) * 1800;
-  h += smoothstep(34, 30, lat) * smoothstep(38, 36, lon) * smoothstep(42, 40, lon) * 5000;
+  h +=
+    smoothstep(35, 37, lon) *
+    smoothstep(43, 41, lon) *
+    smoothstep(5, 7, lat) *
+    smoothstep(15, 13, lat) *
+    4200;
+  h +=
+    smoothstep(31, 33, lon) *
+    smoothstep(38, 36, lon) *
+    smoothstep(-2, 0, lat) *
+    smoothstep(8, 6, lat) *
+    1800;
   const rift = Math.exp(-Math.pow((lon - 36) / 4.5, 2)) * smoothstep(-8, 2, lat) * smoothstep(12, 4, lat);
   h += rift * 2200;
   h -= rift * smoothstep(0.2, 0.8, Math.abs((lon - 36) % 3)) * 1800;
   h += smoothstep(10, 18, lon) * smoothstep(-5, 5, lat) * 900;
   h += (fbm(lon * 0.2, lat * 0.22) - 0.4) * 500;
-  if (lat < -34 || lon < -16 || lon > 50) h = -40;
-  return h;
+  return lerp(-40, h, clamp(land * 1.15, 0, 1));
 }
 
 export function australiaHeight(lon: number, lat: number): number {
+  const land = worldLandMask(lon, lat);
+  if (land < 0.04) return -50;
   let h = 200;
   h += smoothstep(114, 128, lon) * smoothstep(-28, -18, lat) * 600;
   h -= smoothstep(136, 142, lon) * smoothstep(-26, -22, lat) * 400;
   h += smoothstep(145, 152, lon) * smoothstep(-38, -28, lat) * 1200;
   h += smoothstep(138, 150, lon) * smoothstep(-30, -18, lat) * 800;
   h += (fbm(lon * 0.35, lat * 0.4) - 0.45) * 280;
-  const inAu =
-    lon > 113 && lon < 154 && lat > -44 && lat < -10 && (lat > -39 || lon < 130 || lat > -35);
-  return inAu ? h : -50;
+  return lerp(-50, h, clamp(land * 1.1, 0, 1));
 }
 
 export function usaHeight(lon: number, lat: number): number {
+  const land = worldLandMask(lon, lat);
+  if (land < 0.04) return -60;
   let h = 300;
   h += smoothstep(-115, -105, lon) * smoothstep(38, 44, lat) * 2800;
   h += smoothstep(-125, -118, lon) * smoothstep(42, 48, lat) * 1800;
   h -= smoothstep(-115, -95, lon) * smoothstep(38, 42, lat) * 200;
   h += smoothstep(-90, -78, lon) * smoothstep(30, 40, lat) * 600;
   h += (fbm(lon * 0.25, lat * 0.3) - 0.45) * 400;
-  if (lon < -126 || lon > -64 || lat < 23 || lat > 51) return -60;
-  return h;
+  return lerp(-60, h, clamp(land * 1.1, 0, 1));
 }
 
 export function brazilHeight(lon: number, lat: number): number {
+  const land = worldLandMask(lon, lat);
+  if (land < 0.04) return -45;
   let h = 150;
   h -= smoothstep(-68, -58, lon) * smoothstep(-8, 2, lat) * 80;
   h += smoothstep(-58, -48, lon) * smoothstep(-22, -8, lat) * 900;
   h += smoothstep(-50, -42, lon) * smoothstep(-15, -5, lat) * 400;
   h += (fbm(lon * 0.28, lat * 0.32) - 0.42) * 350;
-  if (lon < -75 || lon > -33 || lat < -35 || lat > 7) return -45;
-  return h;
+  return lerp(-45, h, clamp(land * 1.1, 0, 1));
 }

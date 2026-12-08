@@ -3,19 +3,21 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import { lonLatToVec3 } from '@/components/three/globeUtils';
-import { smoothstep, clamp, lerp } from '@/components/three/terrainUtils';
+import { smoothstep, clamp } from '@/components/three/terrainUtils';
 import {
   DEFAULT_CAM,
   addWorldLights,
   buildGlobeEarth,
   buildStarPoints,
+  boolOf,
   disposeObject3D,
   isDarkTheme,
   makeBoxBuilding,
   numOf,
   strOf,
+  worldLandMask,
 } from './_helpersC';
 
 export interface AntarcticaState extends BaseLab3DState {
@@ -34,19 +36,35 @@ const CHINA_STATIONS: ReadonlyArray<{ id: string; name: string; lon: number; lat
   { id: 'zhongshan', name: '中山站', lon: 76.37, lat: -69.37 },
   { id: 'kunlun', name: '昆仑站', lon: 77.09, lat: -80.25 },
   { id: 'taishan', name: '泰山站', lon: 76.58, lat: -73.85 },
-  { id: 'qinling', name: '秦岭站', lon: -76.19, lat: -74.82 },
+  { id: 'qinling', name: '秦岭站', lon: 163.71, lat: -74.93 },
   { id: 'yellowriver', name: '黄河站', lon: 11.25, lat: 78.92 },
 ];
 
 function antarcticaLandMask(lon: number, lat: number): boolean {
-  return lat < -60 && Math.abs(lon) < 180;
+  return lat < -60 && worldLandMask(lon, lat) > 0.35;
 }
 
+/**
+ * 冰盖高程（米）：内陆冰穹最高（≈3800 m），向海岸逐渐变薄到接近海面。
+ * （旧实现把 smoothstep(-72,-62) 用反了，海岸比内陆还高 3000 m）
+ */
 function iceHeight(lon: number, lat: number): number {
   if (!antarcticaLandMask(lon, lat)) return -80;
-  const edge = smoothstep(-72, -62, lat);
-  return lerp(800, 3800, edge) + (Math.sin(lon * 0.08) * 0.5 + 0.5) * 400;
+  const dome = smoothstep(-66, -84, lat);
+  return 200 + dome * 3600 + (Math.sin(lon * 0.08) * 0.5 + 0.5) * 300;
 }
+
+/** 冰盖沙盘采用与 2D 页一致的矩形展开（lon -180—180，lat -90—-58） */
+const PLATE_W = 22;
+const PLATE_D = 18;
+const PLATE_LON0 = -180;
+const PLATE_LON1 = 180;
+const PLATE_LAT0 = -90;
+const PLATE_LAT1 = -58;
+const plateX = (lon: number): number => ((lon - PLATE_LON0) / (PLATE_LON1 - PLATE_LON0) - 0.5) * PLATE_W;
+const plateZ = (lat: number): number => (0.5 - (lat - PLATE_LAT0) / (PLATE_LAT1 - PLATE_LAT0)) * PLATE_D;
+const plateLon = (x: number): number => PLATE_LON0 + (x / PLATE_W + 0.5) * (PLATE_LON1 - PLATE_LON0);
+const plateLat = (z: number): number => PLATE_LAT0 + (0.5 - z / PLATE_D) * (PLATE_LAT1 - PLATE_LAT0);
 
 function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaState> {
   const scene = new THREE.Scene();
@@ -62,18 +80,20 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
   const globe = buildGlobeEarth(host, EARTH_R);
   earthRoot.add(globe.group);
 
+  // 北极海冰：球冠默认绕 +Y（北极），不能再 rotation.x = π 翻到南极；
+  // 并且要挂在旋转地球节点下，否则地球自转时冰盖不跟着转
   const arcticIce = new THREE.Mesh(
     new THREE.SphereGeometry(EARTH_R * 1.008, 48, 24, 0, Math.PI * 2, 0, 0.22),
     new THREE.MeshStandardMaterial({ color: '#e8f4ff', transparent: true, opacity: 0.55, depthWrite: false }),
   );
-  arcticIce.rotation.x = Math.PI;
-  earthRoot.add(arcticIce);
+  globe.earth.add(arcticIce);
 
+  // 南极冰架：theta 从北极量起，南纬 66°–78° 对应 theta ≈ 2.72–2.94（以前写在 0.72 落到了北纬 36–49°）
   const antShelf = new THREE.Mesh(
-    new THREE.SphereGeometry(EARTH_R * 1.006, 32, 16, 0, Math.PI * 2, 0.72, 0.22),
+    new THREE.SphereGeometry(EARTH_R * 1.006, 32, 16, 0, Math.PI * 2, Math.PI - 0.35, 0.35),
     new THREE.MeshStandardMaterial({ color: '#d0e8f8', transparent: true, opacity: 0.45, depthWrite: false }),
   );
-  earthRoot.add(antShelf);
+  globe.earth.add(antShelf);
 
   const lights = addWorldLights(scene, '#c0d8f0');
   lights.key.intensity = 0.5;
@@ -81,9 +101,11 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
   const icePlate = new THREE.Group();
   iceRoot.add(icePlate);
   const seg = 48;
-  const W = 22;
-  const D = 18;
+  const W = PLATE_W;
+  const D = PLATE_D;
   const geo = new THREE.PlaneGeometry(W, D, seg, seg);
+  // 先把平面放平（法线朝 +Y）再写高程；否则高程会被 rotateX 甩到 -Z，冰盖塌成窄带
+  geo.rotateX(-Math.PI / 2);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
   const cIce = new THREE.Color('#e8f4fc');
@@ -91,8 +113,8 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
   for (let i = 0; i < pos.count; i += 1) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
-    const lon = (x / W) * 60 - 30;
-    const lat = -72 - (z / D) * 16;
+    const lon = plateLon(x);
+    const lat = plateLat(z);
     const h = iceHeight(lon, lat) * 0.0009;
     pos.setY(i, h);
     const t = smoothstep(1200, 3500, iceHeight(lon, lat));
@@ -107,7 +129,6 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
     geo,
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.05 }),
   );
-  iceMesh.rotation.x = -Math.PI / 2;
   iceMesh.receiveShadow = true;
   icePlate.add(iceMesh);
 
@@ -118,9 +139,8 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
       new THREE.ConeGeometry(0.12, 0.35, 6),
       new THREE.MeshStandardMaterial({ color: '#e85040', emissive: '#c03020', emissiveIntensity: 0.7 }),
     );
-    const px = ((st.lon + 180) / 360) * W - W / 2;
-    const pz = ((st.lat + 90) / 180) * D - D / 2;
-    pin.position.set(px * 0.35, iceHeight(st.lon, st.lat) * 0.0009 + 0.2, pz * 0.35);
+    // 与冰盖网格完全相同的经纬投影（以前一个用 ±60°、一个用 ±180°，相差 100°）
+    pin.position.set(plateX(st.lon), iceHeight(st.lon, st.lat) * 0.0009 + 0.2, plateZ(st.lat));
     pin.userData.stationId = st.id;
     icePlate.add(pin);
     stationMarkers.push(pin);
@@ -199,10 +219,10 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
     exposure: 0.88,
     style: { bgTop: '#0a1420', bgBottom: '#1a2838' },
     theme: { dark: { bgTop: '#060c14', bgBottom: '#101c28', exposure: 0.65 } },
-    cam: { ...DEFAULT_CAM, dist: [8, 50] as const, far: 110 },
+    cam: { ...DEFAULT_CAM, dist: [3, 50] as const, far: 110 },
 
     poseKey(state) {
-      return `${resolveMode(state)}|${strOf(state, 'view', '')}|${numOf(state, 'month', 1)}`;
+      return `${resolveMode(state)}|${strOf(state, 'view', '')}`;
     },
 
     pose(state, viewKey) {
@@ -216,7 +236,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
       return { target: new THREE.Vector3(0, 0, 0), az: 0, el: -28, dist: 4.5 };
     },
 
-    update(state, dt) {
+    update(state, dt, elapsed) {
       const dark = isDarkTheme();
       if (dark !== themeDark) {
         themeDark = dark;
@@ -228,7 +248,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
       iceRoot.visible = mode === 'icecap';
       stationRoot.visible = mode === 'station';
 
-      earthSpin += dt * 0.05;
+      if (boolOf(state, 'spin', false)) earthSpin += dt * 0.05;
       globe.earth.rotation.y = earthSpin;
 
       const iceYear = numOf(state, 'seaIceYear', 2010);
@@ -261,7 +281,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
         sunOrb.position.set(Math.cos(dayT) * 2.8, 0.8 + Math.sin(dayT) * 1.5, Math.sin(dayT) * 1.2);
         sunOrb.visible = summer || month === 3 || month === 9;
         aurora.visible = winter;
-        auroraMat.opacity = winter ? 0.25 + Math.sin(windPhase * 2) * 0.12 : 0;
+        auroraMat.opacity = winter ? 0.25 + Math.sin(elapsed * 2) * 0.12 : 0;
         penguins.visible = summer || month === 12;
       }
     },
@@ -276,18 +296,17 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
       if (mode === 'icecap') {
         const st = CHINA_STATIONS.find((s) => s.id === strOf(state, 'stationId', 'zhongshan'));
         if (st && st.lat < 0) {
-          const px = ((st.lon + 180) / 360) * 22 - 11;
-          const pz = ((st.lat + 90) / 180) * 18 - 9;
-          const p = helper.scr(new THREE.Vector3(px * 0.35, 1.2, pz * 0.35));
-          if (p) helper.tag('pin', st.name, p.x, p.y, { key: '#e85040', size: 0.82, op: alpha });
+          const p = helper.scr(new THREE.Vector3(plateX(st.lon), iceHeight(st.lon, st.lat) * 0.0009 + 0.6, plateZ(st.lat)));
+          if (p) helper.tag('pin', `${st.name} · 冰面 ${Math.round(iceHeight(st.lon, st.lat))} 米`, p.x, p.y, { key: '#e85040', size: 0.82, op: alpha });
         }
         return;
       }
-      const v = new THREE.Vector3();
-      lonLatToVec3(0, -75, v, EARTH_R * 1.04);
+      let v = lonLatToVec3(0, -75, new THREE.Vector3(), EARTH_R * 1.04);
+      globe.earth.localToWorld(v);
       let p = helper.scr(v);
       if (p) helper.tag('ant', '南极大陆', p.x, p.y, { key: '#d0e8f8', size: 0.85, op: alpha });
-      lonLatToVec3(0, 85, v, EARTH_R * 1.04);
+      v = lonLatToVec3(0, 85, new THREE.Vector3(), EARTH_R * 1.04);
+      globe.earth.localToWorld(v);
       p = helper.scr(v);
       if (p) helper.tag('arc', `北极海冰 ${Math.round(numOf(state, 'seaIceYear', 2010))}`, p.x, p.y, { key: '#e8f4ff', size: 0.78, op: alpha });
     },
@@ -314,6 +333,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
       disposeObject3D(earthRoot);
       disposeObject3D(iceRoot);
       disposeObject3D(stationRoot);
+      releaseWorldResources(scene);
     },
   };
 

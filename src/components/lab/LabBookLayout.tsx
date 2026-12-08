@@ -60,6 +60,7 @@ export function LabBookLayout({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (document.querySelector('.theater') || document.querySelector('.mz')) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
       if (event.key === 'ArrowLeft') {

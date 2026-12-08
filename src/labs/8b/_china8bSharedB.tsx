@@ -56,8 +56,8 @@ const CSS = `
 .cnb-stage{position:relative;z-index:2;flex:1;display:flex;flex-direction:column;gap:8px;min-height:420px;padding:8px 6px 12px}
 .cnb-stage-inner{display:flex;flex-direction:column;gap:8px;flex:1;min-height:0}
 .cnb-mapwrap{position:relative;flex:1;min-height:300px;display:flex;align-items:center;justify-content:center}
-.cnb-map{width:100%;height:100%;max-height:100%;display:block;touch-action:none;user-select:none}
-.cnb-map.pick{cursor:crosshair}
+.cnb-map{width:100%;height:100%;max-height:100%;display:block;overflow:hidden;user-select:none}
+.cnb-map.pick{cursor:crosshair;touch-action:none}
 .cnb-sea{fill:#cfe3ea}
 .cnb-grat{fill:none;stroke:rgba(60,90,110,.2);stroke-width:.8;stroke-dasharray:3 4}
 .cnb-grat-label{font-family:var(--sans);font-size:11px;fill:rgba(60,90,110,.55)}
@@ -117,6 +117,17 @@ const CSS = `
 .cb-paused .cnb-flow{animation:none}
 @media (prefers-reduced-motion: reduce){.cnb-flow{animation:none}}
 .cnb-pill-row{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0}
+@media (max-width:760px){
+  .cnb-grid2{grid-template-columns:1fr}
+}
+@media (max-width:640px){
+  .cnb-stage{min-height:0;padding:4px 4px 8px}
+  .cnb-stage-inner{min-height:0}
+  .cnb-mapwrap{flex-direction:column;align-items:stretch;justify-content:flex-start;min-height:0}
+  .cnb-map{height:auto;max-height:none}
+  .cb-legend,.cb-readout{position:static;top:auto;right:auto;left:auto;max-width:100%;margin:0 0 4px;align-self:stretch;text-align:left}
+  .cb-legend{flex-wrap:wrap}
+}
 `;
 
 export function useB8Styles(): void {

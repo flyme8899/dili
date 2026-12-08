@@ -8,7 +8,7 @@
  * - `dayOfYear` → 公转轨道角与直射点纬度，`seasonPreset` 预设，`play` 自动公转，可拖地球沿轨道走。
  */
 import * as THREE from 'three';
-import type { BaseLab3DState, LabEngine3DBridge, World3DDefinition } from '@/contracts/scene3d';
+import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DDefinition } from '@/contracts/scene3d';
 import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import { buildGlobeRig, buildRoom, clamp, lerp } from '@/components/three/room3d';
 import { createEarthTexture, DEG, lonLatToVec3 } from '@/components/three/globeUtils';
@@ -42,6 +42,9 @@ const TERMS: readonly TermDef[] = [
   { key: 'spring', name: '春分', day: 80, date: '3 月 21 日前后' },
 ];
 const PRESET_DAY: Record<string, number> = { spring: 80, summer: 172, autumn: 266, winter: 355 };
+
+/** mountScene 时即捕获的 engine 桥（不再依赖先点一下 pick 才能回写 2D） */
+let engineRef: LabEngine3DBridge<BaseLab3DState> | null = null;
 
 const EARTH_VS = `
   varying vec2 vUv; varying vec3 vWN; varying vec3 vWP; varying vec3 vLN;
@@ -307,7 +310,6 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
   let dayOffset = 0;
   let dragBound = false;
   let unbind: (() => void) | null = null;
-  let engineRef: LabEngine3DBridge<BaseLab3DState> | null = null;
   let pendingPatch = false;
   let patchDay = 0;
 
@@ -337,7 +339,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       if (!dragging || event.pointerId !== dragId) return;
       dragging = false;
       event.stopImmediatePropagation();
-      patchDay = (((num(stateRef.dayOfYear, 172) + dayOffset) % 365) + 365) % 365;
+      patchDay = currentDay(stateRef);
       pendingPatch = true;
     };
     canvas.addEventListener('pointerdown', onDown, { capture: true });
@@ -357,14 +359,25 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
   const earthPos = new V3();
   const sunDir = new V3();
   const scratch = new V3();
+  /** 平滑后的基准日（环形跟随 2D 状态，避免与 2D 自动公转的 55ms 步进叠加成双倍速） */
+  let smoothBase = Number.NaN;
+  /** 跟随视角（sunview / polar）的相机锚点：整体平移相机与目标，不改 az/el/dist */
+  const followAnchor = new V3();
+  const followRel = new V3();
+  let followOn = false;
+  let followAt = 0;
+  let followReady = false;
   const dayColor = new THREE.Color('#ffd34d');
   const nightColor = new THREE.Color('#3b5f9c');
   let dayLength = 12;
 
   const dayToPhi = (day: number): number => (2 * Math.PI * (day - 172)) / 365;
-  const currentDay = (state: BaseLab3DState): number => {
+  const baseDay = (state: BaseLab3DState): number => {
     const preset = str(state.seasonPreset, '');
-    const base = num(state.dayOfYear, PRESET_DAY[preset] ?? 172);
+    return num(state.dayOfYear, PRESET_DAY[preset] ?? 172);
+  };
+  const currentDay = (state: BaseLab3DState): number => {
+    const base = Number.isFinite(smoothBase) ? smoothBase : baseDay(state);
     return (((base + dayOffset) % 365) + 365) % 365;
   };
 
@@ -375,6 +388,24 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
     theme: { dark: { bgTop: '#1b1713', bgBottom: '#2a231b', exposure: 0.92, envIntensity: 0.1 } },
     cam: { fov: 30, near: 0.1, far: 80, dist: [1.1, 16], el: [-6, 86], az: [-180, 180] },
     clampCam(position, target) {
+      // 跟随视角（sunview / polar）：把相机与目标整体锚到地球，保留用户当前的 az/el/dist。
+      // 这样 poseKey 不必混入连续的天数（否则拖日期滑块 / 自动公转会把相机拽回预设机位）。
+      const view = normalizeView(str(stateRef.view, 'desk'));
+      if (followReady && (view === 'sunview' || view === 'polar')) {
+        const now = performance.now();
+        const dtF = Math.min(0.1, Math.max(0, (now - followAt) / 1000));
+        followAt = now;
+        if (!followOn) {
+          followOn = true;
+          followAnchor.copy(target);
+        }
+        followRel.copy(position).sub(target);
+        followAnchor.lerp(earthPos, 1 - Math.exp(-dtF / 0.22));
+        target.copy(followAnchor);
+        position.copy(followAnchor).add(followRel);
+      } else {
+        followOn = false;
+      }
       camPos.copy(position);
       const canvas = renderer.domElement;
       proxyCamera.fov = 30;
@@ -386,8 +417,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
     },
     poseKey(state) {
       const view = normalizeView(str(state.view, 'desk'));
-      const follow = view === 'sunview' || view === 'polar' ? Math.round(currentDay(state) / 4) : 0;
-      return `revolution|${view}|${follow}`;
+      return `revolution|${view}`;
     },
     pose(state, viewKey) {
       const view = normalizeView(viewKey);
@@ -414,11 +444,16 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       }
       const dark = isDark();
       const step = state.step;
-      const play = bool(state.play, false);
-      if (play && !dragging) dayOffset += dt * 22;
-      if (pendingPatch && engineRef) {
+      // 2D 页在 play 时每 55ms 推进 dayOfYear；3D 只做环形平滑跟随，不再自行累加（否则双倍速）
+      const targetBase = baseDay(state);
+      if (!Number.isFinite(smoothBase)) smoothBase = targetBase;
+      const baseDelta = (((targetBase - smoothBase) % 365) + 547.5) % 365 - 182.5;
+      smoothBase += baseDelta * Math.min(1, dt * 14);
+      if (Math.abs(baseDelta) < 1e-3) smoothBase = targetBase;
+      if (pendingPatch) {
         pendingPatch = false;
-        engineRef.patchState?.({ dayOfYear: patchDay, seasonPreset: '' });
+        engineRef?.patchState?.({ dayOfYear: patchDay, seasonPreset: '' });
+        smoothBase = patchDay;
         dayOffset = 0;
       }
       const day = currentDay(state);
@@ -427,6 +462,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       // 公转位置（只平移 → 地轴指向不变）
       earthPos.set(SUN.x - Math.cos(phi) * ORBIT_RX, SUN.y, SUN.z + Math.sin(phi) * ORBIT_RZ);
       holder.position.set(earthPos.x, Y0, earthPos.z);
+      followReady = true;
       spinG.rotation.y += dt * 0.6;
       sunDir.copy(SUN).sub(earthPos).normalize();
       holder.updateWorldMatrix(true, true);
@@ -556,6 +592,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       );
     },
     pick(raycasterIn, _state, engine) {
+      // 兼容旧路径：点击时同样刷新 engine 桥引用
       engineRef = engine;
       void raycasterIn;
     },
@@ -571,6 +608,23 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
   return world;
 }
 
-const revolutionScene = createWorldSceneModule<BaseLab3DState>(buildWorld);
+const baseScene = createWorldSceneModule<BaseLab3DState>(buildWorld);
+
+const revolutionScene: Scene3DModule<BaseLab3DState> = {
+  prepareStage: (options) => baseScene.prepareStage(options),
+  async mountScene(ctx) {
+    // 挂载即捕获 engine：拖地球结束后的日期回写不再依赖「先点一下 pick」
+    engineRef = ctx.engine;
+    const handle = await baseScene.mountScene(ctx);
+    return {
+      open: () => handle.open(),
+      close: (done) => handle.close(done),
+      destroy: () => {
+        if (engineRef === ctx.engine) engineRef = null;
+        handle.destroy();
+      },
+    };
+  },
+};
 
 export default revolutionScene;

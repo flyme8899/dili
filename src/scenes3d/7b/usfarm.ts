@@ -3,14 +3,16 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import { lonLatToVec3 } from '@/components/three/globeUtils';
 import {
   USA_BOX,
+  USA_OUTLINE,
   DEFAULT_CAM,
   addWorldLights,
   usaHeight,
   buildGlobeEarth,
+  buildGlobePatch,
   buildLonLatTubeRegion,
   buildRegionTerrain,
   buildStarPoints,
@@ -19,6 +21,7 @@ import {
   lonLatToXZ,
   makeBoxBuilding,
   numOf,
+  boolOf,
   poseAtRegion,
   strOf,
   tagLonLatRegion,
@@ -57,22 +60,19 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<UsfarmState
   const globe = buildGlobeEarth(host, EARTH_R);
   earthRoot.add(globe.group);
 
-  const usaHighlight = new THREE.Mesh(
-    new THREE.SphereGeometry(EARTH_R * 1.002, 32, 24, 0, Math.PI * 0.55, 0.4, 0.45),
-    new THREE.MeshStandardMaterial({ color: '#60a878', transparent: true, opacity: 0.22, depthWrite: false }),
-  );
-  usaHighlight.rotation.y = 0.35;
-  earthRoot.add(usaHighlight);
+  const usaHighlight = buildGlobePatch(EARTH_R, USA_OUTLINE, '#60a878', 0.3);
+  // 挂到旋转地球节点下，随地球一起自转（以前挂 earthRoot，地球一转高亮就漂移）
+  globe.earth.add(usaHighlight);
 
   const ak = new THREE.Mesh(
     new THREE.SphereGeometry(0.06, 8, 6),
     new THREE.MeshStandardMaterial({ color: '#80b0d8', emissive: '#4080a8', emissiveIntensity: 0.6 }),
   );
   lonLatToVec3(-150, 64, ak.position, EARTH_R * 1.02);
-  earthRoot.add(ak);
+  globe.earth.add(ak);
   const hi = ak.clone();
   lonLatToVec3(-157, 21, hi.position, EARTH_R * 1.02);
-  earthRoot.add(hi);
+  globe.earth.add(hi);
 
   const lights = addWorldLights(scene, '#b0c8e8');
   lights.key.intensity = 0.55;
@@ -139,10 +139,9 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<UsfarmState
   }
 
   const sliceDisc = new THREE.Mesh(
-    new THREE.PlaneGeometry(USA_BOX.worldD * 1.05, 0.06),
-    new THREE.MeshStandardMaterial({ color: '#88c0e8', transparent: true, opacity: 0.3, side: THREE.DoubleSide }),
+    new THREE.PlaneGeometry(USA_BOX.worldW * 1.05, 1.8),
+    new THREE.MeshStandardMaterial({ color: '#88c0e8', transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }),
   );
-  sliceDisc.rotation.x = -Math.PI / 2;
   usaRoot.add(sliceDisc);
 
   const field = new THREE.Group();
@@ -200,7 +199,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<UsfarmState
     exposure: 0.92,
     style: { bgTop: '#0a1020', bgBottom: '#1a2840' },
     theme: { dark: { bgTop: '#050810', bgBottom: '#101828', exposure: 0.7 } },
-    cam: { ...DEFAULT_CAM, dist: [8, 48] as const, far: 120 },
+    cam: { ...DEFAULT_CAM, dist: [3, 48] as const, far: 120 },
 
     poseKey(state) {
       return `${resolveMode(state)}|${strOf(state, 'view', '')}`;
@@ -214,7 +213,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<UsfarmState
       if (mode === 'usa') {
         return poseAtRegion(USA_BOX, -96, 39, terrain.sampleY, { az: -28, el: 46, dist: 24 });
       }
-      return { target: new THREE.Vector3(0, 0, 0), az: -20, el: 22, dist: 4.2 };
+      return { target: new THREE.Vector3(0, 0, 0), az: -5, el: 32, dist: 4.5 };
     },
 
     update(state, dt) {
@@ -229,7 +228,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<UsfarmState
       usaRoot.visible = mode === 'usa';
       farmRoot.visible = mode === 'farm';
 
-      earthSpin += dt * 0.08;
+      if (boolOf(state, 'spin', false)) earthSpin += dt * 0.08;
       globe.earth.rotation.y = earthSpin;
 
       const month = Math.max(1, Math.min(12, Math.round(numOf(state, 'month', 7))));
@@ -250,8 +249,9 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<UsfarmState
 
       const secLat = numOf(state, 'sectionLat', 40);
       const { z } = lonLatToXZ(USA_BOX, -95, secLat);
-      sliceDisc.position.set(0, terrain.sampleY(-95, secLat) + 0.05, z);
-      sliceDisc.visible = mode === 'usa';
+      sliceDisc.position.set(0, 0.9, z);
+      const view = strOf(state, 'view', '');
+      sliceDisc.visible = mode === 'usa' && (view === 'slice' || state.step === 1);
     },
 
     labels(helper: World3DLabelHelper, state, alpha) {
@@ -262,7 +262,9 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<UsfarmState
         return;
       }
       if (mode === 'earth') {
-        const p = helper.scr(lonLatToVec3(-95, 38, new THREE.Vector3(), EARTH_R * 1.05));
+        const v = lonLatToVec3(-95, 38, new THREE.Vector3(), EARTH_R * 1.05);
+        globe.earth.localToWorld(v);
+        const p = helper.scr(v);
         if (p) helper.tag('us', '美国本土', p.x, p.y, { key: '#60a878', size: 0.85, op: alpha });
         return;
       }
@@ -286,8 +288,10 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<UsfarmState
       (stars.material as THREE.Material).dispose();
       globe.dispose();
       terrain.dispose();
+      disposeObject3D(earthRoot);
       disposeObject3D(usaRoot);
       disposeObject3D(farmRoot);
+      releaseWorldResources(scene);
     },
   };
 

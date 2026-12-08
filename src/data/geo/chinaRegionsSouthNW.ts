@@ -633,10 +633,25 @@ export const DELTA_CITIES: readonly { readonly id: string; readonly name: string
  */
 export const BOAT_PATH: readonly LonLat[] = [
   [120.85, 31.12],
-  [120.65, 31.05],
-  [120.49, 30.74],
-  [120.9, 31.15],
-  [121.2, 31.2],
+  [120.753, 31.086],
+  [120.657, 31.052],
+  [120.611, 30.974],
+  [120.569, 30.892],
+  [120.526, 30.81],
+  [120.498, 30.751],
+  [120.552, 30.827],
+  [120.607, 30.903],
+  [120.662, 30.979],
+  [120.717, 31.055],
+  [120.771, 31.132],
+  [120.826, 31.208],
+  [120.881, 31.284],
+  [120.936, 31.36],
+  [121.009, 31.338],
+  [121.089, 31.28],
+  [121.169, 31.223],
+  [121.263, 31.207],
+  [121.367, 31.219],
   [121.47, 31.23],
 ];
 
@@ -740,20 +755,17 @@ export const PEARL_BOUNDS: Bounds = { lon0: 112.9, lon1: 114.75, lat0: 21.75, la
 export const PEARL_LAND: readonly LonLat[] = [
   [112.9, 23.45],
   [114.55, 23.45],
-  [114.42, 23.1],
-  [114.38, 22.85],
-  [114.3, 22.62],
-  [114.25, 22.52],
-  [114.12, 22.5],
-  [114.05, 22.45],
-  [114.2, 22.38],
-  [114.3, 22.3],
-  [114.25, 22.22],
-  [114.15, 22.28],
-  [114.1, 22.33],
-  [114.02, 22.37],
-  [113.95, 22.42],
-  [113.88, 22.47],
+  [114.45, 23.1],
+  [114.40, 22.85],
+  [114.35, 22.62],
+  [114.28, 22.50],
+  [114.31, 22.42],
+  [114.30, 22.36],
+  [114.22, 22.33],
+  [114.14, 22.35],
+  [114.06, 22.40],
+  [113.98, 22.42],
+  [113.90, 22.46],
   [113.9, 22.56],
   [113.95, 22.62],
   [113.88, 22.68],
@@ -932,10 +944,10 @@ export const HZMB_PATH: readonly HzmbNode[] = [
   { p: 0, lon: 113.76, lat: 22.22, name: '珠澳口岸人工岛', kind: 'port', note: '西端起点：珠海、澳门一侧的口岸与换乘枢纽' },
   { p: 0.25, lon: 113.81, lat: 22.235, name: '九州航道桥', kind: 'bridge', note: '风帆形桥塔，跨越九州航道' },
   { p: 0.48, lon: 113.84, lat: 22.25, name: '江海直达船航道桥', kind: 'bridge', note: '海豚形桥塔，跨越江海直达船航道' },
-  { p: 0.71, lon: 113.865, lat: 22.265, name: '西人工岛', kind: 'island', note: '桥隧转换：车辆驶入海底沉管隧道' },
-  { p: 0.79, lon: 113.885, lat: 22.275, name: '海底隧道西端', kind: 'tunnel', note: '沉管隧道长约 6.7 千米，深埋海底，头顶有轮船驶过' },
-  { p: 0.92, lon: 113.925, lat: 22.295, name: '东人工岛', kind: 'island', note: '隧道出口，车辆驶回桥面' },
-  { p: 1, lon: 113.96, lat: 22.32, name: '香港口岸人工岛', kind: 'port', note: '东端终点：香港一侧口岸与机场连接线' },
+  { p: 0.71, lon: 113.865, lat: 22.30, name: '西人工岛', kind: 'island', note: '桥隧转换：车辆驶入海底沉管隧道' },
+  { p: 0.79, lon: 113.885, lat: 22.31, name: '海底隧道西端', kind: 'tunnel', note: '沉管隧道长约 6.7 千米，深埋海底，头顶有轮船驶过' },
+  { p: 0.92, lon: 113.94, lat: 22.34, name: '东人工岛', kind: 'island', note: '隧道出口，车辆驶回桥面' },
+  { p: 1, lon: 113.98, lat: 22.35, name: '香港口岸人工岛', kind: 'port', note: '东端终点：香港一侧口岸与机场连接线' },
 ];
 
 export const HZMB_FACTS: readonly { readonly label: string; readonly value: string }[] = [
@@ -1679,8 +1691,8 @@ export const NW_PASTURES: readonly { readonly id: string; readonly name: string;
 
 /** 西北自东向西示意年降水量（mm）——与 src/scenes3d/8b/_helpersB.ts 的 nwRainMm 完全同式 */
 export function nwRainMm(lon: number): number {
-  const t = smoothstep(80, 122, lon);
-  return lerp(45, 520, t);
+  const t = smoothstep(88, 118, lon);
+  return lerp(25, 480, t);
 }
 
 export const NW_VEG_BANDS: readonly {

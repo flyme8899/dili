@@ -140,6 +140,7 @@ const LEADS = [
 ];
 
 const SEA_KEYS: readonly SeaKey[] = ['bohai', 'yellow', 'east', 'south'];
+const SOUTH_ISLAND_KEYS = new Set(['dongsha', 'xisha', 'zhongsha', 'huangyan', 'nansha', 'zengmu']);
 
 function readExtra(state: LabEngineState): TerritoryExtra {
   const sceneMode = state.sceneMode === 'china' ? 'china' : 'earth';
@@ -280,6 +281,10 @@ function EarthView({
 
   const sunLon = wrapLon((12 - hourUtc) * 15);
   const sunLat = 10;
+  const sunVisible =
+    Math.sin(sunLat * DEG) * Math.sin(centerLat * DEG) +
+      Math.cos(sunLat * DEG) * Math.cos(centerLat * DEG) * Math.cos((sunLon - centerLon) * DEG) >
+    0.02;
   const night = useMemo(() => {
     const circle = geoCircle().center([wrapLon(sunLon + 180), -sunLat]).radius(89.6)();
     return path(circle as unknown as GeoArg);
@@ -314,7 +319,7 @@ function EarthView({
   return (
     <svg
       ref={svgRef}
-      className="cn8-svg cn8-flow"
+      className="cn8-svg cn8-flow cn8-drag"
       viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
       role="img"
       aria-label="太平洋居中的地球仪"
@@ -375,7 +380,7 @@ function EarthView({
       </g>
       <circle cx={EARTH_CX} cy={EARTH_CY} r={EARTH_R} fill="none" stroke={INK} strokeWidth="1.2" />
 
-      {sunAt ? (
+      {sunAt && sunVisible ? (
         <g>
           <circle cx={sunAt[0]} cy={sunAt[1]} r="9" fill="#ffd76a" stroke={INK} strokeWidth="0.8" />
           <text x={sunAt[0] + 13} y={sunAt[1] + 4} fontSize="11" fill={INK} className="cn8-label">
@@ -445,6 +450,7 @@ function ChinaView({
   seaLayer,
   southFocus,
   neighbor,
+  selectedIsland,
   onExtreme,
   onSea,
   onIsland,
@@ -456,9 +462,10 @@ function ChinaView({
   seaLayer: SeaSel;
   southFocus: boolean;
   neighbor: string | null;
+  selectedIsland: string;
   onExtreme: (key: ExtremeSel) => void;
   onSea: (key: SeaSel) => void;
-  onIsland: () => void;
+  onIsland: (key: string) => void;
   onNeighbor: (name: string | null) => void;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
@@ -492,10 +499,6 @@ function ChinaView({
           at: at ? [clamp(at[0], 22, STAGE_W - 22), clamp(at[1], 16, STAGE_H - 16)] as [number, number] : null,
         };
       }),
-    [proj],
-  );
-  const seaNeighbors = useMemo(
-    () => SEA_NEIGHBORS.map((item) => ({ item, at: proj.project(item.lon, item.lat) })),
     [proj],
   );
   const marks = useMemo(
@@ -580,17 +583,18 @@ function ChinaView({
         if (!at) return null;
         const south = item.key.includes('sha') || item.key === 'nansha' || item.key === 'zengmu' || item.key === 'huangyan';
         if (!southFocus && south) return null;
+        const active = selectedIsland === item.key;
         return (
           <g
             key={item.key}
             style={{ cursor: 'pointer' }}
             onPointerUp={(event) => {
               event.stopPropagation();
-              onIsland();
+              onIsland(item.key);
             }}
           >
-            <circle cx={at[0]} cy={at[1]} r="3.2" fill={item.color} stroke={INK} strokeWidth="0.6" />
-            <text x={at[0] + 5} y={at[1] + 3} fontSize="9.5" fill={INK} className="cn8-label">
+            <circle cx={at[0]} cy={at[1]} r={active ? 4.6 : 3.2} fill={item.color} stroke={active ? RED : INK} strokeWidth={active ? 1.6 : 0.6} />
+            <text x={at[0] + 5} y={at[1] + 3} fontSize={active ? 11 : 9.5} fill={active ? RED : INK} className="cn8-label">
               {item.name}
             </text>
           </g>
@@ -631,15 +635,31 @@ function ChinaView({
           )
         : null}
 
-      {step === 3
-        ? seaNeighbors.map(({ item, at }) =>
-            at ? (
-              <text key={item.name} x={at[0]} y={at[1]} fontSize="10" fill={SOFT} textAnchor="middle" className="cn8-label">
-                {item.name}
-              </text>
-            ) : null,
-          )
-        : null}
+      {step === 3 ? (
+        <g>
+          <rect x={STAGE_W - 164} y={330} width={152} height={300} rx="7" fill={CREAM} stroke={INK} strokeWidth="0.9" opacity="0.96" />
+          <text x={STAGE_W - 156} y={347} fontSize="10" fill={INK} className="cn8-label cn8-plain">
+            隔海相望的 6 个国家
+          </text>
+          {SEA_NEIGHBORS.map((item, index) => {
+            const col = index % 2;
+            const row = Math.floor(index / 2);
+            const x = STAGE_W - 156 + col * 74;
+            const y = 368 + row * 26;
+            return (
+              <g key={item.name}>
+                <circle cx={x} cy={y - 3} r="2.4" fill="#e8c06a" stroke={INK} strokeWidth="0.5" />
+                <text x={x + 6} y={y} fontSize="9.5" fill={INK} className="cn8-label cn8-plain">
+                  {item.name}
+                </text>
+              </g>
+            );
+          })}
+          <text x={STAGE_W - 156} y={448} fontSize="8.5" fill={SOFT} className="cn8-label cn8-plain">
+            南海诸岛见下方附图
+          </text>
+        </g>
+      ) : null}
 
       {showExtremes
         ? extremes.map(({ item, at, clamped }) => {
@@ -679,7 +699,7 @@ function ChinaView({
           })
         : null}
 
-      <SouthSeaInset x={STAGE_W - 146} y={STAGE_H - 182} w={132} h={168} showNames={southFocus || step === 3} />
+      <SouthSeaInset x={STAGE_W - 154} y={STAGE_H - 184} w={132} h={168} showNames={southFocus || step === 3} />
 
       <text x="18" y="26" fontSize="13" fill={INK} className="cn8-label cn8-plain">
         {step === 1 ? '点一点四至标记' : step === 2 ? '14 个陆上邻国' : '四海 · 岛屿 · 隔海邻国'}
@@ -709,11 +729,13 @@ export default function TerritoryLab() {
   const { state, patch } = rt;
   const extra = useMemo(() => readExtra(state), [state]);
   const [neighbor, setNeighbor] = useState<string | null>(null);
+  const [islandKey, setIslandKey] = useState('');
 
   const proj = useMemo(() => createChinaProjection(), []);
   const step = state.step;
   const southFocus = state.view === 'southSea';
   const spin = Boolean(state.spin);
+  const islandMark = ISLAND_MARKS.find((item) => item.key === islandKey) ?? null;
 
   const setScene = useCallback(
     (mode: SceneMode) => {
@@ -754,11 +776,13 @@ export default function TerritoryLab() {
             seaLayer={extra.seaLayer}
             southFocus={southFocus}
             neighbor={neighbor}
+            selectedIsland={islandKey}
             onExtreme={(key) => patch({ extremePoint: key })}
             onSea={(key) => patch({ seaLayer: key })}
-            onIsland={() => {
+            onIsland={(key) => {
+              setIslandKey(key);
               patch({ sceneMode: 'china' });
-              rt.setView('southSea');
+              rt.setView(SOUTH_ISLAND_KEYS.has(key) ? 'southSea' : 'china');
             }}
             onNeighbor={setNeighbor}
           />
@@ -911,6 +935,26 @@ export default function TerritoryLab() {
           />
           <Readout label="世界时" value={`${String(Math.round(extra.hourUtc)).padStart(2, '0')}:00`} tone="green" />
         </div>
+
+        {islandMark ? (
+          <div className="cn8-panel">
+            <h5>{islandMark.name}</h5>
+            <div className="cn8-kv">
+              <b>位置</b>
+              <span>
+                {formatLat(islandMark.lat)}，{formatLon(islandMark.lon)}
+              </span>
+              <b>说明</b>
+              <span>{islandMark.note}</span>
+              <b>归属</b>
+              <span>
+                {SOUTH_ISLAND_KEYS.has(islandMark.key) ? '南海诸岛 · 海南省管辖' : '中国固有领土'}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <p className="cn8-note">在沙盘上点岛屿标记，这里会显示该岛的位置与说明。</p>
+        )}
 
         {step === 1 && extra.extremePoint !== 'all' && extra.extremePoint !== 'none' ? (
           <div className="cn8-panel">

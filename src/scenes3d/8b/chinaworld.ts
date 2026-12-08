@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import { createEarthTexture, lonLatToVec3 } from '@/components/three/globeUtils';
 import {
   DEFAULT_CAM,
@@ -143,7 +143,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<ChinaworldS
       new THREE.MeshStandardMaterial({ color: '#ff4040', emissive: '#cc2020', emissiveIntensity: 0.65 }),
     ),
   );
-  earthRoot.add(routeGroup);
+  earth.add(routeGroup);
 
   const peaceGroup = new THREE.Group();
   for (const p of PEACE_ZONES) {
@@ -154,7 +154,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<ChinaworldS
     lonLatToVec3(p.lon, p.lat, dot.position, EARTH_R * 1.03);
     peaceGroup.add(dot);
   }
-  earthRoot.add(peaceGroup);
+  earth.add(peaceGroup);
 
   const earthLights = addWorldLights(scene, '#c8d8f0');
   earthLights.key.intensity = 0.4;
@@ -231,7 +231,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<ChinaworldS
     theme: { dark: { bgTop: '#020408', bgBottom: '#0a1020', exposure: 0.75 } },
     cam: { ...DEFAULT_CAM, far: 120, dist: [8, 50] },
     cutOnPose: true,
-    poseKey: (s) => `${resolveMode(s)}|${s.view}|${numOf(s, 'shenzhenYear', 2000)}`,
+    poseKey: (s) => `${resolveMode(s)}|${s.view}`,
     pose: (state, view) => {
       const mode = resolveMode(state, view);
       if (mode === 'shenzhen') {
@@ -314,15 +314,13 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<ChinaworldS
     },
     pick(_r, state, engine: LabEngine3DBridge<ChinaworldState>) {
       const mode = resolveMode(state);
-      const layers = ['beidou', 'shipping', 'peacekeeping'];
-      const cur = strOf(state, 'globeLayer', 'beidou');
-      const idx = (layers.indexOf(cur) + 1) % layers.length;
-      engine.patchState?.(mode === 'earth' ? { globeLayer: layers[idx] } : { sceneMode: 'earth' });
+      engine.pickAt3d?.(0, 0, mode === 'earth' ? 'chinaworld' : 'chinaworld-home');
     },
     hover() {
       return true;
     },
     dispose() {
+      releaseWorldResources(scene);
       earthTex.texture.dispose();
       earth.geometry.dispose();
       (earth.material as THREE.Material).dispose();

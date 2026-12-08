@@ -10,11 +10,15 @@
  * 3D 联动（src/scenes3d/8b/northeast.ts）：sliceDepth / month / showSnow / showWetland / industryLayer，
  * 视角 northeast / snow / soilCut。
  */
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useId, useMemo, useRef } from 'react';
+import { geoPath } from 'd3-geo';
+import { feature } from 'topojson-client';
+import type { GeometryCollection, Topology } from 'topojson-specification';
+import land110m from 'world-atlas/land-110m.json';
 import type { LabEngine3DBridge, LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import { ControlSection, PresetPills, Readout, TickSlider, ToggleSwitch } from '@/components/lab/ConsolePanel';
 import { pageBySlug } from '@/data/catalog';
-import { isInChina } from '@/data/geo/chinaBase';
+import { CHINA_ISLANDS, CHINA_MAIN, isInChina } from '@/data/geo/chinaBase';
 import { chinaElevM } from '@/data/geo/chinaClimate';
 import {
   NE_BOUNDS,
@@ -49,14 +53,18 @@ import {
   RED,
   RegionMapFrame,
   SOFT,
+  STAGE_H,
+  STAGE_W,
   clamp,
   createRegionProjection,
   numOf,
   boolOf,
+  pointsToPath,
   strOf,
   useChinaLesson,
   usePlayDriver,
   type RasterColor,
+  type StageProj,
 } from './_china8bSharedA';
 
 const page = pageBySlug.get('northeast')!;
@@ -150,7 +158,89 @@ function hypsoRgb(h: number): readonly [number, number, number] {
 const SNOW_RGB: readonly [number, number, number] = [244, 248, 255];
 const SEA_RGB: readonly [number, number, number] = [180, 207, 218];
 
-/** 黑土剖面（与 3D cutGroup 层次一致） */
+/**
+ * 境外陆地底色：world-atlas land-110m 投影后按「中国以外」裁切（evenodd），
+ * 避免境外陆地被栅格层涂成海色。只保留与图框经纬度范围相交的环。
+ */
+function ForeignLand({ proj, width, height }: { proj: StageProj; width: number; height: number }) {
+  const clipId = `cn8b-foreign-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const { land, outside } = useMemo(() => {
+    const corners = [
+      [0, 0],
+      [width, 0],
+      [width, height],
+      [0, height],
+      [width / 2, 0],
+      [width / 2, height],
+      [0, height / 2],
+      [width, height / 2],
+    ]
+      .map(([x, y]) => proj.invert(x, y))
+      .filter((at): at is [number, number] => at !== null);
+    const topology = land110m as unknown as Topology;
+    const rings: number[][][] = [];
+    if (corners.length) {
+      const box = {
+        lon0: Math.min(...corners.map((c) => c[0])) - 3,
+        lon1: Math.max(...corners.map((c) => c[0])) + 3,
+        lat0: Math.min(...corners.map((c) => c[1])) - 3,
+        lat1: Math.max(...corners.map((c) => c[1])) + 3,
+      };
+      const addRings = (poly: number[][][]) => {
+        const ring = poly[0];
+        if (!ring?.length) return;
+        let lon0 = Infinity;
+        let lon1 = -Infinity;
+        let lat0 = Infinity;
+        let lat1 = -Infinity;
+        for (const [lon, lat] of ring) {
+          lon0 = Math.min(lon0, lon);
+          lon1 = Math.max(lon1, lon);
+          lat0 = Math.min(lat0, lat);
+          lat1 = Math.max(lat1, lat);
+        }
+        if (lon1 < box.lon0 || lon0 > box.lon1 || lat1 < box.lat0 || lat0 > box.lat1) return;
+        rings.push(ring);
+      };
+      const visit = (geometry: unknown) => {
+        const geo = geometry as { type?: string; coordinates?: unknown; features?: unknown[]; geometry?: unknown };
+        if (!geo) return;
+        if (geo.type === 'FeatureCollection') {
+          (geo.features ?? []).forEach(visit);
+        } else if (geo.type === 'Feature') {
+          visit(geo.geometry);
+        } else if (geo.type === 'Polygon') {
+          addRings(geo.coordinates as number[][][]);
+        } else if (geo.type === 'MultiPolygon') {
+          (geo.coordinates as number[][][][]).forEach(addRings);
+        }
+      };
+      visit(feature(topology, topology.objects.land as GeometryCollection));
+    }
+    const land =
+      rings.length > 0
+        ? (geoPath(proj.projection)({ type: 'MultiPolygon', coordinates: rings.map((ring) => [ring]) } as never) ?? '')
+        : '';
+    const china = [CHINA_MAIN, ...CHINA_ISLANDS]
+      .map((ring) => pointsToPath(proj, ring, true))
+      .filter(Boolean)
+      .join(' ');
+    return { land, outside: `M0,0 H${width} V${height} H0 Z ${china}` };
+  }, [proj, width, height]);
+  if (!land) return null;
+  return (
+    <g pointerEvents="none">
+      <defs>
+        <clipPath id={clipId}>
+          <path d={outside} clipRule="evenodd" />
+        </clipPath>
+      </defs>
+      <path d={land} clipPath={`url(#${clipId})`} fill="#d9d3c6" stroke="#8a7a68" strokeWidth="0.6" />
+    </g>
+  );
+}
+
+/** 黑土剖面（与 3D cutGroup 层次一致）：sliceDepth = 显露深度，腐殖质层厚度固定 */
 function SoilCut({ sliceDepth }: { sliceDepth: number }) {
   const W = 860;
   const H = 210;
@@ -159,40 +249,69 @@ function SoilCut({ sliceDepth }: { sliceDepth: number }) {
   const top = 26;
   const bottom = H - 30;
   const total = NE_SOIL_LAYERS.reduce((sum, layer) => sum + layer.thicknessCm, 0);
-  const visible = sliceDepth > 0.08;
-  const widthScale = 0.6 + sliceDepth * 0.5;
-  const humusCm = sliceDepth * 60 + 20;
+  /** 腐殖质层厚度由数据固定，不随切深变化 */
+  const humusCm = NE_SOIL_LAYERS[0].thicknessCm;
+  const revealCm = clamp(sliceDepth, 0, 1) * total;
+  /** 土层块宽度固定，右侧预留 210 给标注，标注不会超出 860 */
+  const blockW = right - left - 210;
+  const labelX = left + blockW + 12;
+  const cutY = top + ((bottom - top) * revealCm) / total;
 
-  let y = top;
+  let depth = 0;
+  const rows = NE_SOIL_LAYERS.map((layer) => {
+    const y0 = top + ((bottom - top) * depth) / total;
+    depth += layer.thicknessCm;
+    const y1 = top + ((bottom - top) * depth) / total;
+    const shownCm = clamp(revealCm - (depth - layer.thicknessCm), 0, layer.thicknessCm);
+    return { layer, y0, y1, shown: (y1 - y0) * (shownCm / layer.thicknessCm) };
+  });
+
   return (
     <svg className="cn8b-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="黑土层剖面">
       <rect x={0} y={0} width={W} height={H} fill="#fffdf6" opacity="0.6" rx="6" />
       <text x={left} y={18} fontSize="11.5" fill={INK}>
-        黑土层剖面 · 腐殖质 {humusCm.toFixed(0)} cm（切深 {Math.round(sliceDepth * 100)}%）
+        黑土层剖面 · 腐殖质层约 {humusCm} cm（固定）· 已切到地下 {Math.round(revealCm)} cm
       </text>
-      {visible
-        ? NE_SOIL_LAYERS.map((layer) => {
-            const h = ((bottom - top) * layer.thicknessCm) / total;
-            const w = (right - left) * widthScale;
-            const row = (
-              <g key={layer.key}>
-                <rect x={left} y={y} width={w} height={h} fill={layer.color} stroke="#fffdf6" strokeWidth="0.8" />
-                <text x={left + w + 10} y={y + h / 2 + 4} fontSize="10.5" fill={INK}>
-                  {layer.name} · 约 {layer.thicknessCm} cm
-                </text>
-                <text x={left + 8} y={y + h / 2 + 4} fontSize="9.5" fill="#fffdf6">
-                  {layer.note}
-                </text>
-              </g>
-            );
-            y += h;
-            return row;
-          })
-        : (
-          <text x={left} y={(top + bottom) / 2} fontSize="11" fill={SOFT}>
-            切深太小，看不到土层——把「切深」滑块往右拖。
+      {rows.map(({ layer, y0, y1, shown }) => (
+        <g key={layer.key}>
+          {shown > 0 ? (
+            <rect x={left} y={y0} width={blockW} height={shown} fill={layer.color} stroke="#fffdf6" strokeWidth="0.8" />
+          ) : null}
+          {shown < y1 - y0 ? (
+            <rect
+              x={left}
+              y={y0 + shown}
+              width={blockW}
+              height={y1 - y0 - shown}
+              fill="none"
+              stroke="#b8a898"
+              strokeWidth="0.8"
+              strokeDasharray="4 4"
+            />
+          ) : null}
+          <text x={labelX} y={(y0 + y1) / 2 + 4} fontSize="10.5" fill={INK}>
+            {layer.name} · 约 {layer.thicknessCm} cm
           </text>
-        )}
+          {shown > 14 ? (
+            <text x={left + 8} y={y0 + shown / 2 + 4} fontSize="9.5" fill="#fffdf6">
+              {layer.note}
+            </text>
+          ) : null}
+        </g>
+      ))}
+      {revealCm <= 0.5 ? (
+        <text x={left + 8} y={(top + bottom) / 2} fontSize="11" fill={SOFT}>
+          切深为 0——把「切深」滑块往右拖，切开黑土地看土层。
+        </text>
+      ) : null}
+      {revealCm > 0.5 && revealCm < total - 0.5 ? (
+        <g>
+          <line x1={left} x2={left + blockW} y1={cutY} y2={cutY} stroke="#e07830" strokeWidth="1.6" strokeDasharray="6 4" />
+          <text x={left + blockW - 6} y={cutY - 5} fontSize="10" fill="#e07830" textAnchor="end" className="cn8-label">
+            切深 {Math.round(revealCm)} cm
+          </text>
+        </g>
+      ) : null}
       <line x1={left} x2={left} y1={top} y2={bottom} stroke={INK} strokeWidth="1.2" />
       <text x={left - 8} y={top + 6} fontSize="9.5" fill={SOFT} textAnchor="end">
         地表
@@ -289,7 +408,8 @@ export default function NortheastLab() {
         ['月份', `${extra.month} 月`],
         ['积雪', extra.showSnow ? '显示' : '隐藏'],
         ['切深', `${Math.round(extra.sliceDepth * 100)}%`],
-        ['腐殖质', `${(extra.sliceDepth * 60 + 20).toFixed(0)} cm`],
+        ['已显露', `${Math.round(extra.sliceDepth * NE_SOIL_LAYERS.reduce((sum, layer) => sum + layer.thicknessCm, 0))} cm`],
+        ['腐殖质层', `${NE_SOIL_LAYERS[0].thicknessCm} cm`],
         ['湿地', extra.showWetland ? '扎龙' : '隐藏'],
       ]}
     >
@@ -298,6 +418,7 @@ export default function NortheastLab() {
         raster={<ChinaRaster proj={proj} colorAt={colorAt} cell={3} />}
         svgProps={{ style: { cursor: 'pointer' } }}
       >
+        <ForeignLand proj={proj} width={STAGE_W} height={STAGE_H} />
         <LandLayer proj={proj} fill="none" stroke="#5a4630" strokeWidth={1} />
         {NE_RIVERS.map((river) => (
           <g key={river.name}>
@@ -515,7 +636,11 @@ export default function NortheastLab() {
               unit="%"
               onChange={(value) => patch({ sliceDepth: value / 100 })}
             />
-            <p className="cn8b-hint">腐殖质层厚度 ≈ {(extra.sliceDepth * 60 + 20).toFixed(0)} 厘米（示意）。</p>
+            <p className="cn8b-hint">
+              切深 {Math.round(extra.sliceDepth * 100)}% = 切到地下约{' '}
+              {Math.round(extra.sliceDepth * NE_SOIL_LAYERS.reduce((sum, layer) => sum + layer.thicknessCm, 0))} 厘米；腐殖质层厚度约{' '}
+              {NE_SOIL_LAYERS[0].thicknessCm} 厘米（固定，不随切深变化）。
+            </p>
           </ControlSection>
         ) : null}
 
@@ -536,7 +661,7 @@ export default function NortheastLab() {
 
         <div className="n-readouts">
           <Readout label="切深" value={Math.round(extra.sliceDepth * 100)} unit="%" tone="amber" />
-          <Readout label="腐殖质层" value={(extra.sliceDepth * 60 + 20).toFixed(0)} unit="cm" tone="red" />
+          <Readout label="腐殖质层" value={NE_SOIL_LAYERS[0].thicknessCm} unit="cm" tone="red" />
           <Readout label="月份" value={extra.month} unit="月" tone="blue" />
           <Readout label="积雪" value={extra.showSnow ? '显示' : '隐藏'} tone="green" />
         </div>

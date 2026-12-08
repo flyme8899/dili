@@ -10,11 +10,15 @@
  * 3D 联动（src/scenes3d/8b/beijing.ts）：sceneMode / axisProgress / selectedLandmark /
  * ringRoadLayer / waterPolicy，视角 terrain / oldCity / axisWalk。
  */
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef } from 'react';
+import { geoPath } from 'd3-geo';
+import { feature } from 'topojson-client';
+import type { GeometryCollection, Topology } from 'topojson-specification';
+import land110m from 'world-atlas/land-110m.json';
 import type { LabEngine3DBridge, LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import { ControlSection, PresetPills, Readout, TickSlider, ToggleSwitch } from '@/components/lab/ConsolePanel';
 import { pageBySlug } from '@/data/catalog';
-import { isInChina } from '@/data/geo/chinaBase';
+import { CHINA_ISLANDS, CHINA_MAIN, isInChina } from '@/data/geo/chinaBase';
 import { chinaElevM } from '@/data/geo/chinaClimate';
 import {
   BJ_AXIS_LANDMARKS,
@@ -52,14 +56,18 @@ import {
   RED,
   RegionMapFrame,
   SOFT,
+  STAGE_H,
+  STAGE_W,
   clamp,
   createRegionProjection,
   numOf,
   boolOf,
+  pointsToPath,
   strOf,
   useChinaLesson,
   usePlayDriver,
   type RasterColor,
+  type StageProj,
 } from './_china8bSharedA';
 
 const page = pageBySlug.get('beijing')!;
@@ -148,6 +156,88 @@ const HYPSO: readonly { max: number; color: readonly [number, number, number] }[
 function hypsoRgb(h: number): readonly [number, number, number] {
   for (const band of HYPSO) if (h < band.max) return band.color;
   return HYPSO[HYPSO.length - 1].color;
+}
+
+/**
+ * 境外陆地底色：world-atlas land-110m 投影后按「中国以外」裁切（evenodd），
+ * 避免境外陆地被栅格层涂成海色。只保留与图框经纬度范围相交的环。
+ */
+function ForeignLand({ proj, width, height }: { proj: StageProj; width: number; height: number }) {
+  const clipId = `cn8b-foreign-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const { land, outside } = useMemo(() => {
+    const corners = [
+      [0, 0],
+      [width, 0],
+      [width, height],
+      [0, height],
+      [width / 2, 0],
+      [width / 2, height],
+      [0, height / 2],
+      [width, height / 2],
+    ]
+      .map(([x, y]) => proj.invert(x, y))
+      .filter((at): at is [number, number] => at !== null);
+    const topology = land110m as unknown as Topology;
+    const rings: number[][][] = [];
+    if (corners.length) {
+      const box = {
+        lon0: Math.min(...corners.map((c) => c[0])) - 3,
+        lon1: Math.max(...corners.map((c) => c[0])) + 3,
+        lat0: Math.min(...corners.map((c) => c[1])) - 3,
+        lat1: Math.max(...corners.map((c) => c[1])) + 3,
+      };
+      const addRings = (poly: number[][][]) => {
+        const ring = poly[0];
+        if (!ring?.length) return;
+        let lon0 = Infinity;
+        let lon1 = -Infinity;
+        let lat0 = Infinity;
+        let lat1 = -Infinity;
+        for (const [lon, lat] of ring) {
+          lon0 = Math.min(lon0, lon);
+          lon1 = Math.max(lon1, lon);
+          lat0 = Math.min(lat0, lat);
+          lat1 = Math.max(lat1, lat);
+        }
+        if (lon1 < box.lon0 || lon0 > box.lon1 || lat1 < box.lat0 || lat0 > box.lat1) return;
+        rings.push(ring);
+      };
+      const visit = (geometry: unknown) => {
+        const geo = geometry as { type?: string; coordinates?: unknown; features?: unknown[]; geometry?: unknown };
+        if (!geo) return;
+        if (geo.type === 'FeatureCollection') {
+          (geo.features ?? []).forEach(visit);
+        } else if (geo.type === 'Feature') {
+          visit(geo.geometry);
+        } else if (geo.type === 'Polygon') {
+          addRings(geo.coordinates as number[][][]);
+        } else if (geo.type === 'MultiPolygon') {
+          (geo.coordinates as number[][][][]).forEach(addRings);
+        }
+      };
+      visit(feature(topology, topology.objects.land as GeometryCollection));
+    }
+    const land =
+      rings.length > 0
+        ? (geoPath(proj.projection)({ type: 'MultiPolygon', coordinates: rings.map((ring) => [ring]) } as never) ?? '')
+        : '';
+    const china = [CHINA_MAIN, ...CHINA_ISLANDS]
+      .map((ring) => pointsToPath(proj, ring, true))
+      .filter(Boolean)
+      .join(' ');
+    return { land, outside: `M0,0 H${width} V${height} H0 Z ${china}` };
+  }, [proj, width, height]);
+  if (!land) return null;
+  return (
+    <g pointerEvents="none">
+      <defs>
+        <clipPath id={clipId}>
+          <path d={outside} clipRule="evenodd" />
+        </clipPath>
+      </defs>
+      <path d={land} clipPath={`url(#${clipId})`} fill="#d9d3c6" stroke="#8a7a68" strokeWidth="0.6" />
+    </g>
+  );
 }
 
 /** 环路在投影坐标系下的椭圆路径 */
@@ -268,7 +358,9 @@ export default function BeijingLab() {
     initialExtra: INITIAL_EXTRA as unknown as Record<string, unknown>,
     legend: (step) => LEGENDS[step] ?? LEGENDS[0],
     stepDefaults: (step) => (STEP_DEFAULTS[step] ?? {}) as Record<string, unknown>,
-    onPlay: () => {
+    onPlay: (playStep) => {
+      // 空格 / P 键只在中轴线步骤生效，避免在其他步骤劫持场景、强制跳到旧城
+      if (playStep !== 3) return;
       engineRef.current?.togglePlay?.();
     },
     bridge: (engine) => ({
@@ -297,17 +389,24 @@ export default function BeijingLab() {
   const inCity = extra.sceneMode !== 'terrain';
   const current = BJ_AXIS_LANDMARKS.find((item) => item.key === extra.selectedLandmark) ?? axisLandmarkAt(extra.axisProgress);
 
-  /** 播放：沿中轴线从钟鼓楼走到永定门（走完回到北端） */
-  usePlayDriver(state.play === true, (dt) => {
+  /** 播放：沿中轴线从钟鼓楼走到永定门（走完回到北端）；仅中轴线步骤 */
+  usePlayDriver(state.play === true && step === 3, (dt) => {
     const current0 = extraRef.current;
     if (current0.sceneMode === 'terrain') {
       patch({ sceneMode: 'axisWalk', axisProgress: 0, selectedLandmark: 'bell' });
+      // 场景切换时同步 3D 视角，避免 2D 走中轴线而 3D 还停在全图
+      rt.setView('axisWalk');
       return;
     }
     let next = current0.axisProgress + dt * 0.1;
     if (next >= 1) next = 0;
     patch({ axisProgress: Math.round(next * 1000) / 1000, selectedLandmark: axisLandmarkAt(next).key });
   });
+
+  /** 离开中轴线步骤时停掉播放，避免「空转」 */
+  useEffect(() => {
+    if (step !== 3 && state.play) engineRef.current?.patchState?.({ play: false });
+  }, [step, state.play]);
 
   const colorAt = useCallback((lon: number, lat: number): RasterColor | null => {
     if (!isInChina(lon, lat)) return [180, 207, 218, 255];
@@ -353,6 +452,7 @@ export default function BeijingLab() {
           raster={<ChinaRaster proj={proj} colorAt={colorAt} cell={3} />}
           svgProps={{ style: { cursor: 'pointer' } }}
         >
+          <ForeignLand proj={proj} width={STAGE_W} height={STAGE_H} />
           <LandLayer proj={proj} fill="none" stroke="#5a4630" strokeWidth={1} />
           {BJ_RIVERS.map((river) => (
             <g key={river.key}>

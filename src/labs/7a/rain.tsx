@@ -278,10 +278,11 @@ const estimateRainMm = (lon: number, lat: number): number => {
       value = lerp(value, spot.value / 2000, weight * 0.92);
     }
   }
-  return Math.round(clamp(value, 0.02, 6.2) * 2000);
+  return Math.round(clamp(value, 0, 6.2) * 2000);
 };
 
 const rainClass = (mm: number): string => {
+  if (mm < 1) return '无雨';
   if (mm >= 1600) return '全年多雨';
   if (mm >= 800) return '湿润';
   if (mm >= 400) return '半湿润';
@@ -297,11 +298,12 @@ function GaugeStage({
   patch: (partial: Record<string, unknown>) => void;
 }) {
   const rain24 = clamp(extra.rainRate, 0, 1) * 400;
+  const noRain = rain24 < 0.1;
   const level =
     RAIN_LEVELS.find((item) => rain24 >= item.min && rain24 <= item.max) ?? RAIN_LEVELS[0];
   const fillHeight = clamp(rain24 / 400, 0, 1) * 226;
   const waterY = 330 - fillHeight;
-  const dropCount = Math.max(4, Math.round(extra.rainRate * 20));
+  const dropCount = noRain ? 0 : Math.max(1, Math.round(extra.rainRate * 20));
   return (
     <div className="lv-stage rn-stage rn-gauge-stage">
       <svg viewBox="0 0 700 420" className="lv-svg" role="img" aria-label="雨量器与二十四小时降水等级">
@@ -438,7 +440,7 @@ function GaugeStage({
         <g transform="translate(30, 364)">
           <rect x="0" y="0" width="640" height="36" rx="8" fill="#fffdf6" stroke="#d8cbb5" />
           <text x="12" y="15" fontSize="9" fill={DEEP}>
-            现在：{level.name} · {Math.round(rain24)} 毫米 / 24 小时
+            现在：{noRain ? '无雨' : level.name} · {Math.round(rain24)} 毫米 / 24 小时
           </text>
           <text x="12" y="28" fontSize="7.5" fill={SOFT}>
             小雨润物，暴雨成灾。降水等级越高，短时间内的洪涝、滑坡风险越大。
@@ -1134,6 +1136,7 @@ export default function RainLab() {
   const activeLevel =
     RAIN_LEVELS.find((item) => clamp(extra.rainRate, 0, 1) * 400 >= item.min && clamp(extra.rainRate, 0, 1) * 400 <= item.max) ??
     RAIN_LEVELS[0];
+  const noRainNow = clamp(extra.rainRate, 0, 1) * 400 < 0.1;
 
   const stage = (() => {
     if (runtime.state.step === 0) return <GaugeStage extra={extra} patch={patch} />;
@@ -1322,7 +1325,7 @@ export default function RainLab() {
           {runtime.state.step === 0 ? (
             <>
               <Readout label="24 小时雨量" value={Math.round(clamp(extra.rainRate, 0, 1) * 400)} unit="mm" tone="blue" />
-              <Readout label="降水等级" value={activeLevel.name} tone="red" />
+              <Readout label="降水等级" value={noRainNow ? '无雨' : activeLevel.name} tone="red" />
               <Readout label="探针年降水" value={estimateRainMm(extra.probeLon, extra.probeLat)} unit="mm" tone="amber" />
             </>
           ) : null}

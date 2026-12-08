@@ -148,6 +148,21 @@ function readExtra(state: LabEngineState): SanjiangExtra {
 const rasterColor = (lon: number, lat: number): readonly [number, number, number, number] =>
   isInChina(lon, lat) ? elevColor(sanjiangElevM(lon, lat)) : [233, 229, 216, 255];
 
+/** 按字符数硬折行（剖面图右侧的图层说明不能溢出 SVG 右边框） */
+function wrapText(text: string, maxChars: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const ch of text) {
+    line += ch;
+    if (line.length >= maxChars) {
+      lines.push(line);
+      line = '';
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
 // ───────────────────────── 三江源地形图 ─────────────────────────
 function SanjiangLayers({ proj, extra, step }: { proj: StageProj; extra: SanjiangExtra; step: number }) {
   const rivers = useMemo(
@@ -203,8 +218,9 @@ function SanjiangLayers({ proj, extra, step }: { proj: StageProj; extra: Sanjian
             />
           </g>
         ))}
+        {/* 国界必须放在 clipPath 内：区域投影下整条国界会向右上溢出到 x≈3483 */}
+        <ChinaOutline proj={proj} />
       </g>
-      <ChinaOutline proj={proj} />
       {rivers.map(({ river, at }) =>
         at ? (
           <text key={`${river.name}-label`} x={at[0]} y={at[1]} fontSize={12} fill={river.color} className="cc-label">
@@ -268,11 +284,12 @@ function MarshBlockDiagram({ extra }: { extra: SanjiangExtra }) {
     y += h;
     return box;
   });
-  const waterLevel = 70 + layers[0].h * (0.35 + extra.meltRate * 0.5);
+  // 融水越多，沼泽水位越高（水面 y 越小）：从草甸层的 15% 涨到 65%
+  const waterLevel = 70 + layers[0].h * (0.85 - extra.meltRate * 0.5);
 
   return (
-    <DiagramSvg viewBox="0 0 900 340" label="宽谷沼泽块状剖面">
-      <rect x={0} y={0} width={900} height={340} fill="#fbf7ec" />
+    <DiagramSvg viewBox="0 0 900 500" label="宽谷沼泽块状剖面">
+      <rect x={0} y={0} width={900} height={500} fill="#fbf7ec" />
       {layers.map((layer) => (
         <g key={layer.name}>
           <rect x={120} y={layer.y} width={480} height={layer.h} fill={layer.color} stroke="#6f6150" strokeWidth={1} />
@@ -316,15 +333,17 @@ function MarshBlockDiagram({ extra }: { extra: SanjiangExtra }) {
           <text x={696} y={layer.y + layer.h / 2 + 4} fontSize={12} fill={INK}>
             {layer.name}
           </text>
-          <text x={696} y={layer.y + layer.h / 2 + 18} fontSize={9.5} fill={SOFT}>
-            {layer.text}
-          </text>
+          {wrapText(layer.text, 20).map((line, index) => (
+            <text key={index} x={696} y={layer.y + layer.h / 2 + 18 + index * 12} fontSize={9.5} fill={SOFT}>
+              {line}
+            </text>
+          ))}
         </g>
       ))}
       <text x={120} y={36} fontSize={13} fill={INK}>
         宽谷沼泽 · 块状剖面（{extra.cutActive ? '已切开' : '未切开'}）
       </text>
-      <text x={120} y={322} fontSize={11} fill={SOFT}>
+      <text x={120} y={490} fontSize={11} fill={SOFT}>
         融水强度 {Math.round(extra.meltRate * 100)}%：水渗不到冻土层以下，只能在地表积成沼泽。
       </text>
     </DiagramSvg>

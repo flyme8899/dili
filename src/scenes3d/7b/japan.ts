@@ -3,7 +3,12 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import {
+  createWorldSceneModule,
+  releaseWorldResources,
+  type ThemedWorld3DDefinition,
+  type WorldHostContext,
+} from '@/components/three/worldHost';
 import {
   JAPAN_REG,
   REGION_CAM,
@@ -52,7 +57,6 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<JapanState>
   scene.add(terrain.root);
 
   const clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
-  host.renderer.localClippingEnabled = true;
   terrain.material.clippingPlanes = [clipPlane];
   terrain.material.clipShadows = true;
 
@@ -73,7 +77,9 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<JapanState>
     new THREE.MeshStandardMaterial({ color: '#3a5878', emissive: '#1a2848', emissiveIntensity: 0.35, roughness: 0.7 }),
   );
   pacific.position.set(fujiPos.x + 2.2, -0.9, fujiPos.z);
-  pacific.rotation.x = 0.55;
+  // 太平洋板块向西（-X）俯冲到日本列岛之下：必须绕 Z 轴倾斜，
+  // 旧写法 rotation.x 是绕东西向轴倾斜，板块变成南北向下沉
+  pacific.rotation.z = 0.55;
   subductGroup.add(pacific);
   const mantle = new THREE.Mesh(
     new THREE.BoxGeometry(0.5, 1.8, 0.35),
@@ -128,22 +134,19 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<JapanState>
   const arcs: THREE.Mesh[] = [];
   const routes: Record<string, ReadonlyArray<readonly [number, number]>> = {
     oil: [
-      [55, 24],
-      [95, 15],
+      [125.5, 30.8],
       [138, 34],
     ],
     gas: [
-      [50, 18],
-      [90, 8],
+      [125.6, 33.2],
       [135, 33],
     ],
     coal: [
-      [118, 38],
+      [125.8, 35.5],
       [132, 33],
     ],
     iron: [
-      [-70, 45],
-      [145, 40],
+      [139, 30.5],
       [138, 35],
     ],
   };
@@ -162,7 +165,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<JapanState>
     style: { bgTop: '#c8dce8', bgBottom: '#f0ebe4' },
     theme: { dark: { bgTop: '#0c141c', bgBottom: '#182028', exposure: 0.78 } },
     cam: REGION_CAM,
-    poseKey: (s) => `${s.view ?? 'islands'}|${numOf(s, 'sectionLat', 38)}`,
+    poseKey: (s) => `${s.view ?? 'islands'}`,
     pose(state, view) {
       const v = view || strOf(state, 'view', 'islands');
       if (v === 'subduction') return poseAtRegion(JAPAN_REG, 139.2, 37.5, terrain.sampleY, { az: -15, el: 22, dist: 12 });
@@ -173,6 +176,10 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<JapanState>
       applyTheme(isDarkThemeLocal());
       const sectionLat = numOf(state, 'sectionLat', 38);
       clipPlane.constant = latClipConstant(JAPAN_REG, sectionLat) + 0.02;
+      // 仅「俯冲剖面」视角开局部剖剪并隐藏遮挡切口的托盘（首帧 step 0 不应误裁半个日本）
+      const section = strOf(state, 'view', 'islands') === 'subduction';
+      host.renderer.localClippingEnabled = section;
+      terrain.tray.visible = !section;
 
       const prog = clamp(numOf(state, 'subductProgress', 0.35), 0, 1);
       subductGroup.visible = prog > 0.05;
@@ -224,6 +231,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<JapanState>
       indGeo.dispose();
       (industryLine.material as THREE.Material).dispose();
       disposeMeshes(...disposables);
+      releaseWorldResources(scene);
     },
   };
 }

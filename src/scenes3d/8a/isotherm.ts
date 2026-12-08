@@ -10,7 +10,7 @@ import type {
   LabEngine3DBridge,
   World3DLabelHelper,
 } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   CHINA_LABELS,
   QINLING_HUAIHE,
@@ -27,6 +27,12 @@ import {
   latToZ,
   lonLatToWorld,
   lonToX,
+  LON0,
+  LON1,
+  LAT0,
+  LAT1,
+  WORLD_D,
+  WORLD_W,
   numOf,
   strOf,
   tempAt,
@@ -148,16 +154,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IsothermSt
   const hitTerrain = (raycaster: THREE.Raycaster): { lon: number; lat: number } | null => {
     const hit = raycaster.intersectObject(terrain.mesh, false)[0];
     if (!hit) return null;
-    const lon = THREE.MathUtils.clamp(
-      ((hit.point.x / 22) + 0.5) * (140 - 70) + 70,
-      70,
-      140,
-    );
-    const lat = THREE.MathUtils.clamp(
-      ((-hit.point.z / 16) + 0.5) * (55 - 15) + 15,
-      15,
-      55,
-    );
+    const lon = THREE.MathUtils.clamp(((hit.point.x / WORLD_W) + 0.5) * (LON1 - LON0) + LON0, LON0, LON1);
+    const lat = THREE.MathUtils.clamp(((-hit.point.z / WORLD_D) + 0.5) * (LAT1 - LAT0) + LAT0, LAT0, LAT1);
     if (!inChina(lon, lat)) return null;
     return { lon, lat };
   };
@@ -170,7 +168,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IsothermSt
     cam: SANDBOX_CAM,
     poseKey: (state) => `${state.view}|${monthOf(state)}|${strOf(state, 'sliceMode', '')}`,
     pose: (state, view) => {
-      const key = view || (monthOf(state) === 7 ? 'jul' : 'jan');
+      const v = view || strOf(state, 'view', '');
+      if (v === 'overview') return defaultChinaPose('overview', 0.6);
+      if (v === 'northSouth') return defaultChinaPose('northSouth', 0.3);
+      const key = v || (monthOf(state) === 7 ? 'jul' : 'jan');
       return defaultChinaPose(key, monthOf(state) === 7 ? 1.4 : 0.3);
     },
     update(state, _dt, elapsed) {
@@ -200,8 +201,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IsothermSt
       const lat = numOf(state, 'probeLat', probeLat);
       placeProbe(lon, lat);
 
+      const view = strOf(state, 'view', '');
       const slice = strOf(state, 'sliceMode', '');
-      if (slice === 'ns' || slice === 'northSouth') {
+      if (slice === 'ns' || slice === 'northSouth' || view === 'northSouth') {
         sliceWall.visible = true;
         sliceWall.rotation.set(0, 0, 0);
         sliceWall.position.set(lonToX(110), 1.2, 0);
@@ -280,6 +282,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IsothermSt
       (bulb.material as THREE.Material).dispose();
       mercury.geometry.dispose();
       (mercury.material as THREE.Material).dispose();
+      releaseWorldResources(scene);
     },
   };
 }

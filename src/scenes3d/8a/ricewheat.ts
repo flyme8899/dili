@@ -11,10 +11,11 @@ import type {
   Scene3DModule,
   World3DLabelHelper,
 } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   DEFAULT_CAM,
   addWorldLights,
+  boolOf,
   buildChinaTerrain,
   buildLonLatTube,
   chinaOverviewPose,
@@ -259,6 +260,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RiceWheatS
 
   let themeDark = isDarkTheme();
   let time = 0;
+  let animMonth = 6;
   const resolveMode = (state: RiceWheatState, viewKey?: string): 'chinaAgri' | 'greenhouse' => {
     const v = viewKey ?? strOf(state, 'view', '');
     if (v === 'greenhouseInside' || v === 'greenhouse') return 'greenhouse';
@@ -294,13 +296,20 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RiceWheatS
         themeDark = dark;
         lights.applyTheme(dark);
       }
-      time += dt;
+      const playing = boolOf(state, 'play', false);
+      time += playing ? dt : 0;
       const mode = resolveMode(state);
       const inGh = mode === 'greenhouse';
       mapRoot.visible = !inGh;
       greenRoot.visible = inGh;
 
-      const month = Math.round(numOf(state, 'month', 6));
+      let month = Math.round(numOf(state, 'month', 6));
+      if (playing && !inGh) {
+        animMonth = (animMonth + dt * 1.0) % 12;
+        month = animMonth < 1 ? 12 : Math.round(animMonth);
+      } else {
+        animMonth = month;
+      }
       riceMat.color.set(riceColor(month));
       wheatMat.color.set(wheatColor(month));
       pastureMat.color.set(month >= 5 && month <= 9 ? '#6f9a4a' : '#8a9a6e');
@@ -390,6 +399,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RiceWheatS
       paddyMat.dispose();
       mistGeo.dispose();
       (mist.material as THREE.Material).dispose();
+      releaseWorldResources(scene);
     },
   };
 

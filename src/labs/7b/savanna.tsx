@@ -2,7 +2,7 @@
  * `/savanna` 撒哈拉以南非洲 · 草原上的大迁徙
  * 3D 联动：sceneMode, sectionLat, month, play, showMigration, tradeLayer
  */
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import type { LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import { ControlSection, PresetPills, Readout, TickSlider, ToggleSwitch } from '@/components/lab/ConsolePanel';
 import { InteractiveQuiz } from '@/components/lab/InteractiveQuiz';
@@ -20,6 +20,7 @@ import {
   itczLatAfrica,
   round1,
   savannaGrassColor,
+  savannaGrassPhenology,
 } from './_dataC';
 import {
   MapLegend,
@@ -47,6 +48,11 @@ const VIEWS: readonly TheaterViewOption[] = [
 ];
 
 type SceneMode = 'africa' | 'serengeti';
+
+const SCENE_MODE_LABEL: Record<SceneMode, string> = {
+  africa: '非洲地形',
+  serengeti: '塞伦盖蒂草原',
+};
 
 interface SavannaExtra extends Record<string, unknown> {
   sceneMode: SceneMode;
@@ -157,10 +163,20 @@ export default function SavannaLab() {
     [syncView],
   );
 
-  const migrationT = useMemo(() => {
-    if (state.play) return undefined;
-    return MIGRATION_T_BY_MONTH[extra.month - 1] ?? 0.5;
-  }, [extra.month, state.play]);
+  const migrationT = useMemo(() => MIGRATION_T_BY_MONTH[extra.month - 1] ?? 0.5, [extra.month]);
+
+  useEffect(() => {
+    if (!state.play) return undefined;
+    const timer = window.setInterval(() => {
+      patch({ month: extra.month >= 12 ? 1 : extra.month + 1 });
+    }, 900);
+    return () => window.clearInterval(timer);
+  }, [state.play, extra.month, patch]);
+
+  useEffect(() => {
+    if (state.play) engine.patchState?.({ play: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.step]);
 
   const itcz = itczLatAfrica(extra.month);
 
@@ -179,7 +195,7 @@ export default function SavannaLab() {
         readout={
           <MapReadout
             title={state.step === 1 ? '塞伦盖蒂草场' : '剖面纬度'}
-            value={state.step === 1 ? savannaGrassColor(extra.month) : `${round1(extra.sectionLat)}°`}
+            value={state.step === 1 ? savannaGrassPhenology(extra.month) : `${round1(extra.sectionLat)}°`}
             sub={state.step === 1 ? `${MONTH_NAMES[extra.month - 1]} ${extra.showMigration ? '迁徙开启' : ''}` : '拖动地图改剖面'}
           />
         }
@@ -224,7 +240,7 @@ export default function SavannaLab() {
                       <ellipse
                         cx={proj.x(35.5)}
                         cy={proj.y(-2.5)}
-                        rx={28 + (migrationT ?? 0.5) * 14}
+                        rx={28 + migrationT * 14}
                         ry={18}
                         fill="none"
                         stroke="#3a3028"
@@ -315,7 +331,7 @@ export default function SavannaLab() {
         {state.step === 0 ? (
           <ControlSection title="剖面纬线" note="与 3D 切片一致">
             <TickSlider
-              label="sectionLat"
+              label="剖面纬线"
               value={extra.sectionLat}
               min={-12}
               max={12}
@@ -340,9 +356,9 @@ export default function SavannaLab() {
         ) : null}
 
         <div className="n-readouts">
-          <Readout label="sceneMode" value={extra.sceneMode} tone="blue" />
-          <Readout label="month" value={`${extra.month}`} unit="月" tone="green" />
-          <Readout label="sectionLat" value={`${round1(extra.sectionLat)}°`} tone="amber" />
+          <Readout label="场景模式" value={SCENE_MODE_LABEL[extra.sceneMode]} tone="blue" />
+          <Readout label="月份" value={MONTH_NAMES[extra.month - 1]} tone="green" />
+          <Readout label="剖面纬线" value={`${round1(extra.sectionLat)}°`} tone="amber" />
         </div>
 
         <NotesTail

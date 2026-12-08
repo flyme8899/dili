@@ -2,6 +2,7 @@
  * Wave 2-2D-A 共用舞台、投影与 3D 桥接（仅 asia / asiarivers / asiapop / malacca）。
  */
 import {
+  useCallback,
   useEffect,
   useMemo,
   type CSSProperties,
@@ -29,7 +30,7 @@ if (typeof document !== 'undefined' && !document.getElementById(STYLE_ID)) {
   style.textContent = `
 .a7-stage{position:relative;z-index:2;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:440px;padding:4px;touch-action:none;user-select:none}
 .a7-stage.paused{opacity:.45;filter:blur(1px)}
-.a7-map{width:min(100%,720px);aspect-ratio:16/11;position:relative}
+.a7-map{width:min(100%,720px);aspect-ratio:720/400;overflow:hidden;position:relative}
 .a7-map svg{width:100%;height:100%;display:block;overflow:visible;filter:drop-shadow(0 12px 18px rgba(60,44,24,.1))}
 .a7-readout{display:flex;flex-wrap:wrap;gap:8px 14px;justify-content:center;font-family:var(--sans);font-size:11px;color:var(--soft)}
 .a7-readout b{color:var(--ink);font-weight:650}
@@ -59,9 +60,15 @@ export function useStepDefaults(
   const { state, patchExtra, engine } = runtime;
   useEffect(() => {
     const patch = defaults[state.step];
-    if (patch) patchExtra(patch);
-    const vk = stepViews?.[state.step];
-    if (vk) engine.setView(vk);
+    if (patch) {
+      const { view: viewKey, ...rest } = patch as Record<string, unknown> & { view?: string };
+      if (Object.keys(rest).length > 0) patchExtra(rest);
+      const vk = stepViews?.[state.step] ?? (typeof viewKey === 'string' ? viewKey : '');
+      if (vk) engine.setView(vk);
+    } else {
+      const vk = stepViews?.[state.step];
+      if (vk) engine.setView(vk);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.step]);
 }
@@ -92,6 +99,7 @@ export interface AsiaLabShellOptions {
   stepViews?: Record<number, string>;
   legend?: (step: number) => ReadonlyArray<LegendItem>;
   onPlay?: (step: number) => void;
+  onReset?: () => void;
   onPick?: (lon: number, lat: number, hitId?: string) => void;
 }
 
@@ -102,6 +110,7 @@ export function useAsiaLab(options: AsiaLabShellOptions) {
     views: options.views,
     initialExtra: options.initialExtra,
     onPlay: options.onPlay,
+    onReset: options.onReset,
   });
   useStepDefaults(runtime, options.stepDefaults ?? {}, options.stepViews);
   const bridge = useEngineBridge(runtime, options.onPick);
@@ -109,7 +118,11 @@ export function useAsiaLab(options: AsiaLabShellOptions) {
     () => (options.legend ? { ...runtime.state, legend: options.legend(runtime.state.step) } : runtime.state),
     [options.legend, runtime.state],
   );
-  return { runtime, bridge, displayState, views: options.views };
+  const togglePlay = useCallback(() => {
+    if (options.onPlay) options.onPlay(runtime.state.step);
+    else runtime.engine.togglePlay?.();
+  }, [options.onPlay, runtime.engine, runtime.state.step]);
+  return { runtime, bridge, displayState, views: options.views, togglePlay };
 }
 
 export function AsiaLessonBook({
@@ -240,10 +253,14 @@ export function invertLonLat(
   proj: GeoProjection,
   event: ReactPointerEvent<SVGSVGElement>,
 ): { lon: number; lat: number } | null {
-  const rect = event.currentTarget.getBoundingClientRect();
-  const x = ((event.clientX - rect.left) / rect.width) * 720;
-  const y = ((event.clientY - rect.top) / rect.height) * (720 * 11) / 16;
-  const ll = proj.invert?.([x, y]);
+  const svg = event.currentTarget;
+  const ctm = svg.getScreenCTM();
+  if (!ctm) return null;
+  const pt = svg.createSVGPoint();
+  pt.x = event.clientX;
+  pt.y = event.clientY;
+  const local = pt.matrixTransform(ctm.inverse());
+  const ll = proj.invert?.([local.x, local.y]);
   if (!ll) return null;
   return { lon: ll[0], lat: ll[1] };
 }

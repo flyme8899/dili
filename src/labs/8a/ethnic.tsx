@@ -22,9 +22,9 @@ import {
   ETHNIC_SCRIPTS,
   HAN_SHARE,
   HOUSES,
-  HOUSE_BY_KEY,
   MINORITY_SHARE,
   type EthnicRegion,
+  type HouseDef,
   type HouseKey,
   type ScriptKey,
 } from '@/data/geo/chinaBase';
@@ -66,8 +66,14 @@ const VIEWS: TheaterViewOption[] = [
 interface EthnicExtra {
   sceneMode: 'map' | 'house';
   selectedEthnic: string;
-  houseKey: HouseKey;
+  houseKey: DwellingKey;
   scriptKey: ScriptKey;
+}
+
+type DwellingKey = HouseKey | 'huiFlat' | 'uyghurFlat' | 'koreanKang';
+
+interface DwellingInfo extends Omit<HouseDef, 'key'> {
+  readonly key: DwellingKey;
 }
 
 const INITIAL_EXTRA: EthnicExtra = {
@@ -116,13 +122,66 @@ const LEADS = [
   '我国民族分布具有「大杂居、小聚居、交错居住」的特点。',
 ];
 
-const HOUSE_FACTS: Record<HouseKey, { dress: string; festival: string }> = {
+const EXTRA_DWELLINGS: readonly DwellingInfo[] = [
+  {
+    key: 'huiFlat',
+    name: '回族平顶合院',
+    ethnic: '回族',
+    climate: '温带大陆性 · 干旱少雨',
+    feature: '土坯或砖砌平顶 · 围合成院 · 便于晾晒',
+    material: '土坯 + 砖木 + 白灰',
+  },
+  {
+    key: 'uyghurFlat',
+    name: '维吾尔族阿以旺',
+    ethnic: '维吾尔族',
+    climate: '温带大陆性 · 昼夜温差大',
+    feature: '厚墙小窗 · 平顶 · 夏廊冬室',
+    material: '土坯 + 木材 + 葡萄架',
+  },
+  {
+    key: 'koreanKang',
+    name: '朝鲜族温突民居',
+    ethnic: '朝鲜族',
+    climate: '温带季风 · 冬季严寒',
+    feature: '矮墙大窗 · 地炕取暖 · 屋顶平缓',
+    material: '木构 + 白灰 + 青瓦',
+  },
+];
+
+const DWELLING_BY_KEY: ReadonlyMap<DwellingKey, DwellingInfo> = new Map([
+  ...HOUSES.map((house) => [house.key as DwellingKey, house as DwellingInfo] as const),
+  ...EXTRA_DWELLINGS.map((house) => [house.key, house] as const),
+]);
+
+const DWELLING_ORDER: readonly DwellingKey[] = [
+  ...HOUSES.map((house) => house.key as DwellingKey),
+  ...EXTRA_DWELLINGS.map((house) => house.key),
+];
+
+const ETHNIC_DWELLING: Readonly<Record<string, DwellingKey>> = {
+  hui: 'huiFlat',
+  uyghur: 'uyghurFlat',
+  korean: 'koreanKang',
+};
+
+function dwellingForEthnic(key: string): DwellingKey {
+  const override = ETHNIC_DWELLING[key];
+  if (override) return override;
+  const ethnic = ETHNICS.find((item) => item.key === key);
+  return (ethnic?.house as DwellingKey) ?? 'yurt';
+}
+
+const HOUSE_FACTS: Record<DwellingKey, { dress: string; festival: string }> = {
   yurt: { dress: '蒙古袍 · 腰带 · 靴子', festival: '那达慕大会（摔跤、赛马、射箭）' },
   bamboo: { dress: '筒裙 · 窄袖短衫', festival: '泼水节' },
   diaofang: { dress: '藏袍 · 氆氇 · 哈达', festival: '雪顿节 · 锅庄舞' },
   diaojiao: { dress: '银饰 · 绣花衣 · 百褶裙', festival: '芦笙节 · 苗年' },
   yaodong: { dress: '对襟棉袄 · 白羊肚手巾', festival: '安塞腰鼓 · 春节' },
   siheyuan: { dress: '传统汉服 / 现代服饰', festival: '春节 · 元宵节' },
+  huiFlat: { dress: '白帽 · 盖头 · 素雅长衣', festival: '开斋节 · 古尔邦节' },
+  uyghurFlat: { dress: '花帽 · 袷袢 · 艾德莱斯绸', festival: '古尔邦节 · 肉孜节 · 麦西热甫' },
+  koreanKang: { dress: '朝鲜族短衣长裙 · 船形鞋', festival: '岁首节 · 秋夕' },
 };
 
 function readExtra(state: LabEngineState): EthnicExtra {
@@ -130,20 +189,22 @@ function readExtra(state: LabEngineState): EthnicExtra {
   const rawEthnic = typeof state.selectedEthnic === 'string' ? state.selectedEthnic : '';
   const selectedEthnic = ETHNICS.some((e) => e.key === rawEthnic) ? rawEthnic : '';
   const rawHouse = typeof state.houseKey === 'string' ? state.houseKey : '';
-  const houseKey = (HOUSE_BY_KEY.has(rawHouse) ? rawHouse : 'yurt') as HouseKey;
+  const houseKey = (DWELLING_BY_KEY.has(rawHouse as DwellingKey) ? rawHouse : 'yurt') as DwellingKey;
   const rawScript = typeof state.scriptKey === 'string' ? state.scriptKey : '';
   const scriptKey = (ETHNIC_SCRIPTS.find((s) => s.key === rawScript)?.key ?? 'tibetan') as ScriptKey;
   return { sceneMode, selectedEthnic, houseKey, scriptKey };
 }
 
 const TOP_N = 18;
+const OTHER_ETHNIC = '其他少数民族';
+const REST_COUNT = ETHNIC_POP_SORTED.length - TOP_N;
+const REST_POP = ETHNIC_POP_SORTED.slice(TOP_N).reduce((sum, item) => sum + item.popWan, 0);
 
 // ───────────────────────── 步骤 0：人口柱图 ─────────────────────────
 function PopChart({ picked, onPick }: { picked: string; onPick: (name: string) => void }) {
   const top = ETHNIC_POP_SORTED.slice(0, TOP_N);
-  const rest = ETHNIC_POP_SORTED.slice(TOP_N);
-  const restPop = rest.reduce((sum, item) => sum + item.popWan, 0);
   const max = top[0]?.popWan ?? 1;
+  const barWidth = (value: number) => Math.max(2, Math.sqrt(Math.max(0, value) / max) * (right - left));
   const left = 96;
   const right = STAGE_W - 60;
   const top0 = 46;
@@ -155,10 +216,10 @@ function PopChart({ picked, onPick }: { picked: string; onPick: (name: string) =
     <svg className="cn8-svg" viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} role="img" aria-label="七普 56 个民族人口柱图">
       <rect x="0" y="0" width={STAGE_W} height={STAGE_H} fill="#fffdf6" opacity="0.5" />
       <text x="18" y="26" fontSize="13" fill={INK} className="cn8-label cn8-plain">
-        七普 56 个民族人口（万人）· 点一条看占比
+        七普 56 个民族人口（万人）· 条形为平方根刻度 · 点一条看占比
       </text>
       {top.map((item, index) => {
-        const width = Math.max(2, (item.popWan / max) * (right - left));
+        const width = barWidth(item.popWan);
         const y = top0 + index * rowH;
         const isHan = item.name === '汉族';
         const active = picked === item.name;
@@ -182,27 +243,27 @@ function PopChart({ picked, onPick }: { picked: string; onPick: (name: string) =
           </g>
         );
       })}
-      <g style={{ cursor: 'pointer' }} onPointerUp={() => onPick('其他少数民族')}>
+      <g style={{ cursor: 'pointer' }} onPointerUp={() => onPick(OTHER_ETHNIC)}>
         <text x={left - 10} y={top0 + TOP_N * rowH + rowH * 0.62} fontSize="11" fill={INK} textAnchor="end" className="cn8-label cn8-plain">
-          其他 {rest.length} 个
+          其他 {REST_COUNT} 个民族
         </text>
         <rect
           x={left}
           y={top0 + TOP_N * rowH + 3}
-          width={Math.max(2, (restPop / max) * (right - left))}
+          width={barWidth(REST_POP)}
           height={rowH - 7}
           rx="4"
           fill={BLUE}
           opacity="0.7"
         />
         <text
-          x={left + Math.max(2, (restPop / max) * (right - left)) + 8}
+          x={left + barWidth(REST_POP) + 8}
           y={top0 + TOP_N * rowH + rowH * 0.62}
           fontSize="10.5"
           fill={SOFT}
           className="cn8-label cn8-plain"
         >
-          {Math.round(restPop)}
+          {Math.round(REST_POP)}
         </text>
       </g>
       <text x={STAGE_W - 18} y={STAGE_H - 22} fontSize="11" fill={SOFT} textAnchor="end" className="cn8-label cn8-plain">
@@ -266,7 +327,7 @@ function ScriptCard({ scriptKey }: { scriptKey: ScriptKey }) {
 }
 
 // ───────────────────────── 步骤 2：民居示意 ─────────────────────────
-function HouseArt({ houseKey }: { houseKey: HouseKey }) {
+function HouseArt({ houseKey }: { houseKey: DwellingKey }) {
   const common = { stroke: INK, strokeWidth: 2, strokeLinejoin: 'round' as const, strokeLinecap: 'round' as const };
   switch (houseKey) {
     case 'yurt':
@@ -323,6 +384,50 @@ function HouseArt({ houseKey }: { houseKey: HouseKey }) {
           <path d="M20 96 Q120 68 220 96" fill="none" stroke={INK} strokeWidth="1" opacity="0.4" />
         </g>
       );
+    case 'huiFlat':
+      return (
+        <g>
+          <ellipse cx="120" cy="164" rx="92" ry="12" fill="rgba(60,42,22,.12)" />
+          <path d="M36 164 L36 86 L204 86 L204 164 Z" fill="#e8dcc4" {...common} />
+          <path d="M30 86 L210 86 L210 70 L30 70 Z" fill="#cbb894" {...common} />
+          <path d="M36 70 L204 70" stroke={INK} strokeWidth="3" strokeLinecap="round" />
+          <rect x="58" y="104" width="34" height="34" fill="#fffdf6" {...common} />
+          <rect x="148" y="104" width="34" height="34" fill="#fffdf6" {...common} />
+          <path d="M96 164 L96 128 Q120 108 144 128 L144 164 Z" fill="#7d5a3c" {...common} />
+          <path d="M58 148 L92 148 M148 148 L182 148" stroke={INK} strokeWidth="0.9" opacity="0.35" />
+        </g>
+      );
+    case 'uyghurFlat':
+      return (
+        <g>
+          <ellipse cx="120" cy="166" rx="90" ry="12" fill="rgba(60,42,22,.12)" />
+          <path d="M42 166 L42 92 L198 92 L198 166 Z" fill="#e4cfaa" {...common} />
+          <path d="M36 92 L204 78 L204 90 L36 104 Z" fill="#c9a86e" {...common} />
+          <rect x="62" y="108" width="28" height="28" fill="#8a6a4a" {...common} />
+          <rect x="150" y="108" width="28" height="28" fill="#8a6a4a" {...common} />
+          <path d="M100 166 L100 126 L140 126 L140 166 Z" fill="#6b5a44" {...common} />
+          <path d="M42 120 L198 120" stroke={INK} strokeWidth="0.8" opacity="0.3" />
+          <path d="M56 62 Q120 38 184 62" fill="none" stroke={GREEN} strokeWidth="1.6" />
+          <circle cx="76" cy="58" r="4" fill="#7fae6a" />
+          <circle cx="112" cy="48" r="4" fill="#7fae6a" />
+          <circle cx="150" cy="50" r="4" fill="#7fae6a" />
+          <circle cx="178" cy="61" r="4" fill="#7fae6a" />
+        </g>
+      );
+    case 'koreanKang':
+      return (
+        <g>
+          <ellipse cx="120" cy="166" rx="92" ry="12" fill="rgba(60,42,22,.12)" />
+          <path d="M40 166 L40 96 L200 96 L200 166 Z" fill="#f4efe2" {...common} />
+          <path d="M28 96 L120 52 L212 96 Z" fill="#5c5a58" {...common} />
+          <path d="M28 96 Q120 74 212 96" fill="none" stroke={INK} strokeWidth="1.2" opacity="0.45" />
+          <rect x="58" y="112" width="34" height="30" fill="#fffdf6" {...common} />
+          <rect x="148" y="112" width="34" height="30" fill="#fffdf6" {...common} />
+          <path d="M100 166 L100 138 L140 138 L140 166 Z" fill="#8a6a4a" {...common} />
+          <rect x="164" y="60" width="10" height="34" fill="#6b5a44" {...common} />
+          <path d="M40 154 L200 154" stroke={INK} strokeWidth="1" opacity="0.35" />
+        </g>
+      );
     default:
       return (
         <g>
@@ -336,8 +441,8 @@ function HouseArt({ houseKey }: { houseKey: HouseKey }) {
   }
 }
 
-function HousePanel({ houseKey }: { houseKey: HouseKey }) {
-  const info = HOUSE_BY_KEY.get(houseKey) ?? HOUSES[0];
+function HousePanel({ houseKey }: { houseKey: DwellingKey }) {
+  const info = DWELLING_BY_KEY.get(houseKey) ?? HOUSES[0];
   const facts = HOUSE_FACTS[houseKey];
   return (
     <svg className="cn8-svg" viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} role="img" aria-label={`${info.name}示意`}>
@@ -461,11 +566,15 @@ export default function EthnicLab() {
     [extra.selectedEthnic],
   );
   const picked = useMemo(
-    () => ETHNIC_POP_SORTED.find((item) => item.name === pickedName) ?? ETHNIC_POP_SORTED[0],
+    () =>
+      pickedName === OTHER_ETHNIC
+        ? { name: `其他 ${REST_COUNT} 个民族`, popWan: REST_POP }
+        : ETHNIC_POP_SORTED.find((item) => item.name === pickedName) ?? ETHNIC_POP_SORTED[0],
     [pickedName],
   );
   const totalPop = useMemo(() => ETHNIC_POP_SORTED.reduce((sum, item) => sum + item.popWan, 0), []);
-  const houseInfo = HOUSE_BY_KEY.get(extra.houseKey) ?? HOUSES[0];
+  const houseInfo = DWELLING_BY_KEY.get(extra.houseKey) ?? HOUSES[0];
+  const selectedDwelling = selected ? dwellingForEthnic(selected.key) : null;
 
   const pickEthnic = useCallback(
     (key: string) => {
@@ -473,7 +582,7 @@ export default function EthnicLab() {
       const ethnic = ETHNICS.find((item) => item.key === next);
       patch({
         selectedEthnic: next,
-        houseKey: ethnic ? (ethnic.house as HouseKey) : extra.houseKey,
+        houseKey: ethnic ? dwellingForEthnic(ethnic.key) : extra.houseKey,
         sceneMode: 'map',
       });
       rt.setView(next ? 'focus' : 'map');
@@ -493,16 +602,16 @@ export default function EthnicLab() {
               ['少数民族占比', `${MINORITY_SHARE}%`],
               ['人口最多的少数民族', '壮族'],
             ]
-          : step === 2
+          : (step === 2 || step === 3) && extra.sceneMode === 'house'
             ? [
                 ['民居', houseInfo.name],
                 ['民族', houseInfo.ethnic],
                 ['气候', houseInfo.climate],
               ]
             : [
-                ['当前场景', extra.sceneMode === 'house' ? '民居模型' : '民族分布'],
+                ['当前场景', '民族分布'],
                 ['选中民族', selected ? selected.name : '未选'],
-                ['对应民居', selected ? HOUSE_BY_KEY.get(selected.house)?.name ?? '—' : '—'],
+                ['对应民居', selectedDwelling ? DWELLING_BY_KEY.get(selectedDwelling)?.name ?? '—' : '—'],
               ]
       }
     >
@@ -516,12 +625,12 @@ export default function EthnicLab() {
           <ScriptCard scriptKey={extra.scriptKey} />
         </ChinaMapFrame>
       ) : null}
-      {step === 2 ? (
+      {step === 2 && extra.sceneMode === 'house' ? (
         <ChinaMapFrame>
           <HousePanel houseKey={extra.houseKey} />
         </ChinaMapFrame>
       ) : null}
-      {step === 3 ? (
+      {(step === 2 || step === 3) && extra.sceneMode === 'map' ? (
         <ChinaMapFrame>
           <EthnicMap proj={proj} selected={extra.selectedEthnic} onPick={pickEthnic} />
         </ChinaMapFrame>
@@ -596,7 +705,10 @@ export default function EthnicLab() {
         {step === 2 ? (
           <ControlSection title="传统民居" note="与 3D 民居模型同步">
             <PresetPills
-              items={HOUSES.map((item) => ({ key: item.key as string, label: item.name }))}
+              items={DWELLING_ORDER.map((key) => ({
+                key,
+                label: DWELLING_BY_KEY.get(key)?.name ?? key,
+              }))}
               active={extra.houseKey}
               onSelect={(key) => {
                 patch({ houseKey: key, sceneMode: 'house' });
@@ -644,7 +756,7 @@ export default function EthnicLab() {
                     {selected.lon.toFixed(1)}°E，{selected.lat.toFixed(1)}°N
                   </span>
                   <b>传统民居</b>
-                  <span>{HOUSE_BY_KEY.get(selected.house)?.name ?? '—'}</span>
+                  <span>{selectedDwelling ? DWELLING_BY_KEY.get(selectedDwelling)?.name ?? '—' : '—'}</span>
                   <b>人口</b>
                   <span>
                     {ETHNIC_POP_SORTED.find((item) => item.name === selected.name)?.popWan ?? '—'} 万人（七普）

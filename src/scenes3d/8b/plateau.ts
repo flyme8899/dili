@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   DEFAULT_CAM,
   addWorldLights,
@@ -20,6 +20,7 @@ import {
   poseAt,
   strOf,
   tagLonLat,
+  xzToLonLat,
 } from './_helpersC';
 
 export interface PlateauState extends BaseLab3DState {
@@ -30,22 +31,18 @@ export interface PlateauState extends BaseLab3DState {
   solarTilt?: number;
 }
 
+/** 青藏铁路西宁—拉萨（与 2D `QINGHAI_TIBET_RAIL` 一致） */
 const RAIL_PATH: ReadonlyArray<readonly [number, number]> = [
-  [94, 36],
-  [96, 35],
-  [98, 34],
-  [100, 33],
-  [101.5, 32],
-  [103, 31.5],
-  [104.5, 31],
-  [106, 30.5],
-  [108, 30.2],
-  [110.5, 30],
-  [112, 30],
-  [114, 30.5],
-  [116, 31],
-  [118.8, 32],
-  [121.5, 31.2],
+  [101.8, 36.6],
+  [99.5, 36.9],
+  [97.4, 37.3],
+  [95.8, 37],
+  [94.9, 36.4],
+  [93.3, 35.3],
+  [92.1, 34.2],
+  [91.1, 31.6],
+  [90.6, 30.3],
+  [91.1, 29.7],
 ];
 
 const SOURCES: ReadonlyArray<{ name: string; lon: number; lat: number }> = [
@@ -79,7 +76,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<PlateauSta
   mapRoot.add(snowCap);
 
   const rail = buildLonLatTube(
-    RAIL_PATH.filter(([lon]) => lon > 91 && lon < 122),
+    RAIL_PATH,
     terrain.sampleY,
     { color: '#6a5040', radius: 0.032, emissive: '#3a2818', emissiveIntensity: 0.2 },
     0.1,
@@ -216,7 +213,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<PlateauSta
       sunOrb.position.set(Math.cos(sunAngle) * r, Math.max(0.15, Math.sin(sunAngle) * r + 0.5), 1.5);
       sunLight.position.copy(sunOrb.position);
       sunLight.intensity = mode === 'lhasaDay' ? 0.6 + Math.max(0, Math.sin(sunAngle)) * 2.2 : 0;
-      const tempSwing = 8 * Math.sin(((hour - 14) / 24) * Math.PI * 2);
+      const tempSwing = 8 * Math.cos(((hour - 14) / 24) * Math.PI * 2);
       (valleyGround.material as THREE.MeshStandardMaterial).color.setRGB(
         0.42 + tempSwing * 0.01,
         0.48 + tempSwing * 0.015,
@@ -260,16 +257,22 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<PlateauSta
       tagLonLat(helper, 'qz', '青藏高原', 92, 33, terrain.sampleY, { key: '#e8f0f8', op: alpha }, 0.5);
       tagLonLat(helper, 'ev', '珠穆朗玛', 86.9, 27.9, terrain.sampleY, { op: alpha * 0.9 }, 0.6);
     },
-    pick(_ray, state, engine: LabEngine3DBridge<PlateauState>) {
-      const mode = strOf(state, 'sceneMode', 'plateauMap');
-      if (mode === 'plateauMap') engine.patchState?.({ sceneMode: 'lhasaDay' });
-      else if (mode === 'lhasaDay') engine.patchState?.({ sceneMode: 'villageSolar' });
-      else engine.patchState?.({ sceneMode: 'plateauMap' });
+    pick(raycaster, state, engine: LabEngine3DBridge<PlateauState>) {
+      const mode = resolveMode(state);
+      if (mode !== 'plateauMap') {
+        engine.pickAt3d?.(0, 0, 'plateau');
+        return;
+      }
+      const hit = raycaster.intersectObject(terrain.mesh, false)[0];
+      if (!hit) return;
+      const { lon, lat } = xzToLonLat(hit.point.x, hit.point.z);
+      engine.pickAt3d?.(lon, lat, 'plateau');
     },
     hover() {
       return true;
     },
     dispose() {
+      releaseWorldResources(scene);
       terrain.dispose();
       disposeObject3D(mapRoot);
       disposeObject3D(lhasaRoot);

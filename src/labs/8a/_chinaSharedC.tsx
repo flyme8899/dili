@@ -67,12 +67,12 @@ const closeRing = (ring: readonly LonLat[]): number[][] => {
 
 const chinaFeature = {
   type: 'MultiPolygon' as const,
-  coordinates: [closeRing(CHINA_MAINLAND), ...CHINA_ISLANDS.map(closeRing)],
+  coordinates: [[closeRing(CHINA_MAINLAND)], ...CHINA_ISLANDS.map((ring) => [closeRing(ring)])],
 };
 
 const neighborFeature = {
   type: 'MultiPolygon' as const,
-  coordinates: NEIGHBOR_LAND.map(closeRing),
+  coordinates: NEIGHBOR_LAND.map((ring) => [closeRing(ring)]),
 };
 
 /* ───────────────────────── 投影 ───────────────────────── */
@@ -109,14 +109,19 @@ export function createChinaProjection(width = VIEW_W, height = VIEW_H): ChinaPro
       ],
       chinaFeature as never,
     );
+  const scale = projection.scale();
+  const translate = projection.translate();
+  if (!Number.isFinite(scale) || !Number.isFinite(translate[0]) || !Number.isFinite(translate[1])) {
+    projection.scale(1).translate([(frame.x0 + frame.x1) / 2, (frame.y0 + frame.y1) / 2]);
+  }
   const path = geoPath(projection);
   const xy = (lon: number, lat: number): readonly [number, number] => {
     const p = projection([lon, lat]);
-    return p ? ([p[0], p[1]] as const) : ([0, 0] as const);
+    return p && Number.isFinite(p[0]) && Number.isFinite(p[1]) ? ([p[0], p[1]] as const) : ([0, 0] as const);
   };
   const lonlat = (x: number, y: number): LonLat => {
     const p = projection.invert?.([x, y]);
-    return p ? [round1(p[0]), round1(p[1])] : [104, 35];
+    return p && Number.isFinite(p[0]) && Number.isFinite(p[1]) ? [round1(p[0]), round1(p[1])] : [104, 35];
   };
   const line = (pts: readonly LonLat[]): string =>
     pts
@@ -137,7 +142,7 @@ export function createChinaProjection(width = VIEW_W, height = VIEW_H): ChinaPro
     lonlat,
     line,
     mainlandPath: path(chinaFeature as never) ?? '',
-    islandsPath: path({ type: 'MultiPolygon', coordinates: CHINA_ISLANDS.map(closeRing) } as never) ?? '',
+    islandsPath: path({ type: 'MultiPolygon', coordinates: CHINA_ISLANDS.map((ring) => [closeRing(ring)]) } as never) ?? '',
     neighborPath: path(neighborFeature as never) ?? '',
     graticulePath: path(graticule as never) ?? '',
     frame,
@@ -210,32 +215,38 @@ export function ChinaStage({
   };
 
   return (
-    <div className={`cn8-stage${paused ? ' is-paused' : ''}${className ? ` ${className}` : ''}`}>
+    <div className={`cn8c-stage${paused ? ' is-paused' : ''}${className ? ` ${className}` : ''}`}>
       <svg
-        className="cn8-svg"
+        className="cn8c-svg"
         viewBox={`0 0 ${proj.width} ${proj.height}`}
         role="img"
         aria-label="中国地图"
         onPointerDown={handlePointerDown}
       >
         <defs>
-          <linearGradient id="cn8-sea" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id="cn8c-sea" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor={seaTint} />
             <stop offset="1" stopColor={SEA_DEEP} />
           </linearGradient>
-          <filter id="cn8-soft" x="-10%" y="-10%" width="120%" height="120%">
+          <filter id="cn8c-soft" x="-10%" y="-10%" width="120%" height="120%">
             <feGaussianBlur stdDeviation="2.4" />
           </filter>
+          <clipPath id="cn8c-stage-clip">
+            <rect x="0" y="0" width={proj.width} height={proj.height} rx="6" />
+          </clipPath>
         </defs>
-        <rect x="0" y="0" width={proj.width} height={proj.height} fill="url(#cn8-sea)" />
-        <path d={proj.neighborPath} fill={NEIGHBOR} stroke="#d8cdb6" strokeWidth="0.6" />
-        {showGraticule ? (
-          <path d={proj.graticulePath} fill="none" stroke="#8aa8b8" strokeWidth="0.5" strokeDasharray="3 5" opacity="0.55" />
-        ) : null}
-        <path d={proj.mainlandPath} fill={landTint} stroke="#6f6150" strokeWidth="1.1" strokeLinejoin="round" />
-        <path d={proj.islandsPath} fill={landTint} stroke="#6f6150" strokeWidth="0.9" strokeLinejoin="round" />
-        {children}
-        {showInset ? <SouthChinaSeaInset proj={proj} /> : null}
+        <g clipPath="url(#cn8c-stage-clip)">
+          <rect x="0" y="0" width={proj.width} height={proj.height} fill="url(#cn8c-sea)" />
+          <path d={proj.neighborPath} fill={NEIGHBOR} stroke="#d8cdb6" strokeWidth="0.6" />
+          {showGraticule ? (
+            <path d={proj.graticulePath} fill="none" stroke="#8aa8b8" strokeWidth="0.5" strokeDasharray="3 5" opacity="0.55" />
+          ) : null}
+          <path d={proj.mainlandPath} fill={landTint} stroke="#6f6150" strokeWidth="1.1" strokeLinejoin="round" />
+          <path d={proj.islandsPath} fill={landTint} stroke="#6f6150" strokeWidth="0.9" strokeLinejoin="round" />
+          {/* 附图放在教学图层之前，避免铁路/航线/台风路径被小图遮挡 */}
+          {showInset ? <SouthChinaSeaInset proj={proj} /> : null}
+          {children}
+        </g>
         <Compass x={proj.frame.x1 - 26} y={proj.frame.y0 + 26} />
       </svg>
     </div>
@@ -261,7 +272,7 @@ export function SouthChinaSeaInset({ proj }: { proj: ChinaProjection }) {
         ],
       ],
     };
-    return geoConicEqualArea()
+    const insetProjection = geoConicEqualArea()
       .rotate([-114, 0])
       .parallels([8, 18])
       .fitExtent(
@@ -271,21 +282,29 @@ export function SouthChinaSeaInset({ proj }: { proj: ChinaProjection }) {
         ],
         box as never,
       );
+    if (
+      !Number.isFinite(insetProjection.scale()) ||
+      !Number.isFinite(insetProjection.translate()[0]) ||
+      !Number.isFinite(insetProjection.translate()[1])
+    ) {
+      insetProjection.scale(1).translate([x + insetW / 2, y + insetH / 2]);
+    }
+    return insetProjection;
   }, [x, y]);
   const path = useMemo(() => geoPath(insetProjection), [insetProjection]);
   const china = useMemo(() => path(chinaFeature as never) ?? '', [path]);
   const neighbor = useMemo(() => path(neighborFeature as never) ?? '', [path]);
   const pt = (lon: number, lat: number): readonly [number, number] => {
     const p = insetProjection([lon, lat]);
-    return p ? ([p[0], p[1]] as const) : ([x, y] as const);
+    return p && Number.isFinite(p[0]) && Number.isFinite(p[1]) ? ([p[0], p[1]] as const) : ([x, y] as const);
   };
   return (
-    <g className="cn8-inset">
-      <clipPath id="cn8-inset-clip">
+    <g className="cn8c-inset">
+      <clipPath id="cn8c-inset-clip">
         <rect x={x} y={y} width={insetW} height={insetH} rx="6" />
       </clipPath>
       <rect x={x} y={y} width={insetW} height={insetH} rx="6" fill="#d6e6ec" stroke="#6f6150" strokeWidth="1" />
-      <g clipPath="url(#cn8-inset-clip)">
+      <g clipPath="url(#cn8c-inset-clip)">
         <path d={neighbor} fill={NEIGHBOR} stroke="#d8cdb6" strokeWidth="0.5" />
         <path d={china} fill={LAND} stroke="#6f6150" strokeWidth="0.8" />
         {NINE_DASH_LINE.map(([a, b], index) => {
@@ -326,7 +345,7 @@ export function SouthChinaSeaInset({ proj }: { proj: ChinaProjection }) {
 
 export function Compass({ x, y }: { x: number; y: number }) {
   return (
-    <g className="cn8-compass" transform={`translate(${x}, ${y})`}>
+    <g className="cn8c-compass" transform={`translate(${x}, ${y})`}>
       <circle r="13" fill={SURFACE} stroke={SOFT} strokeWidth="0.8" opacity="0.9" />
       <path d="M0,-10 L3.4,2 L0,-0.6 L-3.4,2 Z" fill={RED} />
       <path d="M0,10 L3.4,-2 L0,0.6 L-3.4,-2 Z" fill={SOFT} opacity="0.7" />
@@ -367,7 +386,7 @@ export function MapLine({ proj, path, color, width = 2, dash, flow, opacity = 1,
         strokeLinejoin="round"
         strokeDasharray={dash}
         opacity={opacity}
-        className={flow ? 'cn8-flow' : undefined}
+        className={flow ? 'cn8c-flow' : undefined}
       />
     </g>
   );
@@ -400,7 +419,7 @@ export function FlowDots({
     const [x, y] = proj.xy(lon, lat);
     dots.push(<circle key={i} cx={x} cy={y} r={r} fill={color} stroke={stroke} strokeWidth="1" opacity={opacity} />);
   }
-  return <g className="cn8-dots">{dots}</g>;
+  return <g className="cn8c-dots">{dots}</g>;
 }
 
 export interface MapLabelProps {
@@ -419,7 +438,7 @@ export interface MapLabelProps {
 
 export function MapLabel({ x, y, text, color = INK, size = 11, anchor = 'start', dot, dx = 0, dy = 0, weight = 500, opacity = 1 }: MapLabelProps) {
   return (
-    <g className="cn8-label" transform={`translate(${x + dx}, ${y + dy})`} opacity={opacity}>
+    <g className="cn8c-label" transform={`translate(${x + dx}, ${y + dy})`} opacity={opacity}>
       {dot ? <circle cx={0} cy={-size * 0.32} r={Math.max(2, size * 0.22)} fill={dot} stroke="#fff" strokeWidth="0.6" /> : null}
       <text
         x={dot ? size * 0.45 : 0}
@@ -509,8 +528,8 @@ export function TyphoonVortex({
   };
   return (
     <g transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)})`}>
-      <circle r={radius * 1.05} fill="#ffffff" opacity={0.18 + strength * 0.14} filter="url(#cn8-soft)" />
-      <g className={spin ? 'cn8-rot' : undefined}>
+      <circle r={radius * 1.05} fill="#ffffff" opacity={0.18 + strength * 0.14} filter="url(#cn8c-soft)" />
+      <g className={spin ? 'cn8c-rot' : undefined}>
         {arms.map((index) => (
           <path
             key={index}
@@ -566,16 +585,16 @@ export function BarList({
 }) {
   const top = max ?? Math.max(...data.map((d) => d.value), 1);
   return (
-    <div className="cn8-bars">
+    <div className="cn8c-bars">
       {data.map((item) => (
         <button
           key={item.key}
           type="button"
-          className={`cn8-bar${highlight === item.key ? ' on' : ''}`}
+          className={`cn8c-bar${highlight === item.key ? ' on' : ''}`}
           onClick={onSelect ? () => onSelect(item.key) : undefined}
           disabled={!onSelect}
         >
-          <span className="cn8-bar-name">{item.label}</span>
+          <span className="cn8c-bar-name">{item.label}</span>
           <i style={{ width: `${Math.max(2, (item.value / top) * 100)}%`, background: item.color ?? BLUE }} />
           <b>
             {item.value}
@@ -617,7 +636,7 @@ export function SparkChart({
   const points = data.map((item, index) => [pad + index * stepX, yOf(item.value)] as const);
   const d = points.map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
   return (
-    <svg className="cn8-spark" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="统计图">
+    <svg className="cn8c-spark" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="统计图">
       <line x1={pad} y1={height - pad} x2={width - pad} y2={height - pad} stroke={SOFT} strokeWidth="0.8" />
       {type === 'line' ? <path d={d} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" /> : null}
       {data.map((item, index) => {
@@ -750,8 +769,8 @@ export function ChinaLabFrame({
 
 export function NoteBox({ title, children, tone }: { title?: string; children: ReactNode; tone?: 'info' | 'warn' | 'ok' }) {
   return (
-    <div className={`cn8-note${tone ? ` ${tone}` : ''}`}>
-      {title ? <b>{title}</b> : null}
+    <div className={`cn8c-note${tone ? ` ${tone}` : ''}`}>
+      {title ? <b className="cn8c-note-title">{title}</b> : null}
       {children}
     </div>
   );
@@ -759,7 +778,7 @@ export function NoteBox({ title, children, tone }: { title?: string; children: R
 
 export function KeyValue({ items }: { items: readonly (readonly [string, string])[] }) {
   return (
-    <dl className="cn8-kv">
+    <dl className="cn8c-kv">
       {items.map(([key, value]) => (
         <div key={key}>
           <dt>{key}</dt>
@@ -772,47 +791,48 @@ export function KeyValue({ items }: { items: readonly (readonly [string, string]
 
 /* ───────────────────────── 样式 ───────────────────────── */
 
-const STYLE_ID = 'cn8-shared-style';
+const STYLE_ID = 'cn8c-shared-style';
 const CSS = `
-.cn8-stage { position: relative; width: 100%; }
-.cn8-svg { display: block; width: 100%; height: auto; touch-action: manipulation; user-select: none; }
-.cn8-stage.is-paused .cn8-svg * { animation-play-state: paused !important; }
-.cn8-flow { stroke-dasharray: 9 7; animation: cn8-dash 1.1s linear infinite; }
-@keyframes cn8-dash { to { stroke-dashoffset: -16; } }
-.cn8-rot { animation: cn8-rot 5.5s linear infinite; transform-box: fill-box; transform-origin: center; }
-@keyframes cn8-rot { to { transform: rotate(360deg); } }
-.cn8-pulse { animation: cn8-pulse 2.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
-@keyframes cn8-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.9; } }
-.cn8-bars { display: grid; gap: 5px; }
-.cn8-bar { display: grid; grid-template-columns: 76px 1fr 62px; align-items: center; gap: 8px; width: 100%; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-.cn8-bar:disabled { cursor: default; opacity: 1; color: inherit; }
-.cn8-bar.on { border-color: var(--blue, #2b67a3); background: rgba(43, 103, 163, 0.08); }
-.cn8-bar-name { font-size: 12px; }
-.cn8-bar i { display: block; height: 9px; border-radius: 5px; min-width: 3px; }
-.cn8-bar b { font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
-.cn8-bar small { grid-column: 1 / -1; font-size: 11px; color: var(--soft, #6f6150); }
-.cn8-spark { display: block; width: 100%; height: auto; }
-.cn8-note { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: rgba(43, 103, 163, 0.07); border-left: 3px solid var(--blue, #2b67a3); font-size: 12.5px; line-height: 1.6; }
-.cn8-note.warn { background: rgba(178, 58, 56, 0.08); border-left-color: var(--red, #b23a38); }
-.cn8-note.ok { background: rgba(61, 122, 79, 0.08); border-left-color: var(--green, #3d7a4f); }
-.cn8-note b { display: block; margin-bottom: 2px; }
-.cn8-kv { display: grid; gap: 4px; margin: 8px 0; }
-.cn8-kv > div { display: grid; grid-template-columns: 96px 1fr; gap: 8px; font-size: 12.5px; }
-.cn8-kv dt { color: var(--soft, #6f6150); }
-.cn8-kv dd { margin: 0; }
-.cn8-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; margin: 0 6px 6px 0; border: 1px solid var(--line, #8a7c68); border-radius: 999px; background: var(--surface, #fffdf6); font: inherit; font-size: 12.5px; color: var(--ink, #2f261e); cursor: grab; touch-action: none; }
-.cn8-chip i { width: 9px; height: 9px; border-radius: 50%; background: var(--chip, #2b67a3); }
-.cn8-chip.on { border-color: var(--blue, #2b67a3); box-shadow: 0 0 0 2px rgba(43, 103, 163, 0.18); }
-.cn8-chip.sel { border-style: dashed; }
-.cn8-pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
-.cn8-pill { padding: 4px 10px; border: 1px solid var(--line, #8a7c68); border-radius: 999px; background: var(--surface, #fffdf6); font: inherit; font-size: 12px; color: var(--ink, #2f261e); cursor: pointer; }
-.cn8-pill.on { background: var(--blue, #2b67a3); border-color: var(--blue, #2b67a3); color: #fff; }
-.cn8-card { padding: 8px 10px; border: 1px solid rgba(138, 124, 104, 0.35); border-radius: 8px; background: var(--surface, #fffdf6); font-size: 12.5px; line-height: 1.6; }
-.cn8-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.cn8-mono { font-variant-numeric: tabular-nums; }
-.cn8-hint { font-size: 11.5px; color: var(--soft, #6f6150); }
-.cn8-zone { cursor: pointer; }
-.cn8-zone:hover rect { stroke-width: 2; }
+.cn8c-stage { position: relative; width: 100%; overflow: hidden; }
+.cn8c-svg { display: block; width: 100%; height: auto; overflow: hidden; touch-action: manipulation; user-select: none; }
+.cn8c-stage.is-paused .cn8c-svg * { animation-play-state: paused !important; }
+.cn8c-flow { stroke-dasharray: 9 7; animation: cn8c-dash 1.1s linear infinite; }
+@keyframes cn8c-dash { to { stroke-dashoffset: -16; } }
+.cn8c-rot { animation: cn8c-rot 5.5s linear infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes cn8c-rot { to { transform: rotate(-360deg); } }
+.cn8c-pulse { animation: cn8c-pulse 2.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes cn8c-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.9; } }
+.cn8c-bars { display: grid; gap: 5px; }
+.cn8c-bar { display: grid; grid-template-columns: 76px 1fr 62px; align-items: center; gap: 8px; width: 100%; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.cn8c-bar:disabled { cursor: default; opacity: 1; color: inherit; }
+.cn8c-bar.on { border-color: var(--blue, #2b67a3); background: rgba(43, 103, 163, 0.08); }
+.cn8c-bar-name { font-size: 12px; }
+.cn8c-bar i { display: block; height: 9px; border-radius: 5px; min-width: 3px; }
+.cn8c-bar b { font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.cn8c-bar small { grid-column: 1 / -1; font-size: 11px; color: var(--soft, #6f6150); }
+.cn8c-spark { display: block; width: 100%; height: auto; }
+.cn8c-note { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: rgba(43, 103, 163, 0.07); border-left: 3px solid var(--blue, #2b67a3); font-size: 12.5px; line-height: 1.6; }
+.cn8c-note.warn { background: rgba(178, 58, 56, 0.08); border-left-color: var(--red, #b23a38); }
+.cn8c-note.ok { background: rgba(61, 122, 79, 0.08); border-left-color: var(--green, #3d7a4f); }
+.cn8c-note > .cn8c-note-title { display: block; margin-bottom: 2px; }
+.cn8c-kv { display: grid; gap: 4px; margin: 8px 0; }
+.cn8c-kv > div { display: grid; grid-template-columns: 96px 1fr; gap: 8px; font-size: 12.5px; }
+.cn8c-kv dt { color: var(--soft, #6f6150); }
+.cn8c-kv dd { margin: 0; }
+.cn8c-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; margin: 0 6px 6px 0; border: 1px solid var(--line, #8a7c68); border-radius: 999px; background: var(--surface, #fffdf6); font: inherit; font-size: 12.5px; color: var(--ink, #2f261e); cursor: grab; touch-action: none; }
+.cn8c-chip i { width: 9px; height: 9px; border-radius: 50%; background: var(--chip, #2b67a3); }
+.cn8c-chip.on { border-color: var(--blue, #2b67a3); box-shadow: 0 0 0 2px rgba(43, 103, 163, 0.18); }
+.cn8c-chip.sel { border-style: dashed; }
+.cn8c-pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.cn8c-pill { padding: 4px 10px; border: 1px solid var(--line, #8a7c68); border-radius: 999px; background: var(--surface, #fffdf6); font: inherit; font-size: 12px; color: var(--ink, #2f261e); cursor: pointer; }
+.cn8c-pill.on { background: var(--blue, #2b67a3); border-color: var(--blue, #2b67a3); color: #fff; }
+.cn8c-card { padding: 8px 10px; border: 1px solid rgba(138, 124, 104, 0.35); border-radius: 8px; background: var(--surface, #fffdf6); font-size: 12.5px; line-height: 1.6; }
+.cn8c-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cn8c-mono { font-variant-numeric: tabular-nums; }
+.cn8c-hint { font-size: 11.5px; color: var(--soft, #6f6150); }
+.cn8c-zone { cursor: pointer; }
+.cn8c-zone:hover rect { stroke-width: 2; }
+@media (max-width:760px){.cn8c-grid2 { grid-template-columns: 1fr; }}
 `;
 
 export function Cn8Styles() {

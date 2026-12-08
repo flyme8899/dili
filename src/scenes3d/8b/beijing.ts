@@ -3,13 +3,14 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   DEFAULT_CAM,
   addWorldLights,
   buildChinaTerrain,
   buildLonLatTube,
   boolOf,
+  clamp,
   disposeObject3D,
   isDarkTheme,
   lonLatToXZ,
@@ -75,24 +76,24 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<BeijingSta
   cityRoot.add(city);
 
   const pal = new THREE.Mesh(
-    new THREE.BoxGeometry(5.5, 0.1, 4.2),
+    new THREE.BoxGeometry(5.6, 0.1, 4.0),
     new THREE.MeshStandardMaterial({ color: '#e8dcc8', roughness: 0.92 }),
   );
   pal.position.y = 0.05;
   city.add(pal);
 
   const southExt = new THREE.Mesh(
-    new THREE.BoxGeometry(2.2, 0.1, 2.6),
+    new THREE.BoxGeometry(4.2, 0.1, 2.8),
     new THREE.MeshStandardMaterial({ color: '#e0d4c0', roughness: 0.92 }),
   );
-  southExt.position.set(0.6, 0.05, 3.0);
+  southExt.position.set(0.1, 0.05, 3.1);
   city.add(southExt);
 
   const axisLine = new THREE.Mesh(
-    new THREE.BoxGeometry(0.08, 0.02, 7.8),
+    new THREE.BoxGeometry(0.08, 0.02, 6.8),
     new THREE.MeshStandardMaterial({ color: '#d8a840', emissive: '#c89828', emissiveIntensity: 0.6 }),
   );
-  axisLine.position.set(0, 0.12, 0.8);
+  axisLine.position.set(-0.1, 0.12, 2.8);
   city.add(axisLine);
 
   const landmarks: THREE.Mesh[] = [];
@@ -103,7 +104,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<BeijingSta
       emissiveIntensity: 0.12,
     });
     const t = (lm.lat - 39.87) / (39.94 - 39.87);
-    b.position.set(-0.1, 0, 6.2 - t * 6.8);
+    b.position.set(-0.1, 0, -0.6 + t * 6.8);
     b.userData.landmarkKey = lm.key;
     city.add(b);
     landmarks.push(b);
@@ -121,7 +122,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<BeijingSta
     new THREE.SphereGeometry(0.12, 12, 10),
     new THREE.MeshStandardMaterial({ color: '#f0e040', emissive: '#e0c020', emissiveIntensity: 0.85 }),
   );
-  walker.position.set(-0.1, 0.25, 6.2);
+  walker.position.set(-0.1, 0.25, -0.6);
   city.add(walker);
 
   let themeDark = isDarkTheme();
@@ -166,7 +167,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<BeijingSta
       ring2.visible = boolOf(state, 'ringRoadLayer', true);
 
       axisT = Math.max(0, Math.min(1, numOf(state, 'axisProgress', 0)));
-      walker.position.z = 6.2 - axisT * 6.8;
+      walker.position.z = -0.6 + axisT * 6.8;
       const litCount = Math.floor(axisT * AXIS_LANDMARKS.length);
       const selected = strOf(state, 'selectedLandmark', '');
       for (let i = 0; i < landmarks.length; i += 1) {
@@ -204,16 +205,34 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<BeijingSta
 
     pick(raycaster, state, engine: LabEngine3DBridge<BeijingState>) {
       if (resolveMode(state) === 'terrain') return;
-      const hit = raycaster.intersectObjects(landmarks, false)[0];
+      const hit = raycaster.intersectObjects([...landmarks, axisLine], false)[0];
       if (!hit) return;
       const key = String((hit.object as THREE.Mesh).userData.landmarkKey ?? '');
-      if (key) engine.patchState?.({ selectedLandmark: key });
+      if (key) {
+        const lm = AXIS_LANDMARKS.find((l) => l.key === key);
+        if (lm) {
+          const t = clamp((lm.lat - 39.87) / (39.94 - 39.87), 0, 1);
+          engine.patchState?.({ selectedLandmark: key, axisProgress: t });
+          engine.pickAt3d?.(lm.lon, lm.lat, key);
+        }
+        return;
+      }
+      const local = hit.point.clone();
+      city.worldToLocal(local);
+      const t = clamp((local.z + 0.6) / 6.8, 0, 1);
+      const lat = 39.87 + t * (39.94 - 39.87);
+      const near = AXIS_LANDMARKS.reduce((best, item) =>
+        Math.abs(item.lat - lat) < Math.abs(best.lat - lat) ? item : best,
+      );
+      engine.patchState?.({ axisProgress: t, selectedLandmark: near.key });
+      engine.pickAt3d?.(116.397, lat, near.key);
     },
 
     dispose() {
       terrain.dispose();
       disposeObject3D(terrainDecor);
       disposeObject3D(cityRoot);
+      releaseWorldResources(scene);
     },
   };
 

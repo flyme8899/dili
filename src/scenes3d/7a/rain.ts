@@ -498,7 +498,33 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
   const cloudWhite = new THREE.Color('#ffffff');
   const cloudGray = new THREE.Color('#8e99a4');
 
+  /**
+   * 视角按钮 → 场景模式的显式锁定（同 /altitude）：
+   * initialExtra 始终带 viewMode（默认 'global'），若让它优先，
+   * 「看山地地形雨」视角按钮在非第 3 步就永远切不动。
+   */
+  let viewModeLock: 'orographic' | 'global' | null = null;
+  let lockViewSeq: number | undefined;
+  let lockViewMode: string | undefined;
+  const syncViewModeLock = (state: RainState): void => {
+    const viewMode = strOf(state, 'viewMode', '') || strOf(state, 'sceneMode', '');
+    if (viewMode !== lockViewMode) {
+      lockViewMode = viewMode;
+      viewModeLock = null;
+    }
+    if (state.viewSeq !== lockViewSeq) {
+      lockViewSeq = state.viewSeq;
+      const view = state.view;
+      viewModeLock = view === 'orographic' || view === 'global' ? view : null;
+    }
+  };
+  /** 本地动画时钟：play 打开时全速推进（降雨 / 水汽抬升），关闭时降为慢速漂移，避免“死开关” */
+  let animTime = 0;
+
   const modeOf = (state: RainState): 'orographic' | 'global' => {
+    syncViewModeLock(state);
+    // 用户显式点视角按钮（viewSeq 递增）指定了模式 → 优先于 initialExtra 里的默认 viewMode（审计 P0-5）
+    if (viewModeLock) return viewModeLock;
     const explicit = strOf(state, 'viewMode', '') || strOf(state, 'sceneMode', '');
     if (explicit === 'orographic' || explicit === 'global') return explicit;
     if (state.view === 'orographic') return 'orographic';
@@ -582,7 +608,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
     cam: { fov: 30, near: 0.5, far: 800, dist: [7, 44], el: [-6, 88], az: [-180, 180], pan: 9 },
     poseKey: (state) => `${modeOf(state)}|${state.view}`,
     pose: (state) => poseFor(state),
-    update(state, dt, elapsed) {
+    update(state, dt) {
       const nowDark = isDark();
       if (nowDark !== themeDark) {
         themeDark = nowDark;
@@ -595,10 +621,14 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       const mode = modeOf(state);
       sandbox.visible = mode === 'orographic';
       globe.visible = mode === 'global';
+      const playing = boolOf(state, 'play', false);
+      animTime += dt * (playing ? 1 : 0.2);
 
       if (mode === 'global') {
-        if (boolOf(state, 'spin', false)) {
-          spinAngle += dt * 0.25;
+        // play 打开时地球缓转（spin 开关仍可独立叠加）
+        const spin = boolOf(state, 'spin', false);
+        if (spin || playing) {
+          spinAngle += dt * 0.25 * (spin ? 1 : 0.6);
           globe.rotation.y = spinAngle;
         }
         return;
@@ -631,7 +661,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
           const x = lerp(COAST_X + 0.2, PEAK_X - 0.2, t);
           const z = rainSeeds[index * 3 + 1];
           const speed = rainSeeds[index * 3 + 2];
-          const fall = (t * 7.3 + elapsed * speed * 1.5) % 1;
+          const fall = (t * 7.3 + animTime * speed * 1.5) % 1;
           const ground = terrainY(x, z, mountainH);
           const y = lerp(cloudY - 0.3, ground, fall);
           const offset = index * 6;
@@ -650,7 +680,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
         const phase = vaporSeeds[index * 3];
         const z = vaporSeeds[index * 3 + 1];
         const speed = vaporSeeds[index * 3 + 2];
-        const t = (phase + elapsed * speed * 0.09) % 1;
+        const t = (phase + animTime * speed * 0.09) % 1;
         const x = lerp(X0 + 0.4, X1 - 0.4, t);
         const ground = Math.max(terrainY(x, z, mountainH), SEA_Y);
         const lift = 0.45 + 1.25 * Math.sin(Math.PI * clamp((x - COAST_X) / (X1 - COAST_X), 0, 1));
@@ -674,7 +704,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       const ground = Math.max(terrainY(px, 0, mountainH), SEA_Y);
       const lift = 0.5 + 1.25 * Math.sin(Math.PI * clamp((px - COAST_X) / (X1 - COAST_X), 0, 1));
       parcel.position.set(px, ground + lift, 0);
-      parcel.rotation.y = Math.sin(elapsed * 0.8) * 0.2;
+      parcel.rotation.y = Math.sin(animTime * 0.8) * 0.2;
     },
     labels(helper: World3DLabelHelper, state: RainState, alpha: number) {
       const mode = modeOf(state);

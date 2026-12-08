@@ -103,17 +103,20 @@ interface CityDef {
   aqi: number;
   symbol: string;
   wind: string;
+  todayHigh: number;
+  todayLow: number;
+  todayRain: number;
 }
 
 const CITIES: readonly CityDef[] = [
-  { name: '北京', lon: 116.4, lat: 39.9, temp: 12.9, rain: 572, aqi: 58, symbol: 'cloudy', wind: '西北风 3 级' },
-  { name: '上海', lon: 121.5, lat: 31.2, temp: 16.6, rain: 1170, aqi: 42, symbol: 'shower', wind: '东南风 2 级' },
-  { name: '广州', lon: 113.3, lat: 23.1, temp: 22.3, rain: 1736, aqi: 35, symbol: 'thunder', wind: '南风 3 级' },
-  { name: '成都', lon: 104.1, lat: 30.7, temp: 16.4, rain: 918, aqi: 67, symbol: 'overcast', wind: '东北风 1 级' },
-  { name: '西安', lon: 108.9, lat: 34.3, temp: 14.6, rain: 573, aqi: 82, symbol: 'haze', wind: '东风 2 级' },
-  { name: '哈尔滨', lon: 126.6, lat: 45.8, temp: 4.9, rain: 530, aqi: 46, symbol: 'snow1', wind: '西北风 4 级' },
-  { name: '乌鲁木齐', lon: 87.6, lat: 43.8, temp: 7.3, rain: 294, aqi: 73, symbol: 'sun', wind: '西风 3 级' },
-  { name: '东京', lon: 139.7, lat: 35.7, temp: 15.4, rain: 1530, aqi: 28, symbol: 'rain1', wind: '东南风 2 级' },
+  { name: '北京', lon: 116.4, lat: 39.9, temp: 12.9, rain: 572, aqi: 58, symbol: 'cloudy', wind: '西北风 3 级', todayHigh: 24, todayLow: 12, todayRain: 20 },
+  { name: '上海', lon: 121.5, lat: 31.2, temp: 16.6, rain: 1170, aqi: 42, symbol: 'shower', wind: '东南风 2 级', todayHigh: 26, todayLow: 18, todayRain: 60 },
+  { name: '广州', lon: 113.3, lat: 23.1, temp: 22.3, rain: 1736, aqi: 35, symbol: 'thunder', wind: '南风 3 级', todayHigh: 30, todayLow: 23, todayRain: 75 },
+  { name: '成都', lon: 104.1, lat: 30.7, temp: 16.4, rain: 918, aqi: 67, symbol: 'overcast', wind: '东北风 1 级', todayHigh: 25, todayLow: 17, todayRain: 30 },
+  { name: '西安', lon: 108.9, lat: 34.3, temp: 14.6, rain: 573, aqi: 82, symbol: 'haze', wind: '东风 2 级', todayHigh: 23, todayLow: 11, todayRain: 10 },
+  { name: '哈尔滨', lon: 126.6, lat: 45.8, temp: 4.9, rain: 530, aqi: 46, symbol: 'snow1', wind: '西北风 4 级', todayHigh: 8, todayLow: -2, todayRain: 40 },
+  { name: '乌鲁木齐', lon: 87.6, lat: 43.8, temp: 7.3, rain: 294, aqi: 73, symbol: 'sun', wind: '西风 3 级', todayHigh: 26, todayLow: 14, todayRain: 5 },
+  { name: '东京', lon: 139.7, lat: 35.7, temp: 15.4, rain: 1530, aqi: 28, symbol: 'rain1', wind: '东南风 2 级', todayHigh: 19, todayLow: 13, todayRain: 70 },
 ];
 
 const CLOUD_SWIRLS = [
@@ -459,8 +462,9 @@ function ClimateCompare({
   picked: Record<number, 'weather' | 'climate'>;
   onPick: (index: number, value: 'weather' | 'climate') => void;
 }) {
-  const curve = [14, 12, 16, 21, 25, 28, 30, 29, 26, 21, 17, 14];
-  const rain = [5, 8, 12, 30, 45, 78, 185, 160, 62, 28, 12, 4];
+  const daily = [8, 7, 7, 7, 8, 9, 11, 13, 16, 19, 22, 24, 25, 26, 26, 25, 24, 22, 20, 18, 16, 14, 12, 10];
+  const monthlyTemp = [-3.1, -0.3, 6.3, 14.5, 20.3, 24.5, 26.2, 24.9, 20.0, 13.1, 4.7, -1.2];
+  const monthlyRain = [3, 5, 10, 22, 36, 72, 182, 160, 50, 22, 7, 3];
   return (
     <div className="lv-stage wx-stage">
       <svg viewBox="0 0 680 250" className="lv-svg" role="img" aria-label="天气与气候对比">
@@ -488,11 +492,11 @@ function ClimateCompare({
           <text x="16" y="92" fontSize="9" fill={SOFT}>
             24 小时气温（°C）
           </text>
-          {curve.map((value, index) => (
-            <circle key={index} cx={18 + index * 21} cy={142 - (value - 8) * 2.6} r="2.2" fill={RED} />
+          {daily.map((value, index) => (
+            <circle key={index} cx={10 + index * 10.8} cy={142 - (value - 6) * 3.2} r="1.8" fill={RED} />
           ))}
           <polyline
-            points={curve.map((value, index) => `${18 + index * 21},${142 - (value - 8) * 2.6}`).join(' ')}
+            points={daily.map((value, index) => `${10 + index * 10.8},${142 - (value - 6) * 3.2}`).join(' ')}
             fill="none"
             stroke={RED}
             strokeWidth="1.8"
@@ -507,18 +511,18 @@ function ClimateCompare({
         </text>
         <g transform="translate(364, 60)">
           <rect x="0" y="0" width="288" height="150" rx="10" fill="#fffdf6" stroke="#e0d4c2" />
-          {rain.map((value, index) => {
-            const h = (value / 185) * 66;
+          {monthlyRain.map((value, index) => {
+            const h = (value / 182) * 66;
             return <rect key={index} x={20 + index * 21} y={112 - h} width="10" height={h} rx="2" fill={BLUE} opacity="0.75" />;
           })}
           <polyline
-            points={curve.map((value, index) => `${25 + index * 21},${92 - value * 1.4}`).join(' ')}
+            points={monthlyTemp.map((value, index) => `${25 + index * 21},${92 - value * 1.3}`).join(' ')}
             fill="none"
             stroke={RED}
             strokeWidth="1.8"
           />
-          {curve.map((value, index) => (
-            <circle key={index} cx={25 + index * 21} cy={92 - value * 1.4} r="2.1" fill={RED} />
+          {monthlyTemp.map((value, index) => (
+            <circle key={index} cx={25 + index * 21} cy={92 - value * 1.3} r="2.1" fill={RED} />
           ))}
           <line x1="16" y1="114" x2="272" y2="114" stroke={SOFT} strokeWidth="0.7" />
           <text x="16" y="132" fontSize="8" fill={SOFT}>
@@ -606,16 +610,14 @@ function SatelliteStage({
           );
         })}
         <g transform="translate(382, 292)">
-          <rect x="0" y="0" width="256" height="42" rx="8" fill="#fffdf6" stroke="#cdbfa8" />
+          <rect x="0" y="0" width="256" height="54" rx="8" fill="#fffdf6" stroke="#cdbfa8" />
           <text x="10" y="16" fontSize="10" fill={RED}>
-            {city.name} · {symbolName(city.symbol)}
+            {city.name} · 今日预报 · {symbolName(city.symbol)}
           </text>
           <text x="10" y="31" fontSize="8" fill={SOFT}>
-            {city.temp}°C · 年降水 {city.rain} mm · AQI {city.aqi}
+            {city.todayHigh}°C / {city.todayLow}°C · 降水概率 {city.todayRain}% · AQI {city.aqi}
           </text>
-          <text x="170" y="31" fontSize="8" fill={SOFT}>
-            {city.wind}
-          </text>
+          <text x="10" y="42" fontSize="7.5" fill={SOFT}>{city.wind} · 年均温 {city.temp}°C（气候）</text>
         </g>
         <text x="40" y="358" fontSize="8" fill={SOFT}>
           云层数：{Math.round(extra.cloudLayer)} / 6 · 点击城市点切换预报
@@ -629,7 +631,7 @@ function SatelliteStage({
             className={`lv-btn${item.name === city.name ? ' on' : ''}`}
             onClick={() => patch({ selectedCity: item.name })}
           >
-            {item.name} {item.temp}°
+            {item.name} {item.todayHigh}°
           </button>
         ))}
       </div>
@@ -777,14 +779,9 @@ export default function WeatherLab() {
     setSorting({});
   }, []);
   const engineRef = useRef<LessonRuntime['engine'] | null>(null);
-  const onPlay = useCallback((step: number) => {
+  const onPlay = useCallback(() => {
     const current = engineRef.current;
     if (!current) return;
-    if (step === 1) {
-      current.patchState?.({ symbolA: '' });
-      current.togglePlay?.();
-      return;
-    }
     current.togglePlay?.();
   }, []);
 
@@ -897,7 +894,7 @@ export default function WeatherLab() {
               onChange={(value) => patch({ cloudLayer: value })}
             />
             <PresetPills
-              items={CITIES.slice(0, 6).map((item) => ({ key: item.name, label: item.name }))}
+              items={CITIES.map((item) => ({ key: item.name, label: item.name }))}
               active={extra.selectedCity}
               onSelect={(key) => patch({ selectedCity: key })}
             />

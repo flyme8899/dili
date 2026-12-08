@@ -34,10 +34,11 @@ export const LON0 = 70;
 export const LON1 = 140;
 export const LAT0 = 15;
 export const LAT1 = 55;
+const COS_LAT_35 = Math.cos((35 * Math.PI) / 180);
 /** 世界单位宽度（东西） */
 export const WORLD_W = 22;
-/** 世界单位深度（南北） */
-export const WORLD_D = 16;
+/** 世界单位深度（南北）：cos(35°) 校正纵横比 */
+export const WORLD_D = WORLD_W * ((LAT1 - LAT0) / ((LON1 - LON0) * COS_LAT_35));
 /** 海拔米 → 世界 Y 夸张系数 */
 export const HT_SCALE = 0.00115;
 
@@ -130,17 +131,16 @@ export function chinaElevM(lon: number, lat: number): number {
   return clamp(h, -120, 5800);
 }
 
-/** 1 月平均气温示意（℃）：北冷南暖，青藏更冷，大致 0°C ≈ 秦岭—淮河 */
+/** 1 月平均气温示意（℃）：北冷南暖，青藏更冷，大致 0°C ≈ 秦岭—淮河（与 2D chinaClimate 口径对齐） */
 export function janTempC(lon: number, lat: number): number {
   const elev = Math.max(0, chinaElevM(lon, lat));
-  let t = 28 - lat * 1.05;
-  t -= elev / 160;
-  // 东部季风区：同纬度更冷一点（大陆性）
-  if (lon > 105) t -= 1.5;
-  // 东北更冷
-  if (lat > 42 && lon > 118) t -= (lat - 42) * 0.7;
-  // 海南略暖
-  if (lat < 20 && lon > 108) t += 3;
+  let t = 34 - lat * 1.0;
+  if (elev > 1500) t -= (elev - 1500) / 200;
+  else if (elev > 800) t -= (elev - 800) / 400;
+  if (lon > 105 && lat > 38) t -= (lat - 38) * 0.5;
+  if (lon > 118 && lat > 42) t -= (lat - 42) * 0.6;
+  if (lat < 20 && lon > 108) t += 4;
+  if (lon < 100 && lat > 35) t -= 2;
   return t + (valueNoise(lon * 0.2, lat * 0.2) - 0.5) * 1.2;
 }
 

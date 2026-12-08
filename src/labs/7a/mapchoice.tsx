@@ -183,6 +183,11 @@ export default function MapChoiceLab() {
   const stage = (
     <div className={`lv-stage mc-stage${runtime.paused2d ? ' paused' : ''}`}>
       <svg className="lv-svg" viewBox="0 0 720 430" role="img" aria-label="地图选择互动演示">
+        <defs>
+          <clipPath id="mc-frame-clip">
+            <rect x="0" y="0" width="424" height="310" rx="10" />
+          </clipPath>
+        </defs>
         <rect x="24" y="24" width="672" height="382" rx="12" fill="#fffdf6" stroke="#cdbfa8" />
 
         {step === 0 ? (
@@ -208,12 +213,12 @@ export default function MapChoiceLab() {
             </g>
             <g transform="translate(356 54)">
               {MAPS.map((item, index) => {
-                const x = (index % 3) * 106;
-                const y = Math.floor(index / 3) * 158;
+                const x = (index % 3) * 112;
+                const y = Math.floor(index / 3) * 118;
                 const active = scenePick === item.key;
                 const ok = active && scene.answer === item.key;
                 return (
-                  <g key={item.key} transform={`translate(${x} ${y})`} onClick={() => setScenePick(item.key)} style={{ cursor: 'pointer' }}>
+                  <g key={item.key} transform={`translate(${x} ${y}) scale(0.86)`} onClick={() => setScenePick(item.key)} style={{ cursor: 'pointer' }}>
                     <MapThumb kind={item.key} active={active} />
                     <rect x="0" y="86" width="128" height="42" rx="6" fill={active ? (ok ? '#e2ecd9' : '#f3d7d2') : '#fbf7ec'} stroke={active ? (ok ? '#3d7a4f' : '#b23a38') : '#cdbfa8'} />
                     <text x="64" y="102" textAnchor="middle" fontSize="9" fill="#2f261e">{item.name}</text>
@@ -238,8 +243,9 @@ export default function MapChoiceLab() {
           <g>
             <g transform="translate(44 54)">
               <rect x="0" y="0" width="424" height="310" rx="10" fill="#f8f3e7" stroke="#8a7c68" />
-              <g transform={`translate(212 155) scale(${scaleLevel === 1 ? 1.7 : scaleLevel === 2 ? 1 : 0.62}) translate(-212 -155)`}>
-                <rect x="24" y="24" width="376" height="262" rx="8" fill="#fbf7ec" />
+              <g clipPath="url(#mc-frame-clip)">
+                <g transform={`translate(212 155) scale(${scaleLevel === 1 ? 1.7 : scaleLevel === 2 ? 1 : 0.62}) translate(-212 -155)`}>
+                  <rect x="24" y="24" width="376" height="262" rx="8" fill="#fbf7ec" />
                 {layer === 'admin' ? (
                   <>
                     <path d="M42 54 L150 32 L232 60 L350 40 L386 116 L352 272 L248 246 L146 274 L48 230 Z" fill="#e8dcc4" stroke="#8a4f6e" strokeWidth="1.4" />
@@ -280,6 +286,7 @@ export default function MapChoiceLab() {
                     <text x="36" y="36" fontSize="9">多云转小雨 18~26℃</text>
                   </>
                 ) : null}
+                </g>
               </g>
               <rect x="0" y="0" width="424" height="310" rx="10" fill="none" stroke="#2f261e" />
               <text x="212" y="330" textAnchor="middle" fontSize="9" fill="#6f6150">比例尺 {mapScale} · {mapExtent}</text>

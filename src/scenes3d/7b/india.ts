@@ -3,7 +3,12 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import {
+  createWorldSceneModule,
+  releaseWorldResources,
+  type ThemedWorld3DDefinition,
+  type WorldHostContext,
+} from '@/components/three/worldHost';
 import {
   INDIA_REG,
   REGION_CAM,
@@ -54,7 +59,6 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<IndiaState>
   scene.add(terrain.root);
 
   const clipPlane = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0);
-  host.renderer.localClippingEnabled = true;
   terrain.material.clippingPlanes = [clipPlane];
 
   // 季风粒子
@@ -81,25 +85,38 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<IndiaState>
   cloudBand.rotation.x = -0.2;
   scene.add(cloudBand);
 
-  // 稻 / 麦贴片
+  // 稻 / 麦贴片：西北（旁遮普—恒河上游）小麦；东北恒河三角洲与东西沿海低地水稻
   const cropGroup = new THREE.Group();
   scene.add(cropGroup);
   const cropMeshes: THREE.Mesh[] = [];
-  for (let i = 0; i < 36; i += 1) {
-    const lon = 74 + (i % 6) * 2.6;
-    const lat = 14 + Math.floor(i / 6) * 2.8;
-    const kind = lat > 22 ? 'rice' : 'wheat';
-    const mat = new THREE.MeshStandardMaterial({
-      color: kind === 'rice' ? '#4a8a48' : '#b8a040',
-      emissive: kind === 'rice' ? '#2a5828' : '#887820',
-      emissiveIntensity: 0.12,
-    });
-    const { x, z } = lonLatToXZ(INDIA_REG, lon, lat);
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.35), mat);
-    m.position.set(x, terrain.sampleY(lon, lat) + 0.06, z);
-    m.userData.crop = kind;
-    cropGroup.add(m);
-    cropMeshes.push(m);
+  const isWheat = (lon: number, lat: number): boolean =>
+    lat > 24 && lat < 33 && lon > 72 && lon < 80; // 西北：印度河—恒河上游平原
+  const isRice = (lon: number, lat: number): boolean =>
+    (lon > 85 && lat > 21 && lat < 27) || // 东北：恒河三角洲
+    (lon > 79 && lon < 87 && lat > 12 && lat < 21) || // 东海岸低地
+    (lon > 72 && lon < 76 && lat > 9 && lat < 18); // 西海岸低地
+  for (let iy = 0; iy < 9; iy += 1) {
+    for (let ix = 0; ix < 9; ix += 1) {
+      const lon = 72 + (ix / 8) * 18;
+      const lat = 9 + (iy / 8) * 23;
+      // 既不是稻区也不是麦区的内陆（德干高原等）不贴片，海面也不贴
+      if (indiaLandMask(lon, lat) < 0.5) continue;
+      const kind = isWheat(lon, lat) ? 'wheat' : isRice(lon, lat) ? 'rice' : null;
+      if (!kind) continue;
+      const base = new THREE.Color(kind === 'rice' ? '#4a8a48' : '#c8a840');
+      const mat = new THREE.MeshStandardMaterial({
+        color: base.clone(),
+        emissive: kind === 'rice' ? '#2a5828' : '#887820',
+        emissiveIntensity: 0.12,
+      });
+      const { x, z } = lonLatToXZ(INDIA_REG, lon, lat);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.35), mat);
+      m.position.set(x, terrain.sampleY(lon, lat) + 0.06, z);
+      m.userData.crop = kind;
+      m.userData.base = base;
+      cropGroup.add(m);
+      cropMeshes.push(m);
+    }
   }
 
   // 外包接单弧线（班加罗尔 → 欧美）
@@ -122,7 +139,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<IndiaState>
     style: { bgTop: '#d8e8f0', bgBottom: '#f2ebe0' },
     theme: { dark: { bgTop: '#101820', bgBottom: '#1a2228', exposure: 0.76 } },
     cam: REGION_CAM,
-    poseKey: (s) => `${s.view ?? 'overview'}|${numOf(s, 'month', 7)}`,
+    poseKey: (s) => `${s.view ?? 'overview'}`,
     pose(state, view) {
       const v = view || strOf(state, 'view', 'overview');
       if (v === 'slice') return poseAtRegion(INDIA_REG, 78, 26, terrain.sampleY, { az: 0, el: 28, dist: 18 });
@@ -134,6 +151,10 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<IndiaState>
       applyTheme(document.documentElement.dataset.theme === 'dark');
       const sectionLon = numOf(state, 'sectionLon', 80);
       clipPlane.constant = -lonClipConstant(INDIA_REG, sectionLon);
+      // 只在「经线剖面」视角开剖剪并隐藏遮挡切口的托盘（worldHost 挂载时会复位 localClippingEnabled）
+      const slicing = strOf(state, 'view', 'overview') === 'slice';
+      host.renderer.localClippingEnabled = slicing;
+      terrain.tray.visible = !slicing;
 
       const month = numOf(state, 'month', 7);
       const timing = strOf(state, 'monsoonTiming', 'normal');
@@ -157,11 +178,11 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<IndiaState>
       windPts.visible = month >= 5 && month <= 10;
 
       const stress = floodStress(month, strength);
-      const dryColor = new THREE.Color('#c8a060');
-      const wetColor = new THREE.Color('#3a8848');
+      const wetColor = new THREE.Color('#2f8a48');
       for (const m of cropMeshes) {
         const c = (m.material as THREE.MeshStandardMaterial);
-        c.color.copy(dryColor).lerp(wetColor, stress);
+        // 保留稻 / 麦底色（旧写法把所有作物都刷成同一个干—湿渐变色，稻麦分不出来）
+        c.color.copy(m.userData.base as THREE.Color).lerp(wetColor, stress * 0.45);
       }
 
       const layer = strOf(state, 'cropLayer', 'both');
@@ -204,6 +225,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<IndiaState>
       linkTube.geometry.dispose();
       (linkTube.material as THREE.Material).dispose();
       disposeMeshes(...cropMeshes);
+      releaseWorldResources(scene);
     },
   };
 }

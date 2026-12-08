@@ -23,6 +23,7 @@ import { TeacherDrawer } from '@/components/lab/TeacherDrawer';
 import { InteractiveQuiz } from '@/components/lab/InteractiveQuiz';
 import { visitPage } from '@/utils/storage';
 import { useLabEngine, type LabEngineState } from '../shared/useLabEngine';
+import { WAVE_B_QUIZZES, type WaveBQuizItem } from './_dataB';
 
 export const STAGE_W = 900;
 export const STAGE_H = 620;
@@ -60,20 +61,122 @@ export function extraRecord<T extends object>(extra: T): Record<string, unknown>
   return extra as Record<string, unknown>;
 }
 
-const STYLE_ID = '7bb-stage-style';
+/** 单步播放：用 interval 驱动 2D 参数，与 3D play 状态同步 */
+export function createStepPlayHandlers(options: {
+  getEngine: () => LabEngine3DBridge<LabEngineState>;
+  patch: (partial: Record<string, unknown>) => void;
+  timers: Record<number, { ms?: number; tick: () => void }>;
+  onResetExtra?: () => void;
+}): { onPlay: (step: number) => void; onReset: () => void } {
+  const intervalRef = { current: null as ReturnType<typeof setInterval> | null };
+  const stop = () => {
+    if (intervalRef.current !== null) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+    options.getEngine().patchState?.({ play: false });
+  };
+  return {
+    onPlay(step) {
+      const spec = options.timers[step];
+      if (!spec) {
+        options.getEngine().togglePlay?.();
+        return;
+      }
+      if (intervalRef.current !== null) {
+        stop();
+        return;
+      }
+      options.getEngine().patchState?.({ play: true });
+      intervalRef.current = setInterval(spec.tick, spec.ms ?? 90);
+    },
+    onReset() {
+      stop();
+      options.onResetExtra?.();
+    },
+  };
+}
+
+export function RegionalLessonQuiz({ page }: { page: CatalogPage }) {
+  const bank = WAVE_B_QUIZZES[page.slug];
+  if (!bank?.length) return <InteractiveQuiz page={page} />;
+  return <RegionalQuizDeck items={bank} unit={page.unit} />;
+}
+
+function RegionalQuizDeck({ items, unit }: { items: readonly WaveBQuizItem[]; unit: string }) {
+  const [qIndex, setQIndex] = useState(0);
+  const [picked, setPicked] = useState<number | null>(null);
+  const item = items[qIndex] ?? items[0];
+  const done = picked !== null;
+  return (
+    <section className="quiz">
+      <div className="quiz-head">
+        <span>
+          随堂小测 <b>{qIndex + 1}</b> / {items.length}
+        </span>
+        <b>{unit}</b>
+      </div>
+      <p className="quiz-q">{item.q}</p>
+      <div className="quiz-options">
+        {item.options.map((option, i) => {
+          const state =
+            picked === null ? undefined : i === item.answer ? 'correct' : i === picked ? 'wrong' : 'muted';
+          return (
+            <button key={option} type="button" className={state} onClick={() => setPicked(i)} disabled={done}>
+              {option}
+            </button>
+          );
+        })}
+      </div>
+      {done ? (
+        <div className={`quiz-result${picked === item.answer ? ' ok' : ' no'}`}>
+          <b>{picked === item.answer ? '答对了。' : `参考答案：${item.options[item.answer]}`}</b>
+          {item.hint ? <span>{item.hint}</span> : null}
+        </div>
+      ) : null}
+      {done && qIndex < items.length - 1 ? (
+        <button
+          type="button"
+          className="think-q"
+          style={{ marginTop: 8 }}
+          onClick={() => {
+            setQIndex((v) => v + 1);
+            setPicked(null);
+          }}
+        >
+          下一题 →
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
+const STYLE_ID = 'r7b-stage-style';
 const CSS = `
-.7bb-stage{position:relative;flex:1;display:flex;flex-direction:column;gap:6px;min-height:420px;touch-action:none;user-select:none}
-.7bb-stage.paused{opacity:.45;filter:blur(1px)}
-.7bb-map{position:relative;width:100%;max-width:940px;margin:0 auto;aspect-ratio:900/620}
-.7bb-svg{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible}
-.7bb-legend{position:absolute;z-index:2;top:4px;left:6px;display:grid;gap:3px;padding:6px 9px;border:1px solid var(--paper-edge);border-radius:8px;background:color-mix(in srgb,var(--surface) 88%,transparent);font-family:var(--sans);font-size:9px;color:var(--soft);pointer-events:none}
-.7bb-legend span{display:flex;align-items:center;gap:5px}
-.7bb-legend i{display:inline-block;width:14px;height:3px;border-radius:2px;background:var(--c,#2f261e)}
-.7bb-legend i.dot{width:8px;height:8px;border-radius:50%}
-.7bb-legend i.fill{width:12px;height:9px;border-radius:2px}
-.7bb-label{font-family:var(--hand,"LXGW WenKai Screen",cursive);paint-order:stroke;stroke:rgba(251,247,236,.78);stroke-width:2.4px}
-.7bb-panel{padding:8px 10px;border:1px solid var(--paper-edge);border-radius:8px;background:color-mix(in srgb,var(--surface) 92%,transparent)}
-.7bb-panel h5{margin:0 0 4px;font-size:11px;color:var(--ink)}
+.r7b-stage{position:relative;flex:1;display:flex;flex-direction:column;gap:6px;min-height:420px;touch-action:none;user-select:none}
+.r7b-stage.paused{opacity:.45;filter:blur(1px)}
+.r7b-map{position:relative;width:100%;max-width:940px;margin:0 auto;aspect-ratio:900/620;overflow:hidden}
+.r7b-svg{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible;touch-action:none}
+.r7b-legend{position:absolute;z-index:2;top:4px;left:6px;display:grid;gap:3px;padding:6px 9px;border:1px solid var(--paper-edge);border-radius:8px;background:color-mix(in srgb,var(--surface) 88%,transparent);font-family:var(--sans);font-size:9px;color:var(--soft);pointer-events:none;max-width:min(92%,340px)}
+.r7b-legend span{display:flex;align-items:center;gap:5px}
+.r7b-legend i{display:inline-block;width:14px;height:3px;border-radius:2px;background:var(--c,#2f261e)}
+.r7b-legend i.dot{width:8px;height:8px;border-radius:50%}
+.r7b-legend i.fill{width:12px;height:9px;border-radius:2px}
+.r7b-label{font-family:var(--hand,"LXGW WenKai Screen",cursive);paint-order:stroke;stroke:rgba(251,247,236,.78);stroke-width:2.4px}
+.r7b-panel{padding:8px 10px;border:1px solid var(--paper-edge);border-radius:8px;background:color-mix(in srgb,var(--surface) 92%,transparent)}
+.r7b-panel h5{margin:0 0 4px;font-size:11px;color:var(--ink)}
+.r7b-chart{width:100%;display:block}
+.r7b-chart.ar640x140{aspect-ratio:640/140}
+.r7b-chart.ar400x120{aspect-ratio:400/120}
+.r7b-chart.ar360x80{aspect-ratio:360/80}
+.r7b-chart.ar360x100{aspect-ratio:360/100}
+.r7b-chart.ar320x70{aspect-ratio:320/70}
+.r7b-chart.ar320x160{aspect-ratio:320/160}
+@media (max-width:640px){
+.r7b-legend{position:static;margin:0 0 4px;max-width:none;display:flex;flex-wrap:wrap;gap:4px 10px}
+.r7b-map{display:flex;flex-direction:column}
+.r7b-svg{position:relative;flex:1;min-height:200px}
+}
 `;
 
 function injectStyle() {
@@ -101,15 +204,10 @@ export interface RegionProj {
 export function createRegionProj(box: RegionBox): RegionProj {
   const pad = 22;
   const bbox = {
-    type: 'Polygon' as const,
+    type: 'MultiPoint' as const,
     coordinates: [
-      [
-        [box.lon0, box.lat0],
-        [box.lon1, box.lat0],
-        [box.lon1, box.lat1],
-        [box.lon0, box.lat1],
-        [box.lon0, box.lat0],
-      ],
+      [box.lon0, box.lat0],
+      [box.lon1, box.lat1],
     ],
   };
   const projection = geoMercator().fitExtent(
@@ -170,7 +268,7 @@ export function TerrainProfile({
     .join('');
   const seaY = sy(sea);
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="地形剖面">
+    <svg viewBox={`0 0 ${width} ${height}`} width="100%" height="100%" role="img" aria-label="地形剖面">
       <rect x={pad.l} y={seaY} width={width - pad.l - pad.r} height={height - seaY - pad.b} fill="#b8d4e8" opacity={0.45} />
       <path d={d} fill="none" stroke="#6b5a44" strokeWidth="2.2" />
       <path
@@ -192,7 +290,7 @@ export function TerrainProfile({
       {samples
         .filter((s) => s.label)
         .map((s) => (
-          <text key={s.label} x={sx(s.x)} y={sy(s.elev) - 6} fontSize="9" textAnchor="middle" fill={INK} className="7bb-label">
+          <text key={s.label} x={sx(s.x)} y={sy(s.elev) - 6} fontSize="9" textAnchor="middle" fill={INK} className="r7b-label">
             {s.label}
           </text>
         ))}
@@ -205,18 +303,20 @@ export function StageShell({
   legend,
   children,
   hud,
+  onMapPointer,
 }: {
   paused: boolean;
   legend: ReadonlyArray<LegendItem>;
   children: ReactNode;
   hud?: ReactNode;
+  onMapPointer?: (e: ReactPointerEvent<SVGSVGElement>) => void;
 }) {
   useEffect(() => injectStyle(), []);
   return (
-    <div className={`7bb-stage${paused ? ' paused' : ''}`}>
-      <div className="7bb-map">
+    <div className={`r7b-stage${paused ? ' paused' : ''}`}>
+      <div className="r7b-map">
         {legend.length ? (
-          <div className="7bb-legend" aria-hidden>
+          <div className="r7b-legend" aria-hidden>
             {legend.map(([label, color, kind]) => (
               <span key={label}>
                 <i className={kind === 'dot' ? 'dot' : kind === 'fill' ? 'fill' : undefined} style={{ ['--c' as string]: color }} />
@@ -225,7 +325,7 @@ export function StageShell({
             ))}
           </div>
         ) : null}
-        <svg className="7bb-svg" viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}>
+        <svg className="r7b-svg" viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} onPointerDown={onMapPointer}>
           {children}
         </svg>
       </div>
@@ -238,10 +338,17 @@ export function pointerLonLat(
   e: ReactPointerEvent<SVGElement>,
   proj: RegionProj,
 ): [number, number] | null {
-  const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
-  const x = ((e.clientX - rect.left) / rect.width) * STAGE_W;
-  const y = ((e.clientY - rect.top) / rect.height) * STAGE_H;
-  return proj.invert(x, y);
+  const target = e.currentTarget as SVGElement;
+  const svg =
+    target.ownerSVGElement ?? (target instanceof SVGSVGElement ? target : null);
+  if (!svg) return null;
+  const ctm = svg.getScreenCTM();
+  if (!ctm) return null;
+  const pt = svg.createSVGPoint();
+  pt.x = e.clientX;
+  pt.y = e.clientY;
+  const loc = pt.matrixTransform(ctm.inverse());
+  return proj.invert(loc.x, loc.y);
 }
 
 export interface RegionalLessonOptions {
@@ -288,6 +395,8 @@ export function useRegionalLesson(options: RegionalLessonOptions): RegionalLesso
   const patch = useCallback((partial: Record<string, unknown>) => engineApi.patchExtra(partial), [engineApi]);
   const patchRef = useRef(patch);
   patchRef.current = patch;
+  const engineApiRef = useRef(engineApi);
+  engineApiRef.current = engineApi;
   const stepDefaultsRef = useRef(stepDefaults);
   stepDefaultsRef.current = stepDefaults;
   const onPlayRef = useRef(onPlay);
@@ -302,11 +411,11 @@ export function useRegionalLesson(options: RegionalLessonOptions): RegionalLesso
   useEffect(() => {
     document.title = `${page.lab} · 粒子先生的地理小册`;
     visitPage(page);
-    if (new URLSearchParams(window.location.search).get('theater') === '1') engineApi.openTheater();
+    if (new URLSearchParams(window.location.search).get('theater') === '1') engineApiRef.current.openTheater();
     return () => {
       document.title = '粒子先生的地理小册';
     };
-  }, [page, engineApi]);
+  }, [page]);
 
   const step = state.step;
   useEffect(() => {
@@ -314,8 +423,8 @@ export function useRegionalLesson(options: RegionalLessonOptions): RegionalLesso
     if (!defaults) return;
     const { view, ...rest } = defaults as Record<string, unknown> & { view?: unknown };
     if (Object.keys(rest).length > 0) patchRef.current(rest);
-    if (typeof view === 'string' && view) engineApi.setView(view);
-  }, [engineApi, step]);
+    if (typeof view === 'string' && view) engineApiRef.current.setView(view);
+  }, [step]);
 
   const togglePlay = useCallback(() => {
     if (onPlayRef.current) onPlayRef.current(engineApi.engine.state.step);
@@ -488,7 +597,7 @@ export function NotesBody({
             </div>
           ) : null}
         </section>
-        <InteractiveQuiz page={page} />
+        <RegionalLessonQuiz page={page} />
       </div>
       <div className="pager">
         <button type="button" disabled={step === 0} onClick={() => onStep(step - 1)}>

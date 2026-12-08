@@ -8,6 +8,9 @@ import { buildGenericHeightfield, fbm, valueNoise } from '@/components/three/ter
 
 export const DEG = Math.PI / 180;
 
+/** 35°N 纬线 cos φ，校正等距圆柱东西向夸大 */
+export const COS_MID_LAT = Math.cos(35 * DEG);
+
 /** 中国示意经纬范围（含近海缓冲） */
 export const CN = {
   lon0: 73,
@@ -47,13 +50,13 @@ export function lonLatToXZ(lon: number, lat: number): { x: number; z: number } {
   const u = (lon - CN.lon0) / (CN.lon1 - CN.lon0);
   const v = (lat - CN.lat0) / (CN.lat1 - CN.lat0);
   return {
-    x: (u - 0.5) * CN.worldW,
+    x: (u - 0.5) * CN.worldW * COS_MID_LAT,
     z: (0.5 - v) * CN.worldD,
   };
 }
 
 export function xzToLonLat(x: number, z: number): { lon: number; lat: number } {
-  const u = x / CN.worldW + 0.5;
+  const u = x / (CN.worldW * COS_MID_LAT) + 0.5;
   const v = 0.5 - z / CN.worldD;
   return {
     lon: CN.lon0 + u * (CN.lon1 - CN.lon0),

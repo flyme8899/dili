@@ -3,6 +3,10 @@
  * 区域沙盘投影 + 程序化 DEM + 贴地管线。
  */
 import * as THREE from 'three';
+import { geoEquirectangular, geoPath } from 'd3-geo';
+import { feature } from 'topojson-client';
+import type { GeometryCollection, Topology } from 'topojson-specification';
+import land110m from 'world-atlas/land-110m.json';
 import type { World3DPose } from '@/contracts/scene3d';
 import { buildGenericHeightfield, fbm, valueNoise } from '@/components/three/terrainUtils';
 
@@ -38,13 +42,24 @@ export type RegionalBounds = {
   hScale: number;
 };
 
+/**
+ * 区域沙盘宽高比一律按中心纬度 cos(latMid) 校正：
+ * worldW / worldD = Δlon·cos(latMid) / Δlat，
+ * 否则高纬度的东西向会被拉宽（西欧 +67%、印度 +31%、日本 +14%）或低纬度被压窄。
+ * 校正时保留较大的那一条边，避免沙盘超出视口。
+ */
+const aspectOf = (lon0: number, lon1: number, lat0: number, lat1: number): number =>
+  ((lon1 - lon0) * Math.cos(((lat0 + lat1) / 2) * (Math.PI / 180))) / (lat1 - lat0);
+const fitDepth = (w: number, ratio: number): number => Number((w / ratio).toFixed(2));
+const fitWidth = (d: number, ratio: number): number => Number((d * ratio).toFixed(2));
+
 export const JAPAN_REG: RegionalBounds = {
   lon0: 125,
   lon1: 148,
   lat0: 30,
   lat1: 46,
   worldW: 18,
-  worldD: 14,
+  worldD: fitDepth(18, aspectOf(125, 148, 30, 46)),
   hScale: 0.00135,
 };
 export const INDIA_REG: RegionalBounds = {
@@ -52,7 +67,7 @@ export const INDIA_REG: RegionalBounds = {
   lon1: 92,
   lat0: 6,
   lat1: 38,
-  worldW: 20,
+  worldW: fitWidth(22, aspectOf(68, 92, 6, 38)),
   worldD: 22,
   hScale: 0.0011,
 };
@@ -62,7 +77,7 @@ export const RUSSIA_REG: RegionalBounds = {
   lat0: 50,
   lat1: 74,
   worldW: 26,
-  worldD: 16,
+  worldD: fitDepth(26, aspectOf(28, 142, 50, 74)),
   hScale: 0.00095,
 };
 export const MIDEAST_REG: RegionalBounds = {
@@ -71,7 +86,7 @@ export const MIDEAST_REG: RegionalBounds = {
   lat0: 12,
   lat1: 42,
   worldW: 22,
-  worldD: 20,
+  worldD: fitDepth(22, aspectOf(24, 58, 12, 42)),
   hScale: 0.00105,
 };
 export const WEUROPE_REG: RegionalBounds = {
@@ -79,7 +94,7 @@ export const WEUROPE_REG: RegionalBounds = {
   lon1: 28,
   lat0: 36,
   lat1: 72,
-  worldW: 24,
+  worldW: fitWidth(22, aspectOf(-12, 28, 36, 72)),
   worldD: 22,
   hScale: 0.0011,
 };
@@ -99,23 +114,67 @@ export function xzToLonLat(reg: RegionalBounds, x: number, z: number): { lon: nu
   };
 }
 
+// ───────────────────────── 真实陆地掩码（world-atlas/land-110m） ─────────────────────────
+/**
+ * 把项目已内置的 world-atlas/land-110m 栅格化成一张全球等距圆柱陆地掩码（模块级只建一次），
+ * 供俄罗斯 / 中东 / 西欧沙盘使用：以前用矩形盒子拼陆地，把北海 / 英吉利海峡 / 波罗的海 /
+ * 地中海 / 波斯湾 / 北冰洋都填成了陆地。
+ */
+const LAND_MASK_W = 2048;
+const LAND_MASK_H = 1024;
+let landMaskCache: Uint8Array | null = null;
+
+function landMaskData(): Uint8Array {
+  if (landMaskCache) return landMaskCache;
+  const canvas = document.createElement('canvas');
+  canvas.width = LAND_MASK_W;
+  canvas.height = LAND_MASK_H;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) {
+    landMaskCache = new Uint8Array(LAND_MASK_W * LAND_MASK_H);
+    return landMaskCache;
+  }
+  const topology = land110m as unknown as Topology<{ land: GeometryCollection }>;
+  const land = feature(topology, topology.objects.land);
+  const projection = geoEquirectangular()
+    .scale(LAND_MASK_W / (2 * Math.PI))
+    .translate([LAND_MASK_W / 2, LAND_MASK_H / 2])
+    .precision(0.2);
+  const path = geoPath(projection, ctx);
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  path(land as never);
+  ctx.fill();
+  const rgba = ctx.getImageData(0, 0, LAND_MASK_W, LAND_MASK_H).data;
+  const data = new Uint8Array(LAND_MASK_W * LAND_MASK_H);
+  for (let i = 0; i < data.length; i += 1) data[i] = rgba[i * 4] > 127 ? 255 : 0;
+  landMaskCache = data;
+  return data;
+}
+
+/** 全球陆地掩码 0–1（双线性采样，海岸线平滑过渡） */
+export function worldLandMask(lon: number, lat: number): number {
+  const data = landMaskData();
+  const fx = Math.min(LAND_MASK_W - 1.001, Math.max(0, ((lon + 180) / 360) * LAND_MASK_W - 0.5));
+  const fy = Math.min(LAND_MASK_H - 1.001, Math.max(0, ((90 - lat) / 180) * LAND_MASK_H - 0.5));
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const tx = fx - x0;
+  const ty = fy - y0;
+  const at = (x: number, y: number): number => data[y * LAND_MASK_W + x] / 255;
+  const top = at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx;
+  const bottom = at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx;
+  return top * (1 - ty) + bottom * ty;
+}
+
 export function heightToY(reg: RegionalBounds, hMeters: number): number {
   return Math.max(hMeters, -400) * reg.hScale;
 }
 
 export function japanLandMask(lon: number, lat: number): number {
-  let m = 0;
-  const islands: ReadonlyArray<readonly [number, number, number, number, number]> = [
-    [140, 41, 145.5, 45.8, 1],
-    [129, 33, 142, 41.5, 1.1],
-    [131.5, 33, 135, 35.2, 0.7],
-    [130, 31.5, 134.5, 34, 0.85],
-  ];
-  for (const [l0, la0, l1, la1, w] of islands) {
-    if (lon >= l0 && lon <= l1 && lat >= la0 && lat <= la1) m = Math.max(m, w);
-  }
-  m += 0.35 * Math.exp(-(((lon - 138.7) / 0.35) ** 2 + ((lat - 35.4) / 0.45) ** 2));
-  return clamp(m, 0, 1);
+  const real = worldLandMask(lon, lat);
+  if (real < 0.02) return 0;
+  return clamp(real * (0.8 + 0.2 * valueNoise(lon * 0.2, lat * 0.2)), 0, 1);
 }
 
 export function japanElevM(lon: number, lat: number): number {
@@ -133,43 +192,36 @@ export function japanElevM(lon: number, lat: number): number {
 }
 
 export function indiaLandMask(lon: number, lat: number): number {
-  if (lon < 72 || lon > 90 || lat < 8 || lat > 36) {
-    if (lon > 92 && lon < 96 && lat > 20 && lat < 26) return 0.9;
-    return 0;
-  }
-  let m = 1;
-  if (lat > 8 && lat < 12 && lon > 76) m *= smoothstep(12, 8, lat);
-  if (lon < 74) m *= smoothstep(72, 75, lon);
-  return clamp(m, 0, 1);
+  const real = worldLandMask(lon, lat);
+  if (real < 0.02) return 0;
+  return clamp(real * (0.78 + 0.22 * valueNoise(lon * 0.15, lat * 0.15)), 0, 1);
 }
 
 export function indiaElevM(lon: number, lat: number): number {
   const land = indiaLandMask(lon, lat);
   if (land < 0.05) return -60 - 40 * fbm(lon * 0.15, lat * 0.15);
   let h = 40;
-  const himalaya = smoothstep(88, 78, lon) * smoothstep(28, 24, lat);
-  h += himalaya * 6500;
-  h += smoothstep(84, 82, lon) * smoothstep(30, 26, lat) * 2200;
-  const deccan = smoothstep(74, 80, lon) * smoothstep(18, 12, lat) * smoothstep(22, 16, lat);
+  // 喜马拉雅弧：lon 74–95、lat 27–35（南坡陡升）。
+  // 旧写法 smoothstep(28, 24, lat) 参序写反 → 南印度 9000 m、喜马拉雅只剩 94 m。
+  const himalaya = smoothstep(72, 76, lon) * smoothstep(96, 90, lon) * smoothstep(26, 30, lat) * smoothstep(38, 35, lat);
+  h += himalaya * 5600;
+  // 青藏高原南缘
+  h += smoothstep(31, 34, lat) * smoothstep(76, 82, lon) * 1800;
+  // 德干高原（半岛中南部）
+  const deccan = smoothstep(72, 75, lon) * smoothstep(82, 79, lon) * smoothstep(22, 18, lat) * smoothstep(10, 13, lat);
   h += deccan * 900;
-  const gangetic = smoothstep(80, 88, lon) * smoothstep(30, 24, lat) * (1 - deccan * 0.5);
+  // 恒河平原：把山地压平
+  const gangetic = smoothstep(76, 80, lon) * smoothstep(90, 86, lon) * smoothstep(22, 25, lat) * smoothstep(31, 28, lat);
   h = lerp(h, 120 + 60 * valueNoise(lon * 0.3, lat * 0.3), gangetic * 0.75);
   h += (fbm(lon * 0.35, lat * 0.35) - 0.45) * 320;
   return lerp(-40, h, land);
 }
 
 export function russiaLandMask(lon: number, lat: number): number {
-  if (lat < regCoastLat(lon)) return 0;
-  if (lon > 135 && lat < 62) return smoothstep(135, 142, lon) * 0.5;
-  return clamp(0.85 + 0.15 * valueNoise(lon * 0.08, lat * 0.08), 0, 1);
-}
-
-function regCoastLat(lon: number): number {
-  if (lon < 40) return 51.5;
-  if (lon < 60) return 52;
-  if (lon < 90) return 53;
-  if (lon < 120) return 55;
-  return 58;
+  // 真实陆地掩码：恢复北冰洋 / 喀拉海 / 巴伦支海海面（旧实现把 50°N 以北全当陆地）
+  const real = worldLandMask(lon, lat);
+  if (real < 0.02) return 0;
+  return clamp(real * (0.85 + 0.15 * valueNoise(lon * 0.08, lat * 0.08)), 0, 1);
 }
 
 export function russiaElevM(lon: number, lat: number): number {
@@ -188,38 +240,57 @@ export function russiaElevM(lon: number, lat: number): number {
 }
 
 export function mideastLandMask(lon: number, lat: number): number {
-  let m = 0.15;
-  if (lon > 34 && lon < 56 && lat > 24 && lat < 40) m = 0.85;
-  if (lon > 42 && lon < 50 && lat > 30 && lat < 38) m = 1;
-  if (lon > 46 && lon < 52 && lat > 24 && lat < 30) m = 0.9;
-  if (lon > 28 && lon < 36 && lat > 29 && lat < 35) m = 0.75;
-  if (lon > 50 && lon < 58 && lat > 24 && lat < 32) m = 0.8;
-  if (lat < 20 && lon > 52) m *= 0.4;
-  return clamp(m, 0, 1);
+  // 真实陆地掩码：补回阿拉伯半岛、清除波斯湾 / 红海 / 地中海海面
+  const real = worldLandMask(lon, lat);
+  if (real < 0.02) return 0;
+  return clamp(real * (0.78 + 0.22 * valueNoise(lon * 0.15, lat * 0.15)), 0, 1);
 }
 
 export function mideastElevM(lon: number, lat: number): number {
   const land = mideastLandMask(lon, lat);
   if (land < 0.1) return -80;
   let h = 200 + (1 - land) * 80;
-  const zagros = smoothstep(48, 52, lon) * smoothstep(36, 28, lat) * 2800;
-  const taurus = smoothstep(36, 40, lon) * smoothstep(38, 34, lat) * 2200;
-  const levant = smoothstep(34, 36, lon) * smoothstep(32, 30, lat) * 1200;
+  // 双向封口：避免单边 smoothstep 在阿拉伯半岛南端叠出假高山、托罗斯山归零
+  const zagros =
+    smoothstep(45, 47, lon) *
+    smoothstep(58, 56, lon) *
+    smoothstep(27, 29, lat) *
+    smoothstep(38, 36, lat) *
+    2800;
+  const taurus =
+    smoothstep(27, 29, lon) *
+    smoothstep(44, 42, lon) *
+    smoothstep(36, 37, lat) *
+    smoothstep(41, 40, lat) *
+    2100;
+  const levant =
+    smoothstep(35, 36, lon) *
+    smoothstep(44, 43, lon) *
+    smoothstep(14, 16, lat) *
+    smoothstep(33, 31, lat) *
+    1300;
   h += zagros + taurus + levant;
-  const arabian = smoothstep(42, 58, lon) * smoothstep(32, 18, lat) * 800;
-  h += arabian * valueNoise(lon * 0.2, lat * 0.2);
+  const arabianPlateau =
+    smoothstep(40, 43, lon) *
+    smoothstep(57, 54, lon) *
+    smoothstep(18, 20, lat) *
+    smoothstep(32, 30, lat);
+  h += arabianPlateau * (500 + 350 * valueNoise(lon * 0.18, lat * 0.18));
+  const mesopotamia =
+    smoothstep(43, 44, lon) *
+    smoothstep(49, 48, lon) *
+    smoothstep(29.5, 30.5, lat) *
+    smoothstep(35, 34, lat);
+  h = lerp(h, 80 + 70 * valueNoise(lon * 0.35, lat * 0.35), mesopotamia * 0.85);
   h += (fbm(lon * 0.25, lat * 0.25) - 0.45) * 380;
   return lerp(-60, h, land);
 }
 
 export function westEuropeLandMask(lon: number, lat: number): number {
-  let m = 0;
-  if (lon > -6 && lon < 25 && lat > 36 && lat < 71) m = 0.9;
-  if (lon > 5 && lon < 16 && lat > 47 && lat < 55) m = 1;
-  if (lon > -10 && lon < 0 && lat > 42 && lat < 50) m = 0.85;
-  if (lon > 8 && lon < 12 && lat > 45 && lat < 48) m = Math.max(m, 0.95);
-  if (lat > 60 && lon < 5) m *= smoothstep(72, 65, lat);
-  return clamp(m, 0, 1);
+  // 真实陆地掩码：恢复北海 / 英吉利海峡 / 波罗的海 / 地中海海面
+  const real = worldLandMask(lon, lat);
+  if (real < 0.02) return 0;
+  return clamp(real * (0.8 + 0.2 * valueNoise(lon * 0.15, lat * 0.15)), 0, 1);
 }
 
 export function westEuropeElevM(lon: number, lat: number): number {
@@ -227,7 +298,8 @@ export function westEuropeElevM(lon: number, lat: number): number {
   if (land < 0.08) return -50;
   let h = 120;
   const alps = Math.exp(-(((lon - 9) / 3) ** 2 + ((lat - 46) / 2.2) ** 2)) * 4200;
-  const scandi = smoothstep(5, 25, lon) * smoothstep(65, 58, lat) * 1800;
+  // 斯堪的纳维亚山脉：lon 5–20、lat 60–70（旧写法参序错位，山落在丹麦 / 德国）
+  const scandi = smoothstep(4, 7, lon) * smoothstep(22, 18, lon) * smoothstep(57, 61, lat) * smoothstep(72, 68, lat) * 1800;
   const pyrenees = Math.exp(-(((lon - (-1)) / 2) ** 2 + ((lat - 42.5) / 1.5) ** 2)) * 3200;
   const plain = smoothstep(-2, 12, lon) * smoothstep(55, 48, lat) * smoothstep(42, 50, lat);
   h += alps + scandi + pyrenees;
@@ -240,6 +312,8 @@ export type RegionalTerrain = {
   root: THREE.Group;
   mesh: THREE.Mesh;
   material: THREE.MeshStandardMaterial;
+  /** 沙盘底托盘：剖面模式下会遮挡切口，需要隐藏 */
+  tray: THREE.Mesh;
   sampleY: (lon: number, lat: number) => number;
   dispose: () => void;
 };
@@ -341,6 +415,7 @@ export function buildRegionalTerrain(
     root,
     mesh,
     material,
+    tray,
     sampleY,
     dispose: () => {
       geometry.dispose();

@@ -24,7 +24,7 @@ import './plates.css';
 const page = pageBySlug.get('plates')!;
 
 const STEPS = [
-  '六大板块的拼图',
+  '七大板块的拼图',
   '碰撞与张裂的剖面',
   '地震带和火山带',
   '海陆的未来推演',
@@ -239,7 +239,6 @@ const VOLCANOES: readonly [number, number, string][] = [
   [-70, -22, '亚拉'],
   [15, 38, '埃特纳'],
   [35, 39, '埃尔吉耶斯'],
-  [80, 25, '德干高原'],
   [105, -6, '喀拉喀托'],
 ];
 
@@ -350,6 +349,18 @@ const medBeltPath =
     coordinates: BELT_MED.map(([lon, lat]) => [lon, lat]),
   } as GeoPermissibleObjects) ?? '';
 
+const MOTION_ARROWS: Record<string, readonly [number, number]> = {
+  pacific: [-18, -12],
+  eurasia: [18, 8],
+  indo: [0, -18],
+  africa: [0, -15],
+  northamerica: [-18, 8],
+  southamerica: [-18, -8],
+  antarctica: [0, 0],
+  nazca: [16, 0],
+  philippine: [-16, 0],
+};
+
 function PlateMap({
   extra,
   mode,
@@ -366,7 +377,7 @@ function PlateMap({
   const selected = ALL_PLATES.find((plate) => plate.key === extra.selectedPlate) ?? PLATES[0];
   return (
     <div className="lv-stage pl-stage">
-      <svg viewBox="0 0 680 380" className="lv-svg" role="img" aria-label="六大板块分布图">
+      <svg viewBox="0 0 680 380" className="lv-svg" role="img" aria-label="七大板块分布图">
         <defs>
           <linearGradient id="pl-sea" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor="#dcebef" />
@@ -412,8 +423,8 @@ function PlateMap({
           <>
             {PLATES.map((plate) => {
               const [cx, cy] = project(plate.center[0], plate.center[1]);
-              const dx = Math.cos(((plate.center[0] + 180) * Math.PI) / 180) * 22;
-              const dy = Math.sin((plate.center[1] * Math.PI) / 180) * -16;
+              const [dx, dy] = MOTION_ARROWS[plate.key] ?? [0, 0];
+              if (dx === 0 && dy === 0) return null;
               return <Arrow key={`arrow-${plate.key}`} from={[cx, cy]} to={[cx + dx, cy + dy]} />;
             })}
             <g transform="translate(452, 296)">
@@ -467,7 +478,7 @@ function PlateMap({
                 })
               : null}
             {extra.showQuakes
-              ? QUAKES.filter((point) => point.mag >= extra.quakeMag - 1).map((point) => {
+              ? QUAKES.filter((point) => point.mag >= extra.quakeMag).map((point) => {
                   const [x, y] = project(point.lon, point.lat);
                   const r = 1.8 + (point.mag - 5) * 1.5;
                   return (
@@ -542,7 +553,7 @@ function CrustStage({
 }) {
   const push = extra.pushAmount;
   const converge = extra.boundaryMode !== 'divergent';
-  const mountain = 180 + push * 120;
+  const mountain = 70 + push * 50;
   const trench = 30 + push * 34;
   const gap = 18 + push * 58;
   return (
@@ -993,7 +1004,7 @@ export default function PlatesLab() {
         title={STEPS[runtime.state.step]}
         lead={
           [
-            '地球表层不是一整块，而是由六大板块和许多小板块拼合而成，它们一直在运动。',
+            '地球表层不是一整块，而是由七大板块和许多小板块拼合而成，它们一直在运动。',
             '板块碰撞挤压，常形成高大的山脉和深深的海沟；张裂分离则形成裂谷和新洋壳。',
             '板块交界地带地壳活跃，集中了世界上大多数的火山和地震。',
             '用现在的运动和速度推演未来：喜马拉雅还在长高，红海在变宽，地中海在缩小。',

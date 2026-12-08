@@ -11,10 +11,11 @@ import type {
   Scene3DModule,
   World3DLabelHelper,
 } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   DEFAULT_CAM,
   addWorldLights,
+  boolOf,
   buildChinaTerrain,
   buildLonLatTube,
   chinaOverviewPose,
@@ -368,8 +369,13 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TransportS
   const resolveProject = (state: TransportState): string => {
     const v = strOf(state, 'view', '');
     if (v === 'tibetRail') return 'tibetRail';
-    if (v === 'bridge') return strOf(state, 'projectId', 'bridge') === 'tibetRail' ? 'bridge' : strOf(state, 'projectId', 'bridge');
-    return strOf(state, 'projectId', 'bridge');
+    const pid = strOf(state, 'projectId', 'bridge');
+    if (v === 'bridge') return pid;
+    if (pid === 'qingzang' || pid === 'tibetRail') return 'tibetRail';
+    if (pid === 'huajiang') return 'bridge';
+    if (pid === 'hkzhuhai' || pid === 'hzmb') return 'hzmb';
+    if (pid === 'motuo') return 'motuo';
+    return pid;
   };
 
   const definition: ThemedWorld3DDefinition<TransportState> = {
@@ -404,17 +410,20 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TransportS
         themeDark = dark;
         lights.applyTheme(dark);
       }
-      time += dt;
+      const playing = boolOf(state, 'play', false);
+      time += playing ? dt : 0;
       const mode = resolveMode(state);
       setMode(mode);
       showProject(resolveProject(state));
 
       const layer = strOf(state, 'netLayer', 'hsr');
-      hsrGroup.visible = layer === 'hsr' || layer === 'all' || layer === '';
-      hwGroup.visible = layer === 'highway' || layer === 'hw' || layer === 'all';
+      const showNetLayer = layer !== 'none';
+      hsrGroup.visible = showNetLayer && (layer === 'hsr' || layer === 'all' || layer === '');
+      hwGroup.visible = showNetLayer && (layer === 'highway' || layer === 'hw' || layer === 'all');
 
+      const motion = playing ? dt : 0;
       for (const train of trains) {
-        train.t = (train.t + dt * train.speed) % 1;
+        train.t = (train.t + motion * train.speed) % 1;
         train.mesh.position.copy(pointOnLonLatPath(train.path, train.t, terrain.sampleY, 0.14));
         train.mesh.visible = netRoot.visible && hsrGroup.visible;
       }
@@ -488,6 +497,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TransportS
       disposeObject3D(engRoot);
       clearGroup(hsrGroup);
       clearGroup(hwGroup);
+      releaseWorldResources(scene);
       void heightToY;
     },
   };

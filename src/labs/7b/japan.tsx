@@ -2,7 +2,7 @@
  * `/japan` 日本 · 多火山地震的岛国（7b Wave 2-2D-B）
  * 3D 联动：sectionLat, subductProgress, showQuakes, resourceType · 视角 islands/subduction/industry
  */
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import type { LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import { ControlSection, PresetPills, Readout, TickSlider, ToggleSwitch } from '@/components/lab/ConsolePanel';
 import { pageBySlug } from '@/data/catalog';
@@ -37,6 +37,8 @@ import {
   extraRecord,
   pillItems,
   viewPillItems,
+  createStepPlayHandlers,
+  clamp,
 } from './_sharedB';
 
 const page = pageBySlug.get('japan')!;
@@ -99,6 +101,63 @@ export default function JapanLab() {
     return [['进口航线', BLUE, 'line'], ['沿海工业带', '#ffd080', 'line']];
   }, []);
 
+  const rtRef = useRef<ReturnType<typeof useRegionalLesson> | null>(null);
+  const subDirRef = useRef(1);
+  const yearDirRef = useRef(1);
+  const resKeys = JAPAN_RESOURCES.map((r) => r.key);
+  const resIdxRef = useRef(0);
+
+  const playHandlers = useMemo(
+    () =>
+      createStepPlayHandlers({
+        getEngine: () => rtRef.current!.engine,
+        patch: (p) => rtRef.current!.patch(p),
+        timers: {
+          1: {
+            tick: () => {
+              const rt = rtRef.current!;
+              const v = readExtra(rt.state).subductProgress + subDirRef.current * 0.06;
+              if (v >= 1) {
+                subDirRef.current = -1;
+                rt.patch({ subductProgress: 1 });
+              } else if (v <= 0) {
+                subDirRef.current = 1;
+                rt.patch({ subductProgress: 0 });
+              } else rt.patch({ subductProgress: v });
+            },
+          },
+          2: {
+            ms: 320,
+            tick: () => {
+              const rt = rtRef.current!;
+              let y = readExtra(rt.state).year + yearDirRef.current * 5;
+              if (y >= 2070) {
+                y = 2070;
+                yearDirRef.current = -1;
+              } else if (y <= 1950) {
+                y = 1950;
+                yearDirRef.current = 1;
+              }
+              rt.patch({ year: y });
+            },
+          },
+          3: {
+            ms: 1400,
+            tick: () => {
+              resIdxRef.current = (resIdxRef.current + 1) % resKeys.length;
+              rtRef.current!.patch({ resourceType: resKeys[resIdxRef.current] });
+            },
+          },
+        },
+        onResetExtra: () => {
+          subDirRef.current = 1;
+          yearDirRef.current = 1;
+          resIdxRef.current = 0;
+        },
+      }),
+    [resKeys],
+  );
+
   const rt = useRegionalLesson({
     page,
     steps: STEPS,
@@ -106,6 +165,8 @@ export default function JapanLab() {
     initialExtra: extraRecord(INITIAL),
     legend,
     stepDefaults: (s) => STEP_DEFAULTS[s] ?? {},
+    onPlay: playHandlers.onPlay,
+    onReset: playHandlers.onReset,
     bridge: (engine) => ({
       pickAt3d(lon, lat) {
         const st = engine.state;
@@ -115,16 +176,18 @@ export default function JapanLab() {
       },
     }),
   });
+  rtRef.current = rt;
 
   const extra = readExtra(rt.state);
   const profile = japanHonshuProfile(extra.sectionLat);
   const cut = clamp01((extra.sectionLat - 33) / 12);
 
   const onMapPointer = useCallback(
-    (e: React.PointerEvent<SVGElement>) => {
+    (e: React.PointerEvent<SVGSVGElement>) => {
+      if (rt.state.step >= 2) return;
       const ll = pointerLonLat(e, proj);
       if (!ll) return;
-      rt.patch({ sectionLat: ll[1] });
+      rt.patch({ sectionLat: clamp(ll[1], 33, 43) });
     },
     [proj, rt],
   );
@@ -132,7 +195,7 @@ export default function JapanLab() {
   const pyramid = JAPAN_PYRAMID[extra.year] ?? JAPAN_PYRAMID[2024];
 
   const stage = (
-    <StageShell paused={rt.paused2d} legend={rt.displayState.legend} hud={
+    <StageShell paused={rt.paused2d} legend={rt.displayState.legend} onMapPointer={onMapPointer} hud={
       <div className="n-readouts">
         <Readout label="剖面纬度" value={formatLat(extra.sectionLat)} tone="red" />
         {rt.state.step === 1 ? <Readout label="俯冲剖面" value={`${Math.round(extra.subductProgress * 100)}%`} tone="blue" /> : null}
@@ -140,13 +203,13 @@ export default function JapanLab() {
       </div>
     }>
       <rect width={STAGE_W} height={STAGE_H} fill={SEA} />
-      <path d={proj.path(land) ?? ''} fill={LAND} stroke="#6b5a44" strokeWidth={0.6} onPointerDown={rt.state.step < 2 ? onMapPointer : undefined} />
+      <path d={proj.path(land) ?? ''} fill={LAND} stroke="#6b5a44" strokeWidth={0.6} />
       {JAPAN_ISLANDS.map((is) => {
         const [x, y] = proj.project(is.lon, is.lat);
         return (
           <g key={is.id}>
             <circle cx={x} cy={y} r={6} fill={GOLD} opacity={0.35} />
-            <text x={x + 8} y={y + 4} fontSize={11} fill={INK} className="7bb-label">
+            <text x={x + 8} y={y + 4} fontSize={11} fill={INK} className="r7b-label">
               {is.name}
             </text>
           </g>
@@ -214,8 +277,10 @@ export default function JapanLab() {
             unit={` · ${formatLat(extra.sectionLat)}`}
             onChange={(v) => rt.patch({ sectionLat: v })}
           />
-          <div className="7bb-panel">
-            <TerrainProfile samples={profile} cut={cut} sea={0} />
+          <div className="r7b-panel">
+            <div className="r7b-chart ar640x140">
+              <TerrainProfile samples={profile} cut={cut} sea={0} />
+            </div>
           </div>
         </ControlSection>
       ) : null}
@@ -246,7 +311,8 @@ export default function JapanLab() {
       {rt.state.step === 2 ? (
         <ControlSection title="人口金字塔年份" note="1950–2070">
           <TickSlider label="年份" min={1950} max={2070} step={5} value={extra.year} onChange={(v) => rt.patch({ year: v })} />
-          <svg viewBox="0 0 320 160" className="7bb-panel">
+          <div className="r7b-panel">
+            <svg viewBox="0 0 320 160" className="r7b-chart ar320x160">
             {(['young', 'work', 'old'] as const).map((key, i) => {
               const w = pyramid[key];
               const colors = { young: GREEN, work: BLUE, old: GOLD };
@@ -264,7 +330,8 @@ export default function JapanLab() {
                 </g>
               );
             })}
-          </svg>
+            </svg>
+          </div>
         </ControlSection>
       ) : null}
 

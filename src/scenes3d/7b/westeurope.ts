@@ -3,7 +3,12 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import {
+  createWorldSceneModule,
+  releaseWorldResources,
+  type ThemedWorld3DDefinition,
+  type WorldHostContext,
+} from '@/components/three/worldHost';
 import {
   WEUROPE_REG,
   REGION_CAM,
@@ -47,17 +52,16 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<WestEuropeS
   scene.add(terrain.root);
 
   const clipPlane = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0);
-  host.renderer.localClippingEnabled = true;
   terrain.material.clippingPlanes = [clipPlane];
 
   const gulfStream = buildRegionalTube(
     WEUROPE_REG,
     [
-      [-35, 45],
-      [-20, 50],
-      [-8, 52],
-      [0, 54],
-      [8, 56],
+      [-11.8, 46],
+      [-6, 50],
+      [-2, 53],
+      [2, 56],
+      [6, 61],
     ],
     terrain.sampleY,
     { color: '#d84848', radius: 0.04, emissive: '#b82828', emissiveIntensity: 0.55 },
@@ -114,17 +118,37 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<WestEuropeS
     landmarkMeshes.push(mesh);
   }
 
+  /**
+   * 视角 vs 选中地标的优先级（同 language / settlement）：
+   * viewSeq 递增（用户或 2D 显式 setView）→ 视角优先；landmarkId 自身变化 → 地标机位优先。
+   */
+  let lockViewSeq: number | undefined;
+  let lockLandmark: string | undefined;
+  let viewWins = false;
+  const syncViewPriority = (state: WestEuropeState): void => {
+    const lm = strOf(state, 'landmarkId', '');
+    if (lm !== lockLandmark) {
+      lockLandmark = lm;
+      viewWins = false;
+    }
+    if (state.viewSeq !== lockViewSeq) {
+      lockViewSeq = state.viewSeq;
+      viewWins = true;
+    }
+  };
+
   return {
     scene,
     exposure: 0.94,
     style: { bgTop: '#d0dce8', bgBottom: '#f0ebe8' },
     theme: { dark: { bgTop: '#101418', bgBottom: '#1a2028', exposure: 0.78 } },
     cam: REGION_CAM,
-    poseKey: (s) => `${strOf(s, 'landmarkId', '')}|${numOf(s, 'westerlyStrength', 0.8)}`,
+    poseKey: (s) => `${strOf(s, 'landmarkId', '')}|${s.view ?? 'overview'}`,
     pose(state, view) {
       const v = view || strOf(state, 'view', 'overview');
       const lm = strOf(state, 'landmarkId', '');
-      if (lm && LANDMARKS[lm]) {
+      // 选中地标只在用户没有显式切视角时接管机位（同 language / settlement 的修复）
+      if (lm && LANDMARKS[lm] && !viewWins) {
         const L = LANDMARKS[lm];
         return poseAtRegion(WEUROPE_REG, L.lon, L.lat, terrain.sampleY, { az: -30, el: 32, dist: 10 });
       }
@@ -136,6 +160,11 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<WestEuropeS
     update(state, _dt, elapsed) {
       applyTheme(document.documentElement.dataset.theme === 'dark');
       clipPlane.constant = -lonClipConstant(WEUROPE_REG, numOf(state, 'sectionLon', 5));
+      // 只在「经线剖面」视角开剖剪并隐藏遮挡切口的托盘（worldHost 挂载时会复位 localClippingEnabled）
+      const slicing = strOf(state, 'view', 'overview') === 'slice';
+      host.renderer.localClippingEnabled = slicing;
+      terrain.tray.visible = !slicing;
+      syncViewPriority(state);
 
       const west = clamp(numOf(state, 'westerlyStrength', 0.85), 0, 1.5);
       (gulfStream.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.25 + west * 0.55;
@@ -223,6 +252,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<WestEuropeS
       pasture.geometry.dispose();
       (pasture.material as THREE.Material).dispose();
       disposeMeshes(...cows, ...landmarkMeshes);
+      releaseWorldResources(scene);
     },
   };
 }

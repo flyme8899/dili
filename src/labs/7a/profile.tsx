@@ -172,14 +172,14 @@ export default function ProfileLab() {
   const totalKm = islandDistance(a, b) / 1000;
   const maxHeight = Math.max(...samples.map((sample) => sample.h));
   const minHeight = Math.min(...samples.map((sample) => sample.h));
-  const peakSample = samples.reduce((best, sample) => (sample.h > best.h ? sample : best), samples[0]);
   const chartMax = 1400;
   const chartHeight = CHART_H * (exaggeration / 2);
-  const chartTop = CHART_Y + CHART_H - chartHeight;
+  const chartBase = CHART_Y + chartHeight;
+  const svgHeight = chartBase + 56;
 
   const chartPoints = samples.map((sample, index) => {
     const x = CHART_X + (index / (samples.length - 1)) * CHART_W;
-    const y = CHART_Y + CHART_H - (sample.h / chartMax) * chartHeight;
+    const y = chartBase - (sample.h / chartMax) * chartHeight;
     return { x, y, sample };
   });
   const chartPath = chartPoints.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ');
@@ -193,14 +193,18 @@ export default function ProfileLab() {
         return { index, sample, sightH, blocked: sample.h > sightH + 4 };
       })
       .filter((item) => item.blocked);
-    return { start, end, blocks };
+    const highest = blocks.reduce<(typeof blocks)[number] | null>(
+      (best, item) => (!best || item.sample.h > best.sample.h ? item : best),
+      null,
+    );
+    return { start, end, blocks, highest };
   }, [samples]);
 
   const onPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (!drag || !svgRef.current) return;
     const rect = svgRef.current.getBoundingClientRect();
     const u = (((event.clientX - rect.left) / rect.width) * 720 - MAP_X) / MAP_W;
-    const v = (((event.clientY - rect.top) / rect.height) * 520 - MAP_Y) / MAP_H;
+    const v = (((event.clientY - rect.top) / rect.height) * svgHeight - MAP_Y) / MAP_H;
     const point = clampUV({ u, v });
     if (drag === 'a') setA(point);
     else setB(point);
@@ -213,7 +217,7 @@ export default function ProfileLab() {
       <svg
         ref={svgRef}
         className="lv-svg"
-        viewBox="0 0 720 520"
+        viewBox={`0 0 720 ${svgHeight}`}
         role="img"
         aria-label="地形剖面图互动演示"
         onPointerMove={onPointerMove}
@@ -222,7 +226,7 @@ export default function ProfileLab() {
       >
         <defs>
           <clipPath id="pf-chart-clip">
-            <rect x={CHART_X} y={CHART_Y - 8} width={CHART_W} height={CHART_H + 8} />
+            <rect x={CHART_X} y={CHART_Y - 8} width={CHART_W} height={chartHeight + 8} />
           </clipPath>
           <linearGradient id="pf-sea" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#dbeaf0" />
@@ -230,7 +234,7 @@ export default function ProfileLab() {
           </linearGradient>
         </defs>
 
-        <rect x="18" y="18" width="684" height="484" rx="12" fill="#fffdf6" stroke="#cdbfa8" />
+        <rect x="18" y="18" width="684" height={svgHeight - 36} rx="12" fill="#fffdf6" stroke="#cdbfa8" />
         <g>
           <rect x={MAP_X} y={MAP_Y} width={MAP_W} height={MAP_H} rx="10" fill="url(#pf-sea)" stroke="#8a7c68" />
           <path d={coastline} fill="#e6d7ae" stroke="#6f6150" strokeWidth="1.2" />
@@ -261,9 +265,9 @@ export default function ProfileLab() {
         </g>
 
         <g>
-          <rect x={CHART_X - 30} y={CHART_Y - 16} width={CHART_W + 48} height={CHART_H + 52} rx="9" fill="#f8f3e7" stroke="#cdbfa8" />
+          <rect x={CHART_X - 30} y={CHART_Y - 16} width={CHART_W + 48} height={chartHeight + 52} rx="9" fill="#f8f3e7" stroke="#cdbfa8" />
           {[0, 400, 800, 1200].map((value) => {
-            const y = CHART_Y + CHART_H - (value / chartMax) * chartHeight;
+            const y = chartBase - (value / chartMax) * chartHeight;
             return (
               <g key={value}>
                 <line x1={CHART_X} y1={y} x2={CHART_X + CHART_W} y2={y} stroke="#d8cbb5" strokeWidth="0.8" strokeDasharray="4 4" />
@@ -271,12 +275,12 @@ export default function ProfileLab() {
               </g>
             );
           })}
-          <line x1={CHART_X} y1={CHART_Y + CHART_H} x2={CHART_X + CHART_W} y2={CHART_Y + CHART_H} stroke="#6f6150" strokeWidth="1" />
+          <line x1={CHART_X} y1={chartBase} x2={CHART_X + CHART_W} y2={chartBase} stroke="#6f6150" strokeWidth="1" />
           <text x={CHART_X - 26} y={CHART_Y - 4} fontSize="8" fill="#6f6150">海拔 m</text>
-          <text x={CHART_X + CHART_W} y={CHART_Y + CHART_H + 16} textAnchor="end" fontSize="8" fill="#6f6150">水平距离 {totalKm.toFixed(1)} km</text>
+          <text x={CHART_X + CHART_W} y={chartBase + 16} textAnchor="end" fontSize="8" fill="#6f6150">水平距离 {totalKm.toFixed(1)} km</text>
 
           <g clipPath="url(#pf-chart-clip)">
-            <path d={`${chartPath} L${CHART_X + CHART_W} ${CHART_Y + CHART_H} L${CHART_X} ${CHART_Y + CHART_H} Z`} fill="#e9dfc9" opacity="0.7" />
+            <path d={`${chartPath} L${CHART_X + CHART_W} ${chartBase} L${CHART_X} ${chartBase} Z`} fill="#e9dfc9" opacity="0.7" />
             {phase >= 3 ? <path d={chartPath} fill="none" stroke="#b23a38" strokeWidth="2.6" /> : null}
             {phase === 2 ? chartPoints.filter((_, index) => index % 8 === 0).map((point, index) => (
               <circle key={index} cx={point.x} cy={point.y} r="3" fill="#2b67a3" stroke="#fffdf6" strokeWidth="1" />
@@ -284,7 +288,7 @@ export default function ProfileLab() {
             {phase === 1 ? (
               <g>
                 {LEVELS.filter((level) => level % 200 === 0).map((level) => {
-                  const y = CHART_Y + CHART_H - (level / chartMax) * chartHeight;
+                  const y = chartBase - (level / chartMax) * chartHeight;
                   return <line key={level} x1={CHART_X} y1={y} x2={CHART_X + CHART_W} y2={y} stroke="#c06f17" strokeWidth="0.8" strokeDasharray="2 4" />;
                 })}
               </g>
@@ -293,22 +297,32 @@ export default function ProfileLab() {
               <g>
                 <line
                   x1={CHART_X}
-                  y1={CHART_Y + CHART_H - (samples[0].h / chartMax) * chartHeight}
+                  y1={chartBase - (samples[0].h / chartMax) * chartHeight}
                   x2={CHART_X + CHART_W}
-                  y2={CHART_Y + CHART_H - (samples[samples.length - 1].h / chartMax) * chartHeight}
+                  y2={chartBase - (samples[samples.length - 1].h / chartMax) * chartHeight}
                   stroke="#3d7a4f"
                   strokeWidth="1.4"
                   strokeDasharray="7 4"
                 />
-                {sight.blocks.slice(0, 1).map((item) => {
+                {sight.blocks.map((item) => {
                   const x = CHART_X + item.sample.t * CHART_W;
-                  const y = CHART_Y + CHART_H - (item.sample.h / chartMax) * chartHeight;
-                  return <circle key={item.index} cx={x} cy={y} r="5" fill="#b23a38" opacity="0.8" />;
+                  const y = chartBase - (item.sample.h / chartMax) * chartHeight;
+                  return <circle key={item.index} cx={x} cy={y} r="3.2" fill="#b23a38" opacity="0.5" />;
                 })}
+                {sight.highest ? (() => {
+                  const x = CHART_X + sight.highest.sample.t * CHART_W;
+                  const y = chartBase - (sight.highest.sample.h / chartMax) * chartHeight;
+                  return (
+                    <g>
+                      <circle cx={x} cy={y} r="5.6" fill="#b23a38" stroke="#fffdf6" strokeWidth="1.2" />
+                      <text x={x} y={y - 9} textAnchor="middle" fontSize="7.5" fill="#b23a38">最高遮挡 {Math.round(sight.highest.sample.h)} m</text>
+                    </g>
+                  );
+                })() : null}
               </g>
             ) : null}
           </g>
-          <g transform={`translate(${CHART_X} ${CHART_Y + CHART_H + 4})`}>
+          <g transform={`translate(${CHART_X} ${chartBase + 4})`}>
             {[0, 0.25, 0.5, 0.75, 1].map((t) => (
               <g key={t}>
                 <line y1="0" y2="4" stroke="#6f6150" />
@@ -454,8 +468,8 @@ export default function ProfileLab() {
             <TickSlider label="垂直放大" value={exaggeration} min={1} max={5} unit="×" onChange={setExaggeration} />
             <ToggleSwitch checked={showSight} onChange={setShowSight} label="显示视线" hint="从 A 望向 B，看中间山脊是否挡住" />
             <p className={`pf-feedback ${sight.blocks.length ? 'no' : 'ok'}`}>
-              {sight.blocks.length
-                ? `视线被山脊挡住：中间地形高出视线约 ${Math.round(sight.blocks[0].sample.h - sight.blocks[0].sightH)} m。`
+              {sight.highest
+                ? `视线被山脊挡住：最高遮挡点高出视线约 ${Math.round(sight.highest.sample.h - sight.highest.sightH)} m。`
                 : '视线没有被挡住，A 点可以看到 B 点。'}
             </p>
           </ControlSection>

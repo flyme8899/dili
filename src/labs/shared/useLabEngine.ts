@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type { BaseLab3DState, LabEngine3DBridge, LegendItem, Scene3DLabSlug } from '@/contracts/scene3d';
 import type { CatalogPage } from '@/data/catalog';
 
@@ -25,7 +25,7 @@ export function useLabEngine({ page, steps, views, onPause2d, initialExtra }: La
   const [step, setStep] = useState(0);
   const [full, setFull] = useState(false);
   const [closing, setClosing] = useState(false);
-  const [panel, setPanel] = useState(true);
+  const [panel, setPanel] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth > 760));
   const [teachVisible, setTeachVisible] = useState(false);
   const [view, setView] = useState(views[0] ?? 'front');
   const [freeCam, setFreeCam] = useState(false);
@@ -37,7 +37,7 @@ export function useLabEngine({ page, steps, views, onPause2d, initialExtra }: La
   const initialExtraRef = useRef<Record<string, unknown>>(initialExtra ?? {});
   const [extra, setExtra] = useState<Record<string, unknown>>(() => initialExtraRef.current);
 
-  const legend: ReadonlyArray<LegendItem> = useMemo(
+  const defaultLegend: ReadonlyArray<LegendItem> = useMemo(
     () => [
       [steps[step] ?? page.name, page.bookId === '7a' ? '#b23a38' : page.bookId === '7b' ? '#c06f17' : page.bookId === '8a' ? '#2b67a3' : '#3d7a4f', 'line'],
       [page.unit, '#e5b45a', 'dot'],
@@ -45,6 +45,10 @@ export function useLabEngine({ page, steps, views, onPause2d, initialExtra }: La
     ],
     [page, step, steps],
   );
+
+  const legend: ReadonlyArray<LegendItem> = Array.isArray(extra.legend)
+    ? (extra.legend as ReadonlyArray<LegendItem>)
+    : defaultLegend;
 
   const state: LabEngineState = {
     ...extra,
@@ -163,17 +167,37 @@ export function useLabEngine({ page, steps, views, onPause2d, initialExtra }: La
     };
   }, [onPause2d, steps.length, views]);
 
-  const openTheater = () => {
+  const openTheater = useCallback(() => {
     setFull(true);
     setClosing(false);
-    setPanel(true);
-  };
+    setPanel(typeof window === 'undefined' ? true : window.innerWidth > 760);
+  }, []);
 
-  const closeTheater = () => {
+  const closeTheater = useCallback(() => {
     setClosing(true);
-  };
+  }, []);
 
-  const showTeacher = () => setTeachVisible(true);
+  const showTeacher = useCallback(() => setTeachVisible(true), []);
+
+  const setViewAndSync = useCallback(
+    (key: string) => {
+      engine.setView(key);
+    },
+    [engine],
+  );
+
+  const patchExtra = useCallback((partial: Record<string, unknown>) => {
+    setExtra((current) => {
+      const next = { ...current, ...partial };
+      stateRef.current = { ...stateRef.current, ...partial };
+      return next;
+    });
+  }, []);
+
+  const resetExtra = useCallback(() => {
+    setExtra(initialExtraRef.current);
+    stateRef.current = { ...stateRef.current, ...initialExtraRef.current };
+  }, []);
 
   return {
     state,
@@ -182,15 +206,12 @@ export function useLabEngine({ page, steps, views, onPause2d, initialExtra }: La
     closeTheater,
     showTeacher,
     setStep,
-    setView,
+    setView: setViewAndSync,
     setSpin,
     setPlay,
     setPop,
     setPanel,
-    patchExtra: (partial: Record<string, unknown>) => {
-      setExtra((current) => ({ ...current, ...partial }));
-      stateRef.current = { ...stateRef.current, ...partial };
-    },
-    resetExtra: () => setExtra(initialExtraRef.current),
+    patchExtra,
+    resetExtra,
   };
 }

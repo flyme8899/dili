@@ -3,19 +3,22 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import { lonLatToVec3 } from '@/components/three/globeUtils';
 import { smoothstep } from '@/components/three/terrainUtils';
 import {
   BRAZIL_BOX,
+  BRAZIL_OUTLINE,
   DEFAULT_CAM,
   addWorldLights,
   brazilHeight,
   buildGlobeEarth,
+  buildGlobePatch,
   buildLonLatTubeRegion,
   buildRegionTerrain,
   buildStarPoints,
   disposeObject3D,
+  boolOf,
   isDarkTheme,
   lonLatToXZ,
   numOf,
@@ -46,12 +49,9 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
   earthRoot.add(buildStarPoints(360, 36, 52));
   const globe = buildGlobeEarth(host, EARTH_R);
   earthRoot.add(globe.group);
-  const brGlow = new THREE.Mesh(
-    new THREE.SphereGeometry(EARTH_R * 1.003, 24, 16, 0.2, 0.5, 0.55, 0.35),
-    new THREE.MeshStandardMaterial({ color: '#38a050', transparent: true, opacity: 0.28, depthWrite: false }),
-  );
-  brGlow.rotation.y = -0.6;
-  earthRoot.add(brGlow);
+  const brGlow = buildGlobePatch(EARTH_R, BRAZIL_OUTLINE, '#38a050', 0.34);
+  // 挂到旋转地球节点下，随地球一起自转（以前挂 earthRoot 且经纬范围错位，巴西落到北太平洋）
+  globe.earth.add(brGlow);
 
   const lights = addWorldLights(scene, '#a8c8e0');
   lights.key.intensity = 0.55;
@@ -165,7 +165,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
     exposure: 0.9,
     style: { bgTop: '#081018', bgBottom: '#142030' },
     theme: { dark: { bgTop: '#040810', bgBottom: '#0c1820', exposure: 0.68 } },
-    cam: { ...DEFAULT_CAM, dist: [8, 45] as const, far: 100 },
+    cam: { ...DEFAULT_CAM, dist: [3, 45] as const, far: 100 },
 
     poseKey(state) {
       return `${resolveMode(state)}|${strOf(state, 'view', '')}`;
@@ -179,7 +179,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
       if (mode === 'brazil') {
         return poseAtRegion(BRAZIL_BOX, -58, -12, terrain.sampleY, { az: -25, el: 44, dist: 22 });
       }
-      return { target: new THREE.Vector3(0, 0, 0), az: 25, el: 18, dist: 4 };
+      return { target: new THREE.Vector3(0, 0, 0), az: 35, el: -10, dist: 4.4 };
     },
 
     update(state, dt) {
@@ -194,7 +194,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
       brazilRoot.visible = mode === 'brazil';
       canopyRoot.visible = mode === 'canopy';
 
-      earthSpin += dt * 0.07;
+      if (boolOf(state, 'spin', false)) earthSpin += dt * 0.07;
       globe.earth.rotation.y = earthSpin;
 
       const year = numOf(state, 'deforestYear', 2000);
@@ -222,8 +222,8 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
         return;
       }
       if (mode === 'earth') {
-        const v = new THREE.Vector3();
-        lonLatToVec3(-55, -10, v, EARTH_R * 1.05);
+        const v = lonLatToVec3(-55, -10, new THREE.Vector3(), EARTH_R * 1.05);
+        globe.earth.localToWorld(v);
         const p = helper.scr(v);
         if (p) helper.tag('br', '巴西', p.x, p.y, { key: '#38a050', op: alpha });
         return;
@@ -249,6 +249,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
       disposeObject3D(earthRoot);
       disposeObject3D(brazilRoot);
       disposeObject3D(canopyRoot);
+      releaseWorldResources(scene);
     },
   };
 

@@ -156,6 +156,16 @@ function partialPath(path: readonly LonLat[], fraction: number): LonLat[] {
   return out;
 }
 
+function distanceKm(aLon: number, aLat: number, bLon: number, bLat: number): number {
+  const toRad = Math.PI / 180;
+  const dLat = (bLat - aLat) * toRad;
+  const dLon = (bLon - aLon) * toRad;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(aLat * toRad) * Math.cos(bLat * toRad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
 function readExtra(state: LabEngineState): TransportExtra {
   const mode = state.sceneMode;
   const layer = state.netLayer;
@@ -180,7 +190,7 @@ function ProjectSketch({ project }: { project: SuperProject }) {
   const w = 300;
   const h = 150;
   return (
-    <g className="cn8-sketch">
+    <g className="cn8c-sketch">
       <rect x="0" y="0" width={w} height={h} rx="10" fill="#fffdf6" stroke="#8a7c68" strokeWidth="1" />
       {project.key === 'bridge' ? (
         <g>
@@ -322,7 +332,24 @@ export default function TransportLab() {
   const origin = cityByKey(extra.originCity);
   const [ox, oy] = proj.xy(origin.lon, origin.lat);
   const [ox2] = proj.xy(origin.lon + 1, origin.lat);
-  const pxPerKm = (ox2 - ox) / (111.32 * Math.cos((origin.lat * Math.PI) / 180));
+  const pxPerKm = Math.abs(ox2 - ox) / (111.32 * Math.cos((origin.lat * Math.PI) / 180));
+  const isoRadiusKm = (hours: number): number => {
+    const samples = HUB_CITIES.filter((city) => city.key !== origin.key)
+      .map((city) => ({
+        hours: hsrHours(origin.key, city.key),
+        km: distanceKm(origin.lon, origin.lat, city.lon, city.lat),
+      }))
+      .sort((a, b) => a.hours - b.hours);
+    if (samples.length === 0) return Math.max(0, (hours - 0.4) * 260);
+    const exact = samples.find((sample) => Math.abs(sample.hours - hours) < 0.05);
+    if (exact) return exact.km;
+    const lower = [...samples].reverse().find((sample) => sample.hours <= hours);
+    const upper = samples.find((sample) => sample.hours >= hours);
+    if (!lower) return upper ? upper.km : 0;
+    if (!upper) return lower.km;
+    const t = (hours - lower.hours) / Math.max(0.01, upper.hours - lower.hours);
+    return lower.km + (upper.km - lower.km) * t;
+  };
   const reachable = HUB_CITIES.filter((city) => city.key !== origin.key && hsrHours(origin.key, city.key) <= extra.isoHours);
   const longhai = HSR_LINES.find((line) => line.key === 'longhai')!;
   const longhaiPartial = partialPath(longhai.path, buildFraction(extra.buildYear));
@@ -421,11 +448,11 @@ export default function TransportLab() {
 
         {/* 步骤 4：等时圈 */}
         {state.step === 3 ? (
-          <g className="cn8-iso">
+          <g className="cn8c-iso">
             {[1, 2, 3, 4, 5, 6, 7, 8]
               .filter((hours) => hours <= extra.isoHours)
               .map((hours) => {
-                const km = Math.max(0, (hours - 0.4) * 260) / 1.18;
+                const km = isoRadiusKm(hours);
                 return (
                   <circle
                     key={hours}
@@ -439,7 +466,7 @@ export default function TransportLab() {
                   />
                 );
               })}
-            <circle cx={ox} cy={oy} r={Math.max(4, ((extra.isoHours - 0.4) * 260) / 1.18 * pxPerKm)} fill="#5aa0ff" opacity="0.1" />
+            <circle cx={ox} cy={oy} r={Math.max(4, isoRadiusKm(extra.isoHours) * pxPerKm)} fill="#5aa0ff" opacity="0.1" />
           </g>
         ) : null}
 
@@ -553,7 +580,7 @@ export default function TransportLab() {
               unit=" 年"
               onChange={(value) => patch({ buildYear: value })}
             />
-            <div className="cn8-card">
+            <div className="cn8c-card">
               {LONGHAI_TIMELINE.map((item) => (
                 <p key={item.year} style={{ opacity: extra.buildYear >= item.year ? 1 : 0.4, margin: '3px 0' }}>
                   <b>{item.year}</b> {item.title}

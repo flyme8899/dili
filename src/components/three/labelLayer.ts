@@ -7,7 +7,7 @@
  */
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const UI_SELECTOR = '.th-card, .th-pull, .cn, .teach';
+const UI_SELECTOR = '.th-card, .th-pull, .th-dock, .th-tabs, .th-title, .cn, .teach';
 
 export interface LabelHandOptions {
   color?: string;
@@ -108,7 +108,9 @@ const DEG = Math.PI / 180;
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
 
 export function createLabelLayer({ layer, svg }: { layer: HTMLElement; svg: SVGSVGElement }): LabelLayer {
-  let vw = typeof innerWidth === 'number' ? innerWidth : 1280;
+  const resolveWin = (): HTMLElement | null => layer.closest<HTMLElement>('.th-win');
+  const winInit = resolveWin();
+  let vw = winInit?.clientWidth || layer.clientWidth || (typeof innerWidth === 'number' ? innerWidth : 1280);
   const divs = new Map<string, PooledDiv>();
   const shapes = new Map<string, PooledShape>();
   const used = new Set<string>();
@@ -170,22 +172,27 @@ export function createLabelLayer({ layer, svg }: { layer: HTMLElement; svg: SVGS
   let center: readonly [number, number, number] = [0, 0, 1];
   let busyFlag = false;
   let fs = 16;
-  let vh = typeof innerHeight === 'number' ? innerHeight : 720;
+  let vh = winInit?.clientHeight || layer.clientHeight || (typeof innerHeight === 'number' ? innerHeight : 720);
   const placed: Box[] = [];
   let uiBoxes: Box[] = [];
   let lastUiRefresh = -1e9;
+  let lastUiW = vw;
+  let lastUiH = vh;
 
   function refreshUi(): void {
     const now = performance.now();
-    if (now - lastUiRefresh < 240) return;
+    if (vw === lastUiW && vh === lastUiH && now - lastUiRefresh < 240) return;
     lastUiRefresh = now;
+    lastUiW = vw;
+    lastUiH = vh;
     const theater = layer.closest('.theater');
     if (!theater) {
       uiBoxes = [];
       return;
     }
     if (theater.classList.contains('idle')) return;
-    const base = layer.getBoundingClientRect();
+    const host = resolveWin() ?? layer;
+    const base = host.getBoundingClientRect();
     const boxes: Box[] = [];
     for (const node of theater.querySelectorAll(UI_SELECTOR)) {
       const computed = getComputedStyle(node);
@@ -423,9 +430,10 @@ export function createLabelLayer({ layer, svg }: { layer: HTMLElement; svg: SVGS
       placed.length = 0;
       busyFlag = false;
       fs = nextFs;
-      vw = nextVw;
+      const win = resolveWin();
+      vw = win?.clientWidth || nextVw || layer.clientWidth || innerWidth;
       if (nextCenter) center = nextCenter;
-      vh = layer.clientHeight || innerHeight;
+      vh = win?.clientHeight || layer.clientHeight || innerHeight;
       refreshUi();
     },
     busy() {

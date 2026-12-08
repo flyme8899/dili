@@ -134,6 +134,102 @@ export const WESTEUROPE_CAPS = [
   { sub: 'south', name: '马德里', gdp: 3.2 },
 ] as const;
 
+export type WaveBQuizItem = {
+  q: string;
+  options: readonly string[];
+  answer: number;
+  hint?: string;
+};
+
+export const WAVE_B_QUIZZES: Record<string, readonly WaveBQuizItem[]> = {
+  japan: [
+    {
+      q: '日本多火山、地震的主要原因是？',
+      options: ['位于板块内部', '太平洋板块向亚欧板块俯冲', '地处赤道附近', '岛屿面积狭小'],
+      answer: 1,
+      hint: '环太平洋火山地震带上的俯冲带是震源集中区。',
+    },
+    {
+      q: '日本由哪四大岛组成？',
+      options: ['北海道、本州、四国、九州', '本州、冲绳、奄美、对马', '四国、九州、硫黄、北海道', '本州、台湾、千岛、库页'],
+      answer: 0,
+    },
+    {
+      q: '日本工业主要分布在？',
+      options: ['内陆高原', '太平洋沿岸与濑户内海沿岸', '日本海沿岸山地', '北海道冻原带'],
+      answer: 1,
+    },
+  ],
+  india: [
+    {
+      q: '印度大部分地区属于什么气候？',
+      options: ['温带海洋性气候', '热带季风气候', '热带雨林气候', '地中海气候'],
+      answer: 1,
+    },
+    {
+      q: '西南季风通常在哪几个月带来丰沛降水？',
+      options: ['12—次年2月', '3—5月', '6—9月', '10—11月'],
+      answer: 2,
+    },
+    {
+      q: '印度人口总量近年与中国相比？',
+      options: ['仍明显少于中国', '已超过中国', '不足中国一半', '两国人口相当且不再变化'],
+      answer: 1,
+    },
+  ],
+  russia: [
+    {
+      q: '俄罗斯亚洲部分地势总体特征？',
+      options: ['北高南低', '南高北低', '西高东低', '东高西低'],
+      answer: 1,
+    },
+    {
+      q: '下列哪条河流自南向北注入北冰洋？',
+      options: ['伏尔加河', '多瑙河', '勒拿河', '湄公河'],
+      answer: 2,
+    },
+    {
+      q: '西伯利亚大铁路大致走向？',
+      options: ['南北向', '东西向横贯', '环绕北冰洋', '仅连接欧洲部分'],
+      answer: 1,
+    },
+  ],
+  mideast: [
+    {
+      q: '西亚被称为“三洲五海之地”，五海不包括？',
+      options: ['里海', '黑海', '波罗的海', '红海'],
+      answer: 2,
+    },
+    {
+      q: '世界石油储量最集中的海域是？',
+      options: ['波斯湾及其沿岸', '北冰洋', '加勒比海', '孟加拉湾'],
+      answer: 0,
+    },
+    {
+      q: '西亚农业常采用什么方式节约用水？',
+      options: ['漫灌水田', '滴灌', '围湖造田', '捕捞替代种植'],
+      answer: 1,
+    },
+  ],
+  westeurope: [
+    {
+      q: '欧洲西部大部分地区的气候类型？',
+      options: ['温带海洋性气候', '热带沙漠气候', '亚热带季风气候', '寒带苔原气候'],
+      answer: 0,
+    },
+    {
+      q: '温带海洋性气候适合发展的农业类型？',
+      options: ['热带经济作物', '乳畜业', '水稻种植', '绿洲棉花'],
+      answer: 1,
+    },
+    {
+      q: '北大西洋暖流对西欧的影响主要是？',
+      options: ['降温减湿', '增温增湿', '形成季风', '带来旱涝交替'],
+      answer: 1,
+    },
+  ],
+};
+
 export function westEuropeProfile(lon: number): ReadonlyArray<{ x: number; elev: number; label?: string }> {
   const north = lon < 5 ? 1.2 : lon < 12 ? 0.4 : 0.6;
   const alps = lon > 6 && lon < 12 ? 3.2 : north;

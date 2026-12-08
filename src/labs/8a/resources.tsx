@@ -109,13 +109,23 @@ function readExtra(state: LabEngineState): ResourcesExtra {
 }
 
 /** 3D 场景里的远洋航线走向（上海 → 马六甲方向） */
-const ROUTE_PATH: ReadonlyArray<readonly [number, number]> = [
-  [121.5, 31.2],
-  [122, 26],
-  [118, 18],
-  [108, 8],
-  [100, 2],
-];
+const ROUTE_PATHS: Record<string, ReadonlyArray<readonly [number, number]>> = {
+  马六甲航线: [
+    [121.5, 31.2],
+    [123.2, 27.0],
+    [120.5, 22.4],
+    [113.5, 18.6],
+    [106.0, 17.3],
+    [100.5, 17.1],
+  ],
+  太平洋航线: [
+    [121.5, 31.2],
+    [124.5, 28.0],
+    [128.0, 24.5],
+    [132.0, 21.0],
+    [135.0, 18.6],
+  ],
+};
 
 function SiteMarker({ site, x, y }: { site: ResourceSite; x: number; y: number }) {
   const color =
@@ -298,7 +308,9 @@ export default function ResourcesLab() {
     () => RESOURCE_SITES.filter((site) => extra.layer === 'all' || site.layer === extra.layer),
     [extra.layer],
   );
-  const routeVisible = extra.layer === 'all' || extra.layer === 'marine' || extra.routeKey !== '';
+  const activeRoute = ROUTE_PATHS[extra.routeKey] ?? [];
+  const routeVisible =
+    activeRoute.length > 1 && (extra.layer === 'all' || extra.layer === 'marine');
   const layerInfo = RESOURCE_LAYER_INFO.find((item) => item.key === extra.layer) ?? RESOURCE_LAYER_INFO[0];
 
   const setLayer = useCallback(
@@ -348,7 +360,7 @@ export default function ResourcesLab() {
             <>
               {routeVisible ? (
                 <path
-                  d={ROUTE_PATH.map(([lon, lat], i) => `${i === 0 ? 'M' : 'L'}${p.x(lon).toFixed(1)},${p.y(lat).toFixed(1)}`).join('')}
+                  d={activeRoute.map(([lon, lat], i) => `${i === 0 ? 'M' : 'L'}${p.x(lon).toFixed(1)},${p.y(lat).toFixed(1)}`).join('')}
                   fill="none"
                   stroke="#2b67a3"
                   strokeWidth={2.4}

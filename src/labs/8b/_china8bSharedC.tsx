@@ -11,6 +11,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -19,7 +20,7 @@ import {
   type ReactNode,
   type SVGProps,
 } from 'react';
-import { geoEquirectangular, type GeoPermissibleObjects } from 'd3-geo';
+import { geoConicEqualArea, type GeoPermissibleObjects } from 'd3-geo';
 import type { LabEngine3DBridge, LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import type { CatalogPage } from '@/data/catalog';
 import { LabBookLayout } from '@/components/lab/LabBookLayout';
@@ -107,13 +108,13 @@ export type { RasterColor, StageProj };
 const STYLE_ID = 'cc8b-stage-style';
 
 const CSS = `
-.cc-stage{position:relative;z-index:2;flex:1;display:flex;flex-direction:column;gap:8px;min-height:430px;padding:6px 6px 12px;touch-action:none;user-select:none}
+.cc-stage{position:relative;z-index:2;flex:1;display:flex;flex-direction:column;gap:8px;min-height:0;padding:6px 6px 12px;user-select:none}
 .cc-stage.paused{opacity:.5;filter:blur(1px)}
-.cc-map{position:relative;width:100%;max-width:940px;margin:0 auto}
+.cc-map{position:relative;width:100%;max-width:940px;margin:0 auto;overflow:hidden}
 .cc-raster{position:absolute;inset:0;width:100%;height:100%;display:block;border-radius:6px}
-.cc-svg{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible;touch-action:none}
+.cc-svg{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:hidden}
 .cc-svg.cc-static{position:static;height:auto;width:100%}
-.cc-svg.cc-pick{cursor:crosshair}
+.cc-svg.cc-pick{cursor:crosshair;touch-action:none}
 .cc-label{font-family:var(--hand,"LXGW WenKai Screen","Kaiti SC","STKaiti","KaiTi",cursive);paint-order:stroke;stroke:rgba(251,247,236,.82);stroke-width:2.6px;stroke-linejoin:round}
 .cc-label.cc-plain{stroke:none}
 .cc-note{font-family:var(--sans);font-size:11px;fill:#6f6150;paint-order:stroke;stroke:rgba(251,247,236,.85);stroke-width:2.4px}
@@ -154,28 +155,38 @@ function toFeature(points: ReadonlyArray<LonLat>): GeoPermissibleObjects {
   } as GeoPermissibleObjects;
 }
 
-/**
- * 区域等距圆柱投影（plate carrée）：与 3D 场景 `lonLatToXZ` 同一映射，
- * 因此 2D 图上的经纬度与 3D 沙盘一一对应。
- */
+/** 区域等积圆锥投影：中央经线取区域中心，标准纬线取中心 ±6°，避免等距圆柱的横向拉伸。 */
 export function createRegionProj(
   bounds: BoxBounds,
   width: number,
   height: number,
   pad = 10,
 ): StageProj {
-  const projection = geoEquirectangular().fitExtent(
-    [
-      [pad, pad],
-      [width - pad, height - pad],
-    ],
-    toFeature([
-      [bounds.lon0, bounds.lat0],
-      [bounds.lon1, bounds.lat0],
-      [bounds.lon1, bounds.lat1],
-      [bounds.lon0, bounds.lat1],
-    ]),
-  );
+  const centerLon = (bounds.lon0 + bounds.lon1) / 2;
+  const centerLat = (bounds.lat0 + bounds.lat1) / 2;
+  const projection = geoConicEqualArea()
+    .rotate([-centerLon, 0])
+    .center([0, centerLat])
+    .parallels([Math.max(5, centerLat - 6), Math.min(60, centerLat + 6)])
+    .fitExtent(
+      [
+        [pad, pad],
+        [width - pad, height - pad],
+      ],
+      toFeature([
+        [bounds.lon0, bounds.lat0],
+        [bounds.lon1, bounds.lat0],
+        [bounds.lon1, bounds.lat1],
+        [bounds.lon0, bounds.lat1],
+      ]),
+    );
+  if (
+    !Number.isFinite(projection.scale()) ||
+    !Number.isFinite(projection.translate()[0]) ||
+    !Number.isFinite(projection.translate()[1])
+  ) {
+    projection.scale(1).translate([width / 2, height / 2]);
+  }
   return {
     projection,
     width,
@@ -263,6 +274,7 @@ export function RegionFrame({
 }: RegionFrameProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const dragging = useRef(false);
+  const clipId = `cc-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
   const handle = (phase: 'down' | 'move' | 'up') => (event: ReactPointerEvent<SVGSVGElement>) => {
     if (!onPick) return;
@@ -302,7 +314,12 @@ export function RegionFrame({
         onPointerCancel={onPick ? handle('up') : undefined}
         {...svgProps}
       >
-        {children}
+        <defs>
+          <clipPath id={clipId}>
+            <rect x={0} y={0} width={width} height={height} rx={6} />
+          </clipPath>
+        </defs>
+        <g clipPath={`url(#${clipId})`}>{children}</g>
       </svg>
     </div>
   );

@@ -135,6 +135,24 @@ const LEGENDS: Record<number, LegendItem[]> = {
 const LANDFORM_KEYS: readonly SouthLandformKey[] = ['karst', 'danxia', 'hills', 'basin'];
 const CROP_KEYS: readonly CropKey[] = ['paddy', 'fish', 'tea'];
 
+/**
+ * 标注避让（实测重叠 6 处）：
+ * 成都平原↔成都、珠江三角洲↔广州、四川盆地↔成都、滇池↔昆明、
+ * 洞庭湖平原↔洞庭湖、鄱阳湖平原↔鄱阳湖。
+ */
+const PLAIN_LABEL: Record<string, { readonly dx: number; readonly dy: number; readonly anchor: 'start' | 'middle' | 'end' }> = {
+  chengdu: { dx: 0, dy: 26, anchor: 'middle' },
+  zhujiang: { dx: 0, dy: 28, anchor: 'middle' },
+  dongting: { dx: 0, dy: 22, anchor: 'middle' },
+  poyang: { dx: 30, dy: 16, anchor: 'middle' },
+};
+const LANDFORM_LABEL: Record<string, { readonly dx: number; readonly dy: number; readonly anchor: 'start' | 'end' }> = {
+  basin: { dx: -16, dy: -8, anchor: 'end' },
+};
+const CITY_LABEL: Record<string, { readonly dx: number; readonly dy: number; readonly anchor: 'start' | 'end' }> = {
+  kunming: { dx: 7, dy: -9, anchor: 'start' },
+};
+
 function readExtra(state: LabEngineState): SouthExtra {
   const mode = MODES.includes(state.sceneMode as SouthMode) ? (state.sceneMode as SouthMode) : 'southMap';
   const landKey = LANDFORM_KEYS.includes(state.landformType as SouthLandformKey)
@@ -308,7 +326,8 @@ export default function SouthLab() {
 
   usePlayLoop(playing, (dt) => {
     accRef.current += dt;
-    if (state.step <= 1) {
+    // 按当前场景模式播放：地图模式播地貌，其余模式播月份（否则会出现看不见的空转）
+    if (extra.sceneMode === 'southMap') {
       if (accRef.current >= 1.2) {
         accRef.current = 0;
         const index = LANDFORM_KEYS.indexOf(extra.landformType);
@@ -337,6 +356,13 @@ export default function SouthLab() {
     [engineApi, patch],
   );
 
+  // 3D 剧场切视角时同步 2D 场景模式（否则 2D 舞台与剧场机位脱节）
+  useEffect(() => {
+    if (MODES.includes(state.view as SouthMode) && state.view !== extra.sceneMode) {
+      patch({ sceneMode: state.view as SouthMode });
+    }
+  }, [state.view, extra.sceneMode, patch]);
+
   const bridge = useMemo<LabEngine3DBridge<LabEngineState>>(
     () =>
       mergeBridge(engine, {
@@ -363,7 +389,6 @@ export default function SouthLab() {
     () => [SOUTH_REGION_RING, ...CHINA_ISLANDS.slice(0, -1), TAIWAN_RING],
     [],
   );
-  const pxPerDeg = 1000 / (SOUTH_BOUNDS.lon1 - SOUTH_BOUNDS.lon0);
   const selectedCity = SOUTH_CLIMATE_CITIES.find((c) => c.id === cityId) ?? SOUTH_CLIMATE_CITIES[0];
 
   const mapStage = (
@@ -399,9 +424,12 @@ export default function SouthLab() {
                 opacity={0.85}
               />
             ))}
-            {SOUTH_LAKES.map((lake) => (
-              <ellipse key={lake.id} className="cnb-lake" cx={proj.x(lake.lon)} cy={proj.y(lake.lat)} rx={lake.r * pxPerDeg} ry={lake.r * pxPerDeg * 0.7} />
-            ))}
+            {SOUTH_LAKES.map((lake) => {
+              // 湖泊半径按投影实际比例（投影已按 cos(lat) 校正），不再用画框宽度硬除
+              const rx = lake.r * (proj.x(lake.lon + 1) - proj.x(lake.lon));
+              const ry = lake.r * (proj.y(lake.lat) - proj.y(lake.lat + 1)) * 0.7;
+              return <ellipse key={lake.id} className="cnb-lake" cx={proj.x(lake.lon)} cy={proj.y(lake.lat)} rx={rx} ry={ry} />;
+            })}
             <path className="cnb-dash" d={SOUTH_NORTH_LINE.map(([lon, lat], i) => `${i === 0 ? 'M' : 'L'}${proj.x(lon).toFixed(1)},${proj.y(lat).toFixed(1)}`).join(' ')} />
             <text className="cnb-hand" x={proj.x(109)} y={proj.y(34.4)}>秦岭—淮河线</text>
             {state.step === 1 ? (
@@ -414,7 +442,9 @@ export default function SouthLab() {
                   strokeDasharray="7 4"
                 />
                 <text className="cnb-note" x={proj.x(104.6)} y={proj.y(24.2)}>800mm 等降水量线</text>
-                {SOUTH_CLIMATE_CITIES.map((city) => (
+                {SOUTH_CLIMATE_CITIES.map((city) => {
+                  const place = CITY_LABEL[city.id] ?? { dx: 7, dy: 4, anchor: 'start' as const };
+                  return (
                   <g key={city.id} onClick={() => setCityId(city.id)} style={{ cursor: 'pointer' }}>
                     <circle
                       cx={proj.x(city.lon)}
@@ -424,22 +454,35 @@ export default function SouthLab() {
                       stroke="#2f261e"
                       strokeWidth={1.1}
                     />
-                    <text className="cnb-city-label" x={proj.x(city.lon) + 7} y={proj.y(city.lat) + 4}>{city.name}</text>
+                    <text className="cnb-city-label" x={proj.x(city.lon) + place.dx} y={proj.y(city.lat) + place.dy} textAnchor={place.anchor}>
+                      {city.name}
+                    </text>
                   </g>
-                ))}
+                  );
+                })}
               </>
             ) : null}
-            {SOUTH_PLAINS.map((plain) => (
-              <text key={plain.id} className="cnb-note" x={proj.x(plain.lon)} y={proj.y(plain.lat)} textAnchor="middle">
-                {plain.name}
-              </text>
-            ))}
+            {SOUTH_PLAINS.map((plain) => {
+              const place = PLAIN_LABEL[plain.id] ?? { dx: 0, dy: 0, anchor: 'middle' as const };
+              return (
+                <text key={plain.id} className="cnb-note" x={proj.x(plain.lon) + place.dx} y={proj.y(plain.lat) + place.dy} textAnchor={place.anchor}>
+                  {plain.name}
+                </text>
+              );
+            })}
             {SOUTH_LANDFORMS.map((item) => {
               const on = item.key === extra.landformType;
+              const place = LANDFORM_LABEL[item.key] ?? { dx: 11, dy: 4, anchor: 'start' as const };
               return (
                 <g key={item.key} onClick={() => patch({ landformType: item.key })} style={{ cursor: 'pointer' }}>
                   <circle cx={proj.x(item.lon)} cy={proj.y(item.lat)} r={on ? 9 : 6} fill={on ? '#c85a40' : '#e8c8a0'} stroke="#2f261e" strokeWidth={1.2} />
-                  <text className="cnb-city-label" x={proj.x(item.lon) + 11} y={proj.y(item.lat) + 4} fontWeight={on ? 600 : 400}>
+                  <text
+                    className="cnb-city-label"
+                    x={proj.x(item.lon) + place.dx}
+                    y={proj.y(item.lat) + place.dy}
+                    textAnchor={place.anchor}
+                    fontWeight={on ? 600 : 400}
+                  >
                     {item.name}
                   </text>
                 </g>

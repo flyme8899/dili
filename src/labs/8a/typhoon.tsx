@@ -181,8 +181,8 @@ function DujiangyanSketch({ flow, paused }: { flow: number; paused: boolean }) {
   const dots = 24;
   const innerCount = Math.round(dots * split.inner);
   return (
-    <div className={`cn8-stage${paused ? ' is-paused' : ''}`}>
-      <svg className="cn8-svg" viewBox={`0 0 ${w} ${h}`} role="img" aria-label="都江堰平面示意">
+    <div className={`cn8c-stage${paused ? ' is-paused' : ''}`}>
+      <svg className="cn8c-svg" viewBox={`0 0 ${w} ${h}`} role="img" aria-label="都江堰平面示意">
         <rect x="0" y="0" width={w} height={h} fill="#e8eef0" />
         {/* 成都平原 */}
         <path d="M20,250 L200,250 L200,390 L20,390 Z" fill="#8ab86a" opacity="0.55" />
@@ -245,8 +245,8 @@ function ValleyTownSketch({ flow, paused }: { flow: number; paused: boolean }) {
   const w = 620;
   const h = 400;
   return (
-    <div className={`cn8-stage${paused ? ' is-paused' : ''}`}>
-      <svg className="cn8-svg" viewBox={`0 0 ${w} ${h}`} role="img" aria-label="山谷小镇避险示意">
+    <div className={`cn8c-stage${paused ? ' is-paused' : ''}`}>
+      <svg className="cn8c-svg" viewBox={`0 0 ${w} ${h}`} role="img" aria-label="山谷小镇避险示意">
         <rect x="0" y="0" width={w} height={h} fill="#dfe8ea" />
         {/* 山体 */}
         <path d="M0,340 L0,120 L110,40 L200,180 L250,300 L250,340 Z" fill="#5a6e48" />
@@ -287,7 +287,7 @@ function ValleyTownSketch({ flow, paused }: { flow: number; paused: boolean }) {
           高地避险点
         </text>
         {/* 避险路线 */}
-        <path d="M300,300 Q400,240 478,250" fill="none" stroke="#ffb84a" strokeWidth="4" strokeDasharray="8 6" className="cn8-flow" />
+        <path d="M300,300 Q400,240 478,250" fill="none" stroke="#ffb84a" strokeWidth="4" strokeDasharray="8 6" className="cn8c-flow" />
         <text x="392" y="238" fontSize="10.5" fill="#c06f17" fontFamily='"Noto Serif SC", serif'>
           向垂直于流向的高处跑
         </text>
@@ -404,7 +404,10 @@ export default function TyphoonLab() {
   const displayState = useMemo(() => ({ ...state, legend: LEGENDS[state.step] ?? LEGENDS[0] }), [state]);
 
   const intensity = typhoonIntensity(extra.typhoonProgress);
-  const [tx, ty] = proj.xy(...pathPoint(TYPHOON_PATH, extra.typhoonProgress));
+  const [tyLon, tyLat] = pathPoint(TYPHOON_PATH, extra.typhoonProgress);
+  const [tx, ty] = proj.xy(tyLon, tyLat);
+  const pxPerDegLat = Math.max(1, Math.abs(proj.xy(tyLon, tyLat + 1)[1] - ty));
+  const windRadiusPx = Math.max(12, (intensity.radius7 / 111.32) * pxPerDegLat);
   const track = TYPHOON_TRACKS.find((item) => item.key === extra.trackId) ?? TYPHOON_TRACKS[0];
   const lossPoint = DISASTER_LOSS.find((item) => item.year === extra.disasterYear) ?? DISASTER_LOSS[DISASTER_LOSS.length - 1];
   const showTyphoon = extra.disasterType === 'typhoon' || extra.disasterType === 'all';
@@ -492,7 +495,7 @@ export default function TyphoonLab() {
               <circle
                 cx={tx}
                 cy={ty}
-                r={Math.max(12, (intensity.radius7 / 111.32) * 5.2)}
+                r={windRadiusPx}
                 fill="#5aa0ff"
                 opacity="0.12"
                 stroke="#5aa0ff"
@@ -538,7 +541,7 @@ export default function TyphoonLab() {
         {state.step === 0 ? (
           <>
             <ControlSection title="2025 年主要自然灾害" note="课堂整理示意">
-              <div className="cn8-card">
+              <div className="cn8c-card">
                 {DISASTER_TOP10.map((item) => (
                   <p key={item.rank} style={{ margin: '4px 0' }}>
                     <b>

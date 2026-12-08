@@ -10,10 +10,55 @@ import { hasScene, loadScene } from '@/scenes3d/registry';
 import type { LabEngineState } from '@/labs/shared/useLabEngine';
 import type { CatalogPage } from '@/data/catalog';
 import { installTouchGuard } from '@/utils/touchGuard';
-import { IconClose, IconCube, IconRefresh, IconTeacher } from '@/components/shell/Icons';
+import { IconClose, IconCube, IconPanel, IconRefresh, IconTeacher } from '@/components/shell/Icons';
 import { useTheme } from '@/components/shell/ThemeProvider';
 import { ConsolePanel, ControlSection, PresetPills, Readout, ToggleSwitch } from './ConsolePanel';
 import { TeacherDrawer } from './TeacherDrawer';
+
+const SPIN_SLUGS = new Set<string>([
+  'globe',
+  'rotation',
+  'world',
+  'drift',
+  'plates',
+  'weather',
+  'altitude',
+  'rain',
+  'zones',
+  'people',
+  'language',
+  'tshirt',
+  'asia',
+  'usfarm',
+  'rainforest',
+  'antarctica',
+  'territory',
+]);
+
+const PLAY_UNSUPPORTED_SLUGS = new Set<string>([
+  'globe',
+  'rotation',
+  'contour',
+  'australia',
+  'usfarm',
+  'rainforest',
+  'antarctica',
+  'provinces',
+  'huline',
+  'ethnic',
+  'steps',
+]);
+
+const POP_META: Record<string, { label: string; hint: string }> = {
+  contour: { label: '长成小岛 / 压成地图', hint: '在立体小岛与平面等高线图之间切换' },
+  world: { label: '立体浮雕 / 平铺地图', hint: '增强大洲大洋的立体起伏与抬升效果' },
+  drift: { label: '抬升陆块 / 贴合球面', hint: '切换陆块浮雕厚度' },
+  plates: { label: '拉开剖面 / 恢复默认', hint: '放大板块构造剖面张开幅度' },
+  zones: { label: '压平地形 / 立体展示', hint: '在立体气候地形与平铺视图间切换' },
+  people: { label: '立体柱状 / 平面色块', hint: '切换世界人口柱状立体高度' },
+  language: { label: '压平底座 / 立体展示', hint: '切换文化建筑底座高度' },
+  settlement: { label: '压平聚落 / 立体房屋', hint: '切换聚落房屋立体起伏' },
+};
 
 interface Theater3DProps {
   page: CatalogPage;
@@ -29,9 +74,17 @@ interface Theater3DProps {
   onTogglePlay: () => void;
   /** 可选：注入当前实验专属的 3D 控制台交互区块（如 /globe 与 /contour 的实时参数滑块/开关）。 */
   consoleExtra?: ReactNode;
-  /** 可选：覆写底部播放按钮激活态与文案（如 /globe 的「转一转 / 停一停」）。 */
+  /** 可选：覆写底部播放按钮激活态与文案（如 /globe 的「转一转 / 停一停」或 /contour 的「压成地图 / 长成小岛」）。 */
   playActive?: boolean;
   playLabels?: readonly [offLabel: string, onLabel: string];
+  /** 可选：覆写底部操作提示文案 */
+  hintText?: string;
+  /** 可选：隐藏不适用于当前场景的通用控制台开关与读数 */
+  hideSpin?: boolean;
+  hidePlayToggle?: boolean;
+  hideGenericReadouts?: boolean;
+  /** 可选：按步骤定制教师提示主体 */
+  teacherBody?: ReactNode;
 }
 
 export function Theater3D({
@@ -49,6 +102,11 @@ export function Theater3D({
   consoleExtra,
   playActive,
   playLabels,
+  hintText,
+  hideSpin,
+  hidePlayToggle,
+  hideGenericReadouts,
+  teacherBody,
 }: Theater3DProps) {
   const { theme, toggle } = useTheme();
   const winRef = useRef<HTMLDivElement>(null);
@@ -152,6 +210,7 @@ export function Theater3D({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (document.querySelector('.mz')) return;
       const target = event.target as HTMLElement | null;
       if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') return;
       if (event.key === 'Escape') {
@@ -168,6 +227,7 @@ export function Theater3D({
       } else if (event.key === 'p' || event.key === 'P' || event.code === 'Space') {
         if (event.code === 'Space' && target?.closest('button, a, select, [contenteditable="true"]')) return;
         event.preventDefault();
+        event.stopPropagation();
         onTogglePlay();
       } else if (event.key === 'r' || event.key === 'R') {
         event.preventDefault();
@@ -175,6 +235,13 @@ export function Theater3D({
       } else if (event.key === 'f' || event.key === 'F') {
         event.preventDefault();
         engine.closeFull();
+      } else if (event.key === 'v' || event.key === 'V') {
+        if (views.length > 0) {
+          event.preventDefault();
+          const idx = views.findIndex(([key]) => key === state.view);
+          const next = views[(idx + 1) % views.length]?.[0];
+          if (next) onSetView(next);
+        }
       } else if (event.key === 'ArrowLeft') {
         event.preventDefault();
         onStep(Math.max(0, state.step - 1));
@@ -183,18 +250,18 @@ export function Theater3D({
         onStep(Math.min(steps.length - 1, state.step + 1));
       } else if (/^[1-9]$/.test(event.key)) {
         event.preventDefault();
-        onStep(Number(event.key) - 1);
+        onStep(Math.min(steps.length - 1, Number(event.key) - 1));
       }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [engine, onReset, onStep, onTogglePlay, onToggleTeacher, state.panel, state.step, state.teachVisible, steps.length]);
+  }, [engine, onReset, onSetView, onStep, onTogglePlay, onToggleTeacher, state.panel, state.step, state.teachVisible, state.view, steps.length, views]);
 
   useEffect(() => {
     const wake = () => {
       setIdle(false);
       window.clearTimeout(idleTimer.current);
-      idleTimer.current = window.setTimeout(() => setIdle(true), 3500);
+      idleTimer.current = window.setTimeout(() => setIdle(true), 6000);
     };
     wake();
     window.addEventListener('pointermove', wake, { passive: true });
@@ -240,6 +307,13 @@ export function Theater3D({
           ? '#2b67a3'
           : '#3d7a4f';
 
+  const viewLabel = views.find(([key]) => key === state.view)?.[1] ?? state.view;
+  const showSpin = !hideSpin && SPIN_SLUGS.has(page.slug);
+  const showPlayToggle = !hidePlayToggle && !PLAY_UNSUPPORTED_SLUGS.has(page.slug);
+  const popMeta = POP_META[page.slug] ?? null;
+  const showMorphSection = showSpin || showPlayToggle || popMeta !== null;
+  const effectivePlayActive = playActive ?? Boolean(state.play);
+
   const theater = (
     <div
       className={`theater ph-${phase}${state.panel ? ' panel' : ''}${idle ? ' idle' : ''}${panMode === 'move' ? ' panmode' : ''}`}
@@ -275,7 +349,8 @@ export function Theater3D({
             <button type="button" onClick={toggle} title="明暗主题">
               {theme === 'dark' ? '☾' : '☀'}
             </button>
-            <button type="button" onClick={() => engine.togglePanel()} title="收起控制台 (H)">
+            <button type="button" onClick={() => engine.togglePanel()} title={state.panel ? '收起控制台 (H)' : '展开控制台 (H)'} aria-label={state.panel ? '收起控制台' : '展开控制台'}>
+              <IconPanel />
               <span>{state.panel ? '收起' : '控制台'}</span>
             </button>
           </div>
@@ -297,30 +372,32 @@ export function Theater3D({
           ))}
         </div>
 
-        <div className="th-legend" aria-label="图例">
-          {state.legend.map(([label, color, kind]) => (
-            <span key={`${label}-${kind}`}>
-              <i className={kind === 'dot' ? 'dot' : kind === 'fill' ? 'fill' : 'line'} style={{ background: color }} />
-              {label}
-            </span>
-          ))}
-        </div>
+        {state.legend.length > 0 ? (
+          <div className="th-legend" aria-label="图例">
+            {state.legend.map(([label, color, kind]) => (
+              <span key={`${label}-${kind}`}>
+                <i className={kind === 'dot' ? 'dot' : kind === 'fill' ? 'fill' : kind === 'dash' ? 'dash' : 'line'} style={{ background: kind === 'dash' ? 'transparent' : color, borderColor: color }} />
+                {label}
+              </span>
+            ))}
+          </div>
+        ) : null}
 
         <div className="th-hint">
           <IconCube />
-          <span>{page.hint}</span>
+          <span>{hintText ?? page.hint}</span>
         </div>
 
         <div className="th-dock">
           <button
             type="button"
-            className={`th-play${(playActive ?? Boolean(state.play)) ? ' on' : ''}`}
+            className={`th-play${effectivePlayActive ? ' on' : ''}`}
             onClick={onTogglePlay}
           >
-            {(playActive ?? Boolean(state.play)) ? (playLabels?.[1] ?? '暂停') : (playLabels?.[0] ?? '播放')}
+            {effectivePlayActive ? (playLabels?.[1] ?? '暂停') : (playLabels?.[0] ?? '播放')}
           </button>
           <div className="th-views">
-            {views.slice(0, 4).map(([key, label, shortLabel]) => (
+            {views.map(([key, label, shortLabel]) => (
               <button
                 key={key}
                 type="button"
@@ -424,16 +501,26 @@ export function Theater3D({
             />
           </ControlSection>
           {consoleExtra}
-          <div className="cn-readouts">
-            <Readout label="当前步骤" value={state.step + 1} unit={`/${steps.length}`} tone="red" />
-            <Readout label="相机视角" value={state.view} tone="blue" />
-            <Readout label="控制台" value={state.panel ? '展开' : '收起'} tone="green" />
-          </div>
-          <ControlSection title="动画与形态" note="可选开关">
-            <ToggleSwitch checked={Boolean(state.spin)} onChange={() => engine.toggleSpin?.()} label="自动旋转" hint="让主体缓慢自转" />
-            <ToggleSwitch checked={Boolean(state.play)} onChange={onTogglePlay} label="播放演示" hint="播放当前步骤的关键动画" />
-            <ToggleSwitch checked={Boolean(state.pop)} onChange={() => engine.togglePop?.()} label="立体 / 压平" hint="在模型与纸面之间切换" />
-          </ControlSection>
+          {!hideGenericReadouts ? (
+            <div className="cn-readouts">
+              <Readout label="当前步骤" value={state.step + 1} unit={`/${steps.length}`} tone="red" />
+              <Readout label="相机视角" value={viewLabel} tone="blue" />
+              <Readout label="控制台" value={state.panel ? '展开' : '收起'} tone="green" />
+            </div>
+          ) : null}
+          {showMorphSection ? (
+            <ControlSection title="动画与形态" note="可选开关">
+              {showSpin ? (
+                <ToggleSwitch checked={Boolean(state.spin)} onChange={() => engine.toggleSpin?.()} label="自动旋转" hint="让主体缓慢自转" />
+              ) : null}
+              {showPlayToggle ? (
+                <ToggleSwitch checked={effectivePlayActive} onChange={onTogglePlay} label="播放演示" hint="播放当前步骤的关键动画" />
+              ) : null}
+              {popMeta ? (
+                <ToggleSwitch checked={Boolean(state.pop)} onChange={() => engine.togglePop?.()} label={popMeta.label} hint={popMeta.hint} />
+              ) : null}
+            </ControlSection>
+          ) : null}
           <ControlSection title="3D 操作" note="手势与快捷键">
             <p className="cn-note">
               拖拽旋转，滚轮或双指缩放，切到「移」可单指平移。快捷键：<code>F</code> 放回书里、
@@ -449,6 +536,7 @@ export function Theater3D({
         onClose={() => engine.closeTeacher()}
         page={page}
         steps={steps}
+        customBody={teacherBody}
       />
     </div>
   );

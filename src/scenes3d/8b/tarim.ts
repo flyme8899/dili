@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, World3DLabelHelper } from '@/contracts/scene3d';
-import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
+import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import {
   DEFAULT_CAM,
   CN,
@@ -34,7 +34,7 @@ export interface TarimState extends BaseLab3DState {
 }
 
 const GAS_LINE1: ReadonlyArray<readonly [number, number]> = [
-  [87.6, 43.8],
+  [84.2, 41.3],
   [92, 42],
   [98, 40],
   [104, 38],
@@ -52,7 +52,7 @@ const GAS_LINE2: ReadonlyArray<readonly [number, number]> = [
   [108, 33],
   [113, 30],
   [118, 28],
-  [121, 31],
+  [113.3, 23.1],
 ];
 
 const OASES: ReadonlyArray<{ name: string; lon: number; lat: number }> = [
@@ -70,7 +70,8 @@ function meltFactor(month: number): number {
   return smoothstep(3, 5, m) * (1 - smoothstep(9, 11, m));
 }
 
-function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TarimState> {
+function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<TarimState> {
+  host.renderer.localClippingEnabled = true;
   const scene = new THREE.Scene();
   const lights = addWorldLights(scene, '#ffd8a8');
 
@@ -230,7 +231,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TarimState
     theme: { dark: { bgTop: '#1a1814', bgBottom: '#252018', exposure: 0.78 } },
     cam: { ...DEFAULT_CAM, far: 100, dist: [10, 46] },
     cutOnPose: true,
-    poseKey: (s) => `${resolveMode(s)}|${s.view}|${numOf(s, 'sectionLon', 84)}`,
+    poseKey: (s) => `${resolveMode(s)}|${s.view}`,
     pose: (state, view) => {
       const mode = resolveMode(state, view);
       if (mode === 'desertRoad') {
@@ -306,6 +307,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TarimState
           op: alpha,
         });
         tagLonLat(helper, 'sh', '上海', 121.5, 31.2, terrainPipe.sampleY, { op: alpha }, 0.3);
+        tagLonLat(helper, 'gz', '广州', 113.3, 23.1, terrainPipe.sampleY, { op: alpha }, 0.28);
         tagLonLat(helper, 'xj', '轮南', 84.2, 41.3, terrainPipe.sampleY, { op: alpha * 0.9 }, 0.25);
         return;
       }
@@ -326,7 +328,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TarimState
       const hit = raycaster.intersectObject(mode === 'pipeline' ? terrainPipe.mesh : terrain.mesh, false)[0];
       if (!hit) return;
       const lx = (hit.point.x / CN.worldW + 0.5) * (CN.lon1 - CN.lon0) + CN.lon0;
-      engine.patchState?.({ sectionLon: clamp(lx, 76, 92) });
       engine.pickAt3d?.(lx, 0, 'tarim');
     },
     hover(raycaster, state) {
@@ -335,6 +336,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TarimState
       return raycaster.intersectObject(mesh, false).length > 0;
     },
     dispose() {
+      host.renderer.localClippingEnabled = false;
+      releaseWorldResources(scene);
       terrain.dispose();
       terrainPipe.dispose();
       meltGeo.dispose();
