@@ -24,6 +24,7 @@ import type {
 import { createLabelLayer, type LabelLayer } from './labelLayer';
 import { createWorldPanZoom, type WorldPoseState } from './cameraRig';
 import { calm, ENTER, EXIT, SLOW, yieldFrame } from './room3d';
+import { isPageVisible } from '@/utils/pageVisible';
 
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
 const smooth = (a: number, b: number, v: number): number => {
@@ -38,6 +39,8 @@ interface SharedRenderer {
   envTexture: THREE.Texture;
   /** 当前占用共享渲染器的场景（切换时调用其 teardown 释放旧资源） */
   owner: { teardown: () => void } | null;
+  /** WebGL 上下文丢失期间为 true。Three.js 会在 restored 时重建 GL 缓存，这里不能 dispose 场景。 */
+  lost: boolean;
 }
 
 let shared: SharedRenderer | null = null;
@@ -63,17 +66,15 @@ function getSharedRenderer(): SharedRenderer {
   envRT.texture.userData.shared = true;
   canvas.addEventListener('webglcontextlost', (event) => {
     event.preventDefault();
-    if (shared?.canvas === canvas) {
-      try {
-        shared.owner?.teardown();
-      } catch {
-        /* 忽略 */
-      }
-      shared.owner = null;
-      shared = null;
-    }
+    if (shared?.canvas === canvas) shared.lost = true;
   });
-  shared = { canvas, renderer, envTexture: envRT.texture, owner: null };
+  canvas.addEventListener('webglcontextrestored', () => {
+    const current = shared;
+    if (!current || current.canvas !== canvas) return;
+    current.lost = false;
+    current.renderer.shadowMap.needsUpdate = true;
+  });
+  shared = { canvas, renderer, envTexture: envRT.texture, owner: null, lost: false };
   return shared;
 }
 
@@ -426,6 +427,12 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
       const frame = (now: number): void => {
         if (destroyed) return;
         raf = requestAnimationFrame(frame);
+        const pausedFrame = !isPageVisible() || sharedRenderer.lost;
+        // 稳态下隐藏页 / 上下文丢失不再模拟、不再改标注；入场和退场仍要走完，否则剧场关不掉
+        if (pausedFrame && phase === 'open') {
+          lastFrame = now;
+          return;
+        }
         const dtMs = clamp(now - lastFrame, 0, 64);
         lastFrame = now;
         const dt = dtMs / 1000;
@@ -481,9 +488,10 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
         if (canvas.style.opacity !== opacity) canvas.style.opacity = opacity;
 
         world.update(current, dt, elapsed);
-        if (document.visibilityState !== 'hidden' && vw > 0 && vh > 0) {
+        if (!pausedFrame && vw > 0 && vh > 0) {
           renderer.render(world.scene, camera);
         }
+        if (pausedFrame) return;
 
         view.VW = vw;
         view.VH = vh;

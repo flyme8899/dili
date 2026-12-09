@@ -1296,7 +1296,7 @@ export default function ClimateLab() {
     setRefKey('rome');
     if (runtime.state.step === 3) runtime.engine.setView('sunAngle');
     else runtime.engine.setView('compare');
-  }, [runtime.state.step, runtime.engine]);
+  }, [runtime.state.step, runtime.state.resetSeq, runtime.engine]);
 
   useEffect(() => {
     if (runtime.state.step !== 1 || zoneMode !== 'blind') return;
@@ -1310,6 +1310,7 @@ export default function ClimateLab() {
   useEffect(() => {
     if (!runtime.state.play) return undefined;
     const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
       const current = engineRef.current;
       const month = current ? numOf(current.state, 'month', 7) : 7;
       const next = month >= 12 ? 1 : month + 1;

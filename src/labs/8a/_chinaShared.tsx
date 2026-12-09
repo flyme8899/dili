@@ -615,6 +615,7 @@ export function useChinaLesson(options: ChinaLessonOptions): ChinaLessonRuntime 
   }, [page]);
 
   const step = state.step;
+  const resetSeq = state.resetSeq;
   useEffect(() => {
     const defaults = stepDefaultsRef.current?.(step);
     if (!defaults) return;
@@ -622,7 +623,7 @@ export function useChinaLesson(options: ChinaLessonOptions): ChinaLessonRuntime 
     if (Object.keys(rest).length > 0) patchRef.current(rest);
     // view 是引擎基础字段（不在 extra 里），单独走 setView 才能触发 3D 相机飞行
     if (typeof view === 'string' && view) setViewRef.current(view);
-  }, [step]);
+  }, [step, resetSeq]);
 
   const togglePlay = useCallback(() => {
     const handler = onPlayRef.current;

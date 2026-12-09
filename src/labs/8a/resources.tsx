@@ -477,6 +477,8 @@ export default function ResourcesLab() {
         const next = order[(order.indexOf(extra.layer) + 1) % order.length];
         setLayer(next);
       }}
+      playActive={false}
+      playLabels={['下一图层', '下一图层']}
       onToggleTeacher={() => (state.teachVisible ? engine.closeTeacher() : engineApi.showTeacher())}
       stage={stage}
       notes={notes}

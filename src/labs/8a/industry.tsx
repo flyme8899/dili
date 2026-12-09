@@ -299,7 +299,7 @@ export default function IndustryLab() {
     patchRef.current(rest as Record<string, unknown>);
     if (view && engineApi.engine.state.view !== view) engineApi.setView(view);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.step]);
+  }, [state.step, state.resetSeq]);
 
   const reset = useCallback(() => {
     engine.reset();

@@ -6,7 +6,7 @@
  * 3D 联动（src/scenes3d/8a/rivers.ts）：sceneMode / river / boatT / showBasins / siltLoad，
  * 视角 basin / boat / hangingRiver。
  */
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { LabEngine3DBridge, LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import { ControlSection, PresetPills, Readout, TickSlider, ToggleSwitch } from '@/components/lab/ConsolePanel';
 import { InteractiveQuiz } from '@/components/lab/InteractiveQuiz';
@@ -306,14 +306,19 @@ export default function RiversLab() {
     },
   });
 
-  // 播放：2D 推进 boatT，3D 跟随同一字段
+  // 播放：2D 推进 boatT，3D 跟随同一字段。只依赖 play，避免每拍拆掉定时器。
+  const boatRef = useRef(extra.boatT);
+  boatRef.current = extra.boatT;
   useEffect(() => {
     if (!state.play) return undefined;
     const timer = window.setInterval(() => {
-      patch({ boatT: (extra.boatT + 0.006) % 1 });
+      if (document.visibilityState === 'hidden') return;
+      const next = (boatRef.current + 0.006) % 1;
+      boatRef.current = next;
+      patch({ boatT: next });
     }, 100);
     return () => window.clearInterval(timer);
-  }, [state.play, extra.boatT, patch]);
+  }, [state.play, patch]);
 
   useEffect(() => {
     if (state.play) engine.patchState?.({ play: false });

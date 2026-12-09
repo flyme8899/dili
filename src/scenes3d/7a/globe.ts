@@ -305,13 +305,18 @@ interface GlobeStage {
 }
 
 let stagePromise: Promise<GlobeStage> | null = null;
+let globeGlLost = false;
 
 async function buildStage(): Promise<GlobeStage> {
   const stage: Stage = createStage();
   const { canvas, renderer, scene, envRT, camera } = stage;
   canvas.addEventListener('webglcontextlost', (event) => {
     event.preventDefault();
-    stagePromise = null;
+    globeGlLost = true;
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    globeGlLost = false;
+    renderer.shadowMap.needsUpdate = true;
   });
   const { key, camFill } = addLights(scene);
   const earth = createEarthTexture(renderer, { width: 4096, height: 2048 });
@@ -1105,15 +1110,15 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
   // 注意：画布现在严格等于 .th-win，面板展开造成的收窄已由 CSS 的 right/bottom 完成，
   // 因此这里不再重复扣除面板宽度（否则会二次留白）。
   const isNarrow = (): boolean => vw <= 760;
+  const placeScratch = { gx: 0, gy: 0, R: 0 };
+  const shiftedPlace = { gx: 0, gy: 0, R: 0 };
   const placement = (rect: { x: number; y: number; w: number; h: number }, panel: number): { gx: number; gy: number; R: number } => {
-    if (isNarrow()) {
-      return {
-        gx: rect.x + rect.w / 2,
-        gy: rect.y + rect.h * 0.5,
-        R: Math.min(rect.w * 0.3, rect.h * lerp(0.3, 0.34, panel)),
-      };
-    }
-    return { gx: rect.x + rect.w / 2, gy: rect.y + rect.h * 0.5, R: Math.min(rect.w * 0.3, rect.h * 0.3) };
+    placeScratch.gx = rect.x + rect.w / 2;
+    placeScratch.gy = rect.y + rect.h * 0.5;
+    placeScratch.R = isNarrow()
+      ? Math.min(rect.w * 0.3, rect.h * lerp(0.3, 0.34, panel))
+      : Math.min(rect.w * 0.3, rect.h * 0.3);
+    return placeScratch;
   };
   const projK = Math.tan(Math.asin(1 / D0)) / Math.tan((FOV / 2) * DEG);
   const offsetMatrix = new THREE.Matrix4();
@@ -1782,6 +1787,10 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
 
   const frame = (now: number): void => {
     raf = requestAnimationFrame(frame);
+    if (document.visibilityState === 'hidden' || globeGlLost) {
+      lastFrame = now;
+      return;
+    }
     const dtMs = Math.min(64, now - lastFrame);
     lastFrame = now;
     // 面板展开/收起过渡期间每帧校验 .th-win 实时尺寸，确保零滞后帧（bufAR/cssAR 恒等于 1.000）
@@ -2157,8 +2166,10 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
     stageRect.y = place.gy;
     stageRect.w = rect.w;
     stageRect.h = rect.h;
-    const shifted = { ...place, gx: place.gx + panNow.px, gy: place.gy + panNow.py };
-    applyProjection(shifted, view.cam.k);
+    shiftedPlace.gx = place.gx + panNow.px;
+    shiftedPlace.gy = place.gy + panNow.py;
+    shiftedPlace.R = place.R;
+    applyProjection(shiftedPlace, view.cam.k);
     const radius = (place.R * view.cam.k * (Math.tan(Math.asin(1 / Math.max(1.05, current.dist))) / Math.tan(Math.asin(1 / D0))));
     const fs = clamp(place.R * 0.064, 13, 26);
     shellU.uR.value = radius;
@@ -2213,7 +2224,7 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
       lastLabelsKey = labelsKey;
       paintLabels(view);
     }
-    if (document.visibilityState !== 'hidden' && vw > 0 && vh > 0) {
+    if (vw > 0 && vh > 0) {
       renderer.render(scene, camera);
     }
     labelCenter = [center[0], center[1], Math.max(40, radius)];

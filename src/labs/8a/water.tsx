@@ -200,7 +200,7 @@ export default function WaterLab() {
     if (view && engineApi.engine.state.view !== view) engineApi.setView(view);
     // 仅在步骤切换时套用步骤默认值
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.step]);
+  }, [state.step, state.resetSeq]);
 
   useEffect(() => {
     const onPlay = () => {

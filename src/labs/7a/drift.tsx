@@ -449,11 +449,12 @@ export default function DriftLab() {
     patchRef.current(STEP_DEFAULTS[state.step] ?? {});
     if (state.step === 1) setSa({ x: 112, y: 230 });
     else if (state.step >= 2) setSa({ x: 296, y: 212 });
-  }, [state.step]);
+  }, [state.step, state.resetSeq]);
 
   useEffect(() => {
     if (!extra.play) return undefined;
     const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
       const cur = typeof runtime.engine.state.mya === 'number' ? runtime.engine.state.mya : 200;
       patchRef.current({ mya: cur <= 1 ? 200 : Math.max(0, cur - 1.5) });
     }, 50);

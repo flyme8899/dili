@@ -967,7 +967,7 @@ export default function PlatesLab() {
     else if (runtime.state.step === 2) runtime.engine.setView('tilt');
     else if (runtime.state.step === 3) runtime.engine.setView('tilt');
     else runtime.engine.setView('flat');
-  }, [runtime.state.step, runtime.engine]);
+  }, [runtime.state.step, runtime.state.resetSeq, runtime.engine]);
 
   const patch = runtime.patchExtra;
   const selected = ALL_PLATES.find((plate) => plate.key === extra.selectedPlate) ?? PLATES[0];

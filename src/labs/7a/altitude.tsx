@@ -736,7 +736,7 @@ export default function AltitudeLab() {
     if (runtime.state.step === 1 || runtime.state.step === 2) runtime.engine.setView('globe');
     else if (runtime.state.step === 3 && extra.sceneMode === 'sandwater') runtime.engine.setView('sandwater');
     else runtime.engine.setView('tilt');
-  }, [runtime.state.step, runtime.engine, extra.sceneMode]);
+  }, [runtime.state.step, runtime.state.resetSeq, runtime.engine, extra.sceneMode]);
 
   const patch = runtime.patchExtra;
   const stage = (() => {

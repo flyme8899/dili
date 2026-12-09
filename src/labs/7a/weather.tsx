@@ -812,7 +812,7 @@ export default function WeatherLab() {
     if (runtime.state.step === 2) runtime.engine.setView('top');
     else if (runtime.state.step === 3) runtime.engine.setView('wind');
     else runtime.engine.setView('tilt');
-  }, [runtime.state.step, runtime.engine]);
+  }, [runtime.state.step, runtime.state.resetSeq, runtime.engine]);
 
   const patch = runtime.patchExtra;
   const city = CITIES.find((item) => item.name === extra.selectedCity) ?? CITIES[0];

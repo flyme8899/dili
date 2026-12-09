@@ -70,7 +70,7 @@ export function useStepDefaults(
       if (vk) engine.setView(vk);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.step]);
+  }, [state.step, state.resetSeq]);
 }
 
 export function useEngineBridge(

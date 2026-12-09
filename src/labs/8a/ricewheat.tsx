@@ -305,7 +305,7 @@ export default function RiceWheatLab() {
     if (view && engineApi.engine.state.view !== view) engineApi.setView(view);
     setFeedback(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.step]);
+  }, [state.step, state.resetSeq]);
 
   const stepRef = useRef(state.step);
   stepRef.current = state.step;

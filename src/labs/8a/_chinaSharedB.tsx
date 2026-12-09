@@ -495,7 +495,7 @@ export function useChinaLab<T extends Record<string, unknown>>(options: ChinaLab
     const view = stepViewsRef.current?.[state.step];
     if (view) engineApi.setView(view);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.step]);
+  }, [state.step, state.resetSeq]);
 
   const playRef = useRef(onPlay);
   playRef.current = onPlay;
@@ -531,6 +531,8 @@ export interface ChinaLabShellProps {
   readonly zoomTitle?: string;
   readonly stageFooter?: ReactNode;
   readonly engineApi: ReturnType<typeof useLabEngine>;
+  readonly playActive?: boolean;
+  readonly playLabels?: readonly [string, string];
 }
 
 export function ChinaLabShell({
@@ -550,6 +552,8 @@ export function ChinaLabShell({
   zoomTitle,
   stageFooter,
   engineApi,
+  playActive,
+  playLabels,
 }: ChinaLabShellProps) {
   const [zoomOpen, setZoomOpen] = useState(false);
   const displayState = useMemo(
@@ -598,6 +602,8 @@ export function ChinaLabShell({
           onClose={() => engine.finishClose()}
           onToggleTeacher={onToggleTeacher}
           onTogglePlay={onTogglePlay}
+          playActive={playActive}
+          playLabels={playLabels}
         />
       ) : null}
     </>

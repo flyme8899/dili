@@ -549,6 +549,8 @@ export default function IsothermLab() {
       onSetView={engineApi.setView}
       onReset={reset}
       onTogglePlay={() => patch({ month: extra.month === 7 ? 1 : 7 })}
+      playActive={extra.month === 7}
+      playLabels={['看七月', '看一月']}
       onToggleTeacher={() => (state.teachVisible ? engine.closeTeacher() : engineApi.showTeacher())}
       stage={stage}
       notes={notes}

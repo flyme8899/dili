@@ -211,6 +211,7 @@ export default function MalaccaLab() {
   useEffect(() => {
     if (!state.play) return undefined;
     const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
       const s = engine.state;
       const step = s.step;
       if (step === 0 || step === 3) {

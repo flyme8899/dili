@@ -201,6 +201,11 @@ function GlobeView({
     let raf = 0;
     let last = performance.now();
     const loop = (now: number) => {
+      if (document.visibilityState === 'hidden') {
+        last = now;
+        raf = requestAnimationFrame(loop);
+        return;
+      }
       if (now - last >= SPIN_INTERVAL_MS) {
         last = now;
         setSpin((value) => (value + 1) % SPIN_STEPS);

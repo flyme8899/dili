@@ -364,11 +364,14 @@ export default function RotationLab() {
 
   useEffect(() => {
     patchRef.current(STEP_DEFAULTS[state.step] ?? {});
-  }, [state.step]);
+    // spin 是引擎字段，写进 extra 会被 state.spin 盖掉，切步和复位都要走 patchState
+    runtime.engine.patchState?.({ spin: false });
+  }, [state.step, state.resetSeq, runtime.engine]);
 
   useEffect(() => {
     if (!extra.spin) return undefined;
     const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
       const cur = typeof runtime.engine.state.hourUtc === 'number' ? runtime.engine.state.hourUtc : 12;
       const next = (cur + 0.12) % 24;
       patchRef.current({ hourUtc: next });
