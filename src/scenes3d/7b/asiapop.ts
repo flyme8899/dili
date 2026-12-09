@@ -63,6 +63,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
 
   let themeDark = isDarkTheme();
   let smoothYear = 2000;
+  const labelVec = new THREE.Vector3();
 
   const updateBars = (state: AsiapopState): void => {
     const year = clamp(numOf(state, 'year', 2000), 1950, 2024);
@@ -142,7 +143,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
         op: alpha,
       });
       helper.tag('year', `${Math.round(smoothYear)} 年`, helper.VW * 0.5, helper.VH * 0.93, { key: '#8a5a2b', op: alpha });
-      const ea = helper.scr(new THREE.Vector3(lonToX(118), elevToY(200) + 1.2, latToZ(35)));
+      const ea = helper.scr(labelVec.set(lonToX(118), elevToY(200) + 1.2, latToZ(35)));
       if (ea) helper.tag('ea', '东亚稠密区', ea.x, ea.y, { op: alpha * 0.9, size: 0.8 });
     },
     hover(raycaster) {

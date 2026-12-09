@@ -47,7 +47,9 @@ function zoneOf(state: LanduseState): ZoneMode {
   return 'china';
 }
 
-function landColor(lon: number, lat: number, filter: string): THREE.Color {
+const _landColorWork = new THREE.Color();
+
+function landColor(lon: number, lat: number, filter: string, out = _landColorWork): THREE.Color {
   const rain = annualRainMm(lon, lat);
   const elev = chinaElevM(lon, lat);
   let kind = 'desert';
@@ -56,7 +58,7 @@ function landColor(lon: number, lat: number, filter: string): THREE.Color {
   else if (rain >= 400) kind = filter === 'forest' ? 'forest' : 'crop';
   else if (rain >= 200) kind = 'grass';
   if (filter && filter !== 'all' && filter !== kind) {
-    return new THREE.Color('#b0a898');
+    return out.set('#b0a898');
   }
   const colors: Record<string, string> = {
     crop: '#d2c45a',
@@ -64,7 +66,7 @@ function landColor(lon: number, lat: number, filter: string): THREE.Color {
     grass: '#7a9a4a',
     desert: '#d2b48c',
   };
-  return new THREE.Color(colors[kind] ?? '#c8b890');
+  return out.set(colors[kind] ?? '#c8b890');
 }
 
 function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<LanduseState> {
@@ -227,6 +229,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<LanduseSta
   };
   setMode('china');
 
+  const scrV = new THREE.Vector3();
+
   return {
     scene,
     exposure: 0.95,
@@ -234,7 +238,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<LanduseSta
     theme: { dark: { bgTop: '#121a14', bgBottom: '#1a221c', exposure: 0.8 } },
     cam: { ...SANDBOX_CAM, dist: [6, 48] },
     cutOnPose: true,
-    poseKey: (state) => `${zoneOf(state)}|${state.view}|${numOf(state, 'terraceStep', 0)}`,
+    poseKey: (state) => `${zoneOf(state)}|${state.view}|${Math.round(numOf(state, 'terraceStep', 0))}`,
     pose: (state, view) => {
       const mode = zoneOf(state);
       if (mode === 'terrace' || view === 'terrace') return defaultChinaPose('terrace', 0.6);
@@ -308,7 +312,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<LanduseSta
           op: alpha,
         });
         bands.forEach((band, i) => {
-          const scr = helper.scr(new THREE.Vector3(2.4, band.y0, 0));
+          const scr = helper.scr(scrV.set(2.4, band.y0, 0));
           if (scr) helper.tag(`b-${i}`, band.name, scr.x, scr.y, { op: alpha * 0.9, size: 0.78 });
         });
         return;

@@ -297,6 +297,9 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
   };
   applyTheme(themeDark);
 
+  const tileColorWork = new THREE.Color();
+  const tileDimColor = new THREE.Color();
+
   const world: ThemedWorld3DDefinition<ProvincesState> = {
     scene,
     exposure: 0.95,
@@ -358,9 +361,9 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
           : 0;
 
         // 材质：筛选高亮 / 未匹配压暗 / 选中发光 / 已放置略深
-        const base = new THREE.Color(tile.def.color);
+        const base = tileColorWork.set(tile.def.color);
         if (!matched) {
-          base.lerp(new THREE.Color(dark ? '#2a2a28' : '#b0a898'), 0.55);
+          base.lerp(tileDimColor.set(dark ? '#2a2a28' : '#b0a898'), 0.55);
           tile.material.opacity = 0.42;
           tile.material.transparent = true;
           tile.material.emissiveIntensity = 0.02;

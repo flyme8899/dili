@@ -31,6 +31,16 @@ export const PALETTE = {
 
 export const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
 
+/** 剧场首帧 clientWidth 常为 0：用 canvas 属性与 window 兜底，避免 aspect=0 投影矩阵异常 */
+export function canvasAspect(canvas: HTMLCanvasElement, min = 0.45, max = 3): number {
+  const w = canvas.clientWidth || canvas.width || (typeof window !== 'undefined' ? window.innerWidth : 16);
+  const h = Math.max(
+    1,
+    canvas.clientHeight || canvas.height || (typeof window !== 'undefined' ? window.innerHeight : 9),
+  );
+  return clamp(w / h, min, max);
+}
+
 /** 把经度折回 [-180, 180) */
 export const wrapLon = (lon: number): number => ((((lon + 180) % 360) + 360) % 360) - 180;
 
@@ -177,14 +187,13 @@ export interface EarthTextureResult {
   texture: THREE.CanvasTexture;
 }
 
-/**
- * 4096×2048 程序化物理地球：自然海洋深浅渐变 + 海岸浅滩 + 纬度生物群系陆地 + 柔和山脉地形着色。
- * 完全离线（world-atlas/land-110m + d3-geo），不请求任何外部图片。
- */
-export function createEarthTexture(
-  renderer: THREE.WebGLRenderer,
-  { width = 4096, height = 2048 }: { width?: number; height?: number } = {},
-): EarthTextureResult {
+const earthBaseBySize = new Map<string, HTMLCanvasElement>();
+
+/** 按分辨率缓存的程序化底图（只生成一次；调用方拿到独立 canvas 拷贝再封装纹理） */
+function earthBaseCanvas(width: number, height: number): HTMLCanvasElement {
+  const key = `${width}x${height}`;
+  const hit = earthBaseBySize.get(key);
+  if (hit) return hit;
   const [canvas, ctx] = canvas2d(width, height);
   const land = getLand();
   const projection = geoEquirectangular()
@@ -305,10 +314,73 @@ export function createEarthTexture(
   ctx.stroke();
   ctx.restore();
 
+  earthBaseBySize.set(key, canvas);
+  return canvas;
+}
+
+/**
+ * 4096×2048 程序化物理地球：自然海洋深浅渐变 + 海岸浅滩 + 纬度生物群系陆地 + 柔和山脉地形着色。
+ * 完全离线（world-atlas/land-110m + d3-geo），不请求任何外部图片。
+ */
+export function createEarthTexture(
+  renderer: THREE.WebGLRenderer,
+  { width = 4096, height = 2048 }: { width?: number; height?: number } = {},
+): EarthTextureResult {
+  const base = earthBaseCanvas(width, height);
+  const [canvas, ctx] = canvas2d(width, height);
+  ctx.drawImage(base, 0, 0, width, height);
   const texture = asTexture(canvas, renderer);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;
   return { canvas, texture };
+}
+
+// ───────────────────────── 全球陆地掩码（2048×1024 · 模块级缓存） ─────────────────────────
+const LAND_MASK_W = 2048;
+const LAND_MASK_H = 1024;
+let landMaskCache: Uint8Array | null = null;
+
+function landMaskData(): Uint8Array {
+  if (landMaskCache) return landMaskCache;
+  const canvas = document.createElement('canvas');
+  canvas.width = LAND_MASK_W;
+  canvas.height = LAND_MASK_H;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) {
+    landMaskCache = new Uint8Array(LAND_MASK_W * LAND_MASK_H);
+    return landMaskCache;
+  }
+  const topology = land110m as unknown as Topology<{ land: GeometryCollection }>;
+  const land = feature(topology, topology.objects.land);
+  const projection = geoEquirectangular()
+    .scale(LAND_MASK_W / (2 * Math.PI))
+    .translate([LAND_MASK_W / 2, LAND_MASK_H / 2])
+    .precision(0.2);
+  const path = geoPath(projection, ctx);
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  path(land as never);
+  ctx.fill();
+  const rgba = ctx.getImageData(0, 0, LAND_MASK_W, LAND_MASK_H).data;
+  const data = new Uint8Array(LAND_MASK_W * LAND_MASK_H);
+  for (let i = 0; i < data.length; i += 1) data[i] = rgba[i * 4] > 127 ? 255 : 0;
+  landMaskCache = data;
+  return data;
+}
+
+/** 全球陆地掩码 0–1（双线性采样，与场景 helpers 中的同名函数语义一致） */
+export function worldLandMask(lon: number, lat: number): number {
+  const data = landMaskData();
+  const fx = Math.min(LAND_MASK_W - 1.001, Math.max(0, ((lon + 180) / 360) * LAND_MASK_W - 0.5));
+  const fy = Math.min(LAND_MASK_H - 1.001, Math.max(0, ((90 - lat) / 180) * LAND_MASK_H - 0.5));
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const tx = fx - x0;
+  const ty = fy - y0;
+  const at = (x: number, y: number): number => data[y * LAND_MASK_W + x] / 255;
+  const top = at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx;
+  const bottom = at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx;
+  return top * (1 - ty) + bottom * ty;
 }
 
 /** 判断某个经纬度是否落在陆地上（用陆地多边形做射线法，供后续波次的数据球使用） */

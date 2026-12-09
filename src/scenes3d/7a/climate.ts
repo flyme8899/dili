@@ -536,6 +536,15 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
   let lastMonthChangeAt = 0;
   const scratch = new THREE.Vector3();
   const scratchColor = new THREE.Color();
+  const poseCompare = new THREE.Vector3(CHART_X0 + CHART_DX * 5.5, 2.6, CHART_Z);
+  const poseSunAngle = new THREE.Vector3(CX, 2.2, CZ);
+  const poseTop = new THREE.Vector3(1, 1, 0);
+  const poseDefault = new THREE.Vector3(1, 2, 0);
+  const sceneOrigin = new THREE.Vector3(CX, 0, CZ);
+  const gnomonTop = new THREE.Vector3(GNOMON_X, GNOMON_H, GNOMON_Z);
+  const unitY = new THREE.Vector3(0, 1, 0);
+  const rayMid = new THREE.Vector3();
+  const labelPoint = new THREE.Vector3();
 
   const cityOf = (state: ClimateState): CityClimate => {
     const key = strOf(state, 'selectedCity', '');
@@ -551,11 +560,11 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
   };
 
   const poseFor = (state: ClimateState): { target: THREE.Vector3; az: number; el: number; dist: number } => {
-    if (state.view === 'compare') return { target: new THREE.Vector3(CHART_X0 + CHART_DX * 5.5, 2.6, CHART_Z), az: 0, el: 12, dist: 21 };
-    if (state.view === 'sunAngle') return { target: new THREE.Vector3(CX, 2.2, CZ), az: 0, el: 8, dist: 34 };
-    if (state.view === 'top') return { target: new THREE.Vector3(1, 1, 0), az: 0, el: 78, dist: 44 };
-    if (state.view === 'tilt') return { target: new THREE.Vector3(1, 2, 0), az: 34, el: 26, dist: 40 };
-    return { target: new THREE.Vector3(1, 2, 0), az: 20, el: 20, dist: 38 };
+    if (state.view === 'compare') return { target: poseCompare, az: 0, el: 12, dist: 21 };
+    if (state.view === 'sunAngle') return { target: poseSunAngle, az: 0, el: 8, dist: 34 };
+    if (state.view === 'top') return { target: poseTop, az: 0, el: 78, dist: 44 };
+    if (state.view === 'tilt') return { target: poseDefault, az: 34, el: 26, dist: 40 };
+    return { target: poseDefault, az: 20, el: 20, dist: 38 };
   };
 
   const definition: World3DDefinition<ClimateState> = {
@@ -598,12 +607,11 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       const delta = declinationAt(monthFloat);
       const altitude = 90 - Math.abs(city.lat - delta);
       const altitudeRad = altitude * DEG;
-      const sunDir = scratch.set(0, Math.sin(altitudeRad), Math.cos(altitudeRad)).clone();
-      const origin = new THREE.Vector3(CX, 0, CZ);
-      sunBall.position.copy(origin).addScaledVector(sunDir, SUN_DIST);
+      scratch.set(0, Math.sin(altitudeRad), Math.cos(altitudeRad)).normalize();
+      sunBall.position.copy(sceneOrigin).addScaledVector(scratch, SUN_DIST);
       sunHalo.position.copy(sunBall.position);
-      sun.position.copy(origin).addScaledVector(sunDir, 46);
-      sun.target.position.copy(origin);
+      sun.position.copy(sceneOrigin).addScaledVector(scratch, 46);
+      sun.target.position.copy(sceneOrigin);
       sun.intensity = (nowDark ? 1.9 : 2.9) * (0.75 + 0.25 * Math.sin(altitudeRad));
       hemi.intensity = (nowDark ? 0.45 : 0.8) * (0.85 + 0.15 * Math.sin(altitudeRad));
 
@@ -616,7 +624,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
         const east = -Math.cos(deltaRad) * Math.sin(omega);
         const north = Math.cos(phi) * Math.sin(deltaRad) - Math.sin(phi) * Math.cos(deltaRad) * Math.cos(omega);
         const up = Math.sin(phi) * Math.sin(deltaRad) + Math.cos(phi) * Math.cos(deltaRad) * Math.cos(omega);
-        arcAttribute.setXYZ(index, origin.x + east * SUN_DIST, Math.max(0.2, up * SUN_DIST), origin.z - north * SUN_DIST);
+        arcAttribute.setXYZ(index, sceneOrigin.x + east * SUN_DIST, Math.max(0.2, up * SUN_DIST), sceneOrigin.z - north * SUN_DIST);
       }
       arcAttribute.needsUpdate = true;
 
@@ -624,11 +632,10 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       rayMesh.visible = showSunAngle;
       angleArc.visible = showSunAngle;
       if (showSunAngle) {
-        const from = new THREE.Vector3(GNOMON_X, GNOMON_H, GNOMON_Z);
-        const to = from.clone().addScaledVector(sunDir, 14);
-        rayMesh.position.copy(from).add(to).multiplyScalar(0.5);
+        rayMid.copy(gnomonTop).addScaledVector(scratch, 7);
+        rayMesh.position.copy(rayMid);
         rayMesh.scale.set(1, 14, 1);
-        rayMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), sunDir);
+        rayMesh.quaternion.setFromUnitVectors(unitY, scratch);
         const angleAttribute = angleGeometry.attributes.position as THREE.BufferAttribute;
         for (let index = 0; index < ANGLE_POINTS; index += 1) {
           const a = (index / (ANGLE_POINTS - 1)) * altitudeRad;
@@ -744,19 +751,19 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       const delta = declinationAt(currentMonthFloat);
       const altitude = 90 - Math.abs(city.lat - delta);
       const shadowLength = GNOMON_H / Math.max(0.15, Math.tan(altitude * DEG));
-      tag('sun', `正午太阳高度 ${altitude.toFixed(1)}°`, sunBall.position.clone().add(new THREE.Vector3(0, 1.6, 0)), '#c9771a', 0.9);
-      tag('shadow', `影长 ≈ ${shadowLength.toFixed(2)}（杆高 ${GNOMON_H}）`, new THREE.Vector3(GNOMON_X, 0.5, GNOMON_Z - shadowLength * 0.5), '#b23a38', 0.8);
-      tag('tree', `柿子树 · ${PHENOLOGY[month]}`, new THREE.Vector3(tree.position.x, 3.6, tree.position.z), '#3d7a4f', 0.86);
-      tag('yard', `${city.name} · ${MONTH_NAMES[month]}　气温 ${city.temp[month].toFixed(1)}°C　降水 ${city.rain[month]} 毫米`, new THREE.Vector3(CX, 4.6, CZ - 3.9), '#2f261e', 0.9);
-      if (showAngle) tag('angle', `${altitude.toFixed(0)}°`, new THREE.Vector3(GNOMON_X, 1.4, GNOMON_Z + 2.4), '#b23a38', 0.8);
+      tag('sun', `正午太阳高度 ${altitude.toFixed(1)}°`, labelPoint.set(sunBall.position.x, sunBall.position.y + 1.6, sunBall.position.z), '#c9771a', 0.9);
+      tag('shadow', `影长 ≈ ${shadowLength.toFixed(2)}（杆高 ${GNOMON_H}）`, labelPoint.set(GNOMON_X, 0.5, GNOMON_Z - shadowLength * 0.5), '#b23a38', 0.8);
+      tag('tree', `柿子树 · ${PHENOLOGY[month]}`, labelPoint.set(tree.position.x, 3.6, tree.position.z), '#3d7a4f', 0.86);
+      tag('yard', `${city.name} · ${MONTH_NAMES[month]}　气温 ${city.temp[month].toFixed(1)}°C　降水 ${city.rain[month]} 毫米`, labelPoint.set(CX, 4.6, CZ - 3.9), '#2f261e', 0.9);
+      if (showAngle) tag('angle', `${altitude.toFixed(0)}°`, labelPoint.set(GNOMON_X, 1.4, GNOMON_Z + 2.4), '#b23a38', 0.8);
       const hottest = city.temp.indexOf(Math.max(...city.temp));
       const coldest = city.temp.indexOf(Math.min(...city.temp));
       const wettest = city.rain.indexOf(Math.max(...city.rain));
-      tag('hot', `最热月 ${hottest + 1} 月`, new THREE.Vector3(CHART_X0 + hottest * CHART_DX, tempY(city.temp[hottest]) + 0.5, CHART_Z + 0.35), '#b23a38', 0.78);
-      tag('cold', `最冷月 ${coldest + 1} 月`, new THREE.Vector3(CHART_X0 + coldest * CHART_DX, tempY(city.temp[coldest]) - 0.5, CHART_Z + 0.35), '#2b67a3', 0.78);
-      tag('wet', `最多雨月 ${wettest + 1} 月`, new THREE.Vector3(CHART_X0 + wettest * CHART_DX, rainY(city.rain[wettest]) + 0.4, CHART_Z), '#1f5bb8', 0.78);
+      tag('hot', `最热月 ${hottest + 1} 月`, labelPoint.set(CHART_X0 + hottest * CHART_DX, tempY(city.temp[hottest]) + 0.5, CHART_Z + 0.35), '#b23a38', 0.78);
+      tag('cold', `最冷月 ${coldest + 1} 月`, labelPoint.set(CHART_X0 + coldest * CHART_DX, tempY(city.temp[coldest]) - 0.5, CHART_Z + 0.35), '#2b67a3', 0.78);
+      tag('wet', `最多雨月 ${wettest + 1} 月`, labelPoint.set(CHART_X0 + wettest * CHART_DX, rainY(city.rain[wettest]) + 0.4, CHART_Z), '#1f5bb8', 0.78);
       if (currentCompare) {
-        tag('compare', `对比：${currentCompare.name}`, new THREE.Vector3(CHART_X0 + CHART_DX * 5.5, 5.9, CHART_Z + 1.0), '#c9771a', 0.82);
+        tag('compare', `对比：${currentCompare.name}`, labelPoint.set(CHART_X0 + CHART_DX * 5.5, 5.9, CHART_Z + 1.0), '#c9771a', 0.82);
       }
     },
     pick(raycaster: THREE.Raycaster, state: ClimateState, engine: LabEngine3DBridge<ClimateState>) {

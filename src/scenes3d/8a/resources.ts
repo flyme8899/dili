@@ -218,6 +218,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<ResourcesS
   terrain.material.uniforms.uDark.value = themeDark ? 1 : 0;
   const pop = new Map<string, number>();
 
+  const scrOff = new THREE.Vector3();
+  const labelLift = new THREE.Vector3(0, 0.55, 0);
+
   return {
     scene,
     exposure: 0.96,
@@ -304,7 +307,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<ResourcesS
       });
       for (const entry of entries) {
         if (!entry.root.visible) continue;
-        const scr = helper.scr(entry.root.position.clone().add(new THREE.Vector3(0, 0.55, 0)));
+        const scr = helper.scr(scrOff.copy(entry.root.position).add(labelLift));
         if (!scr) continue;
         helper.tag(`r-${entry.site.id}`, entry.site.name, scr.x, scr.y, { op: alpha * 0.88, size: 0.76 });
       }

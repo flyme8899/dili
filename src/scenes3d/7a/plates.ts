@@ -259,7 +259,7 @@ interface PlateMesh {
   cells: number;
 }
 
-const flatX = (lon: number): number => (wrapLon(lon - 180) / 180) * (FLAT_W / 2);
+const flatX = (lon: number): number => (lon / 180) * (FLAT_W / 2);
 const flatZ = (lat: number): number => -(lat / 90) * (FLAT_H / 2);
 
 function buildPlateMeshes(earth: THREE.Texture, uniforms: MorphUniforms): PlateMesh[] {
@@ -361,7 +361,7 @@ function buildPlateMeshes(earth: THREE.Texture, uniforms: MorphUniforms): PlateM
         sn,
         fn: new THREE.Vector3(0, 1, 0),
         u: (lon + 180) / 360,
-        v: (90 - lat) / 180,
+        v: (lat + 90) / 180,
       };
     };
 
@@ -404,6 +404,16 @@ function buildPlateMeshes(earth: THREE.Texture, uniforms: MorphUniforms): PlateM
       }
     };
 
+    const inner = (a: Corner, b: Corner, c: Corner): void => {
+      const ia = innerOf(a);
+      const ib = innerOf(b);
+      const ic = innerOf(c);
+      push(ia.sph, ia.flat, ia.sn, ia.fn, a.u, a.v, false);
+      push(ib.sph, ib.flat, ib.sn, ib.fn, b.u, b.v, false);
+      push(ic.sph, ic.flat, ic.sn, ic.fn, c.u, c.v, false);
+    };
+
+    // Pass 1：全部外表面（必须连续排在缓冲区最前面，才能让 addGroup(0, outerCount, 0) 精确覆盖全部外表面）
     for (let row = 0; row < rows; row += 1) {
       for (let col = 0; col < cols; col += 1) {
         const index = row * cols + col;
@@ -416,21 +426,28 @@ function buildPlateMeshes(earth: THREE.Texture, uniforms: MorphUniforms): PlateM
         const c10 = cornerAt(lon1, lat0);
         const c01 = cornerAt(lon0, lat1);
         const c11 = cornerAt(lon1, lat1);
-        // 外表面（CCW：左下 → 右下 → 右上 / 左下 → 右上 → 左上）
         tri(c00, c10, c11, true);
         tri(c00, c11, c01, true);
         outerCount += 6;
-        // 内表面（反向）
-        const inner = (a: Corner, b: Corner, c: Corner): void => {
-          const ia = innerOf(a);
-          const ib = innerOf(b);
-          const ic = innerOf(c);
-          push(ia.sph, ia.flat, ia.sn, ia.fn, a.u, a.v, false);
-          push(ib.sph, ib.flat, ib.sn, ib.fn, b.u, b.v, false);
-          push(ic.sph, ic.flat, ic.sn, ic.fn, c.u, c.v, false);
-        };
+      }
+    }
+
+    // Pass 2：全部内表面与侧壁（统一归入 addGroup(outerCount, total - outerCount, 1)）
+    for (let row = 0; row < rows; row += 1) {
+      for (let col = 0; col < cols; col += 1) {
+        const index = row * cols + col;
+        if (owner[index] !== plate) continue;
+        const lon0 = -180 + col * LON_STEP;
+        const lon1 = lon0 + LON_STEP;
+        const lat0 = -90 + row * LAT_STEP;
+        const lat1 = lat0 + LAT_STEP;
+        const c00 = cornerAt(lon0, lat0);
+        const c10 = cornerAt(lon1, lat0);
+        const c01 = cornerAt(lon0, lat1);
+        const c11 = cornerAt(lon1, lat1);
         inner(c00, c11, c10);
-        inner(c00, c01, c11);        // 侧壁：与相邻网格的板块不同才需要
+        inner(c00, c01, c11);
+        // 侧壁：与相邻网格的板块不同才需要
         const neighbor = (dc: number, dr: number): number => {
           const nc = (col + dc + cols) % cols;
           const nr = row + dr;
@@ -1041,6 +1058,11 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
   const scratchQuat = new THREE.Quaternion();
   const scratchMatrix = new THREE.Matrix4();
   const scratchScale = new THREE.Vector3();
+  const markerSph = new THREE.Vector3();
+  const poseCrust = new THREE.Vector3(0, -1.2, 0);
+  const poseGlobe = new THREE.Vector3(0, 0, 0);
+  const labelPoint = new THREE.Vector3();
+  const labelCenter = new THREE.Vector3();
   const inverse = new THREE.Matrix4();
   const localRay = new THREE.Ray();
 
@@ -1051,7 +1073,8 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       const lift = PLATES[marker.plate].lift * split + (marker.plate === selectedPlate ? 0.42 * split : 0);
       scratch.copy(marker.flat).addScaledVector(scratchUp, lift);
       scratchDir.copy(marker.sph).normalize();
-      scratch.lerp(marker.sph.clone().addScaledVector(scratchDir, lift), curl);
+      markerSph.copy(marker.sph).addScaledVector(scratchDir, lift);
+      scratch.lerp(markerSph, curl);
       position.setXYZ(index, scratch.x, scratch.y, scratch.z);
     }
     position.needsUpdate = true;
@@ -1060,7 +1083,8 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       const lift = PLATES[marker.plate].lift * split + (marker.plate === selectedPlate ? 0.42 * split : 0);
       scratch.copy(marker.flat).addScaledVector(scratchUp, lift);
       scratchDir.copy(marker.sph).normalize();
-      scratch.lerp(marker.sph.clone().addScaledVector(scratchDir, lift), curl);
+      markerSph.copy(marker.sph).addScaledVector(scratchDir, lift);
+      scratch.lerp(markerSph, curl);
       scratchDir.lerp(scratchUp, 1 - curl).normalize();
       scratchQuat.setFromUnitVectors(scratchUp, scratchDir);
       scratchScale.setScalar(marker.size);
@@ -1164,18 +1188,16 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
     const mode = modeOf(state);
     const view = state.view;
     if (mode === 'crust') {
-      const target = new THREE.Vector3(0, -1.2, 0);
-      if (view === 'section' || view === 'crust') return { target, az: 0, el: 6, dist: 24 };
-      if (view === 'top') return { target, az: 0, el: 78, dist: 26 };
-      if (view === 'tilt') return { target, az: 32, el: 26, dist: 25 };
-      return { target, az: 16, el: 20, dist: 24 };
+      if (view === 'section' || view === 'crust') return { target: poseCrust, az: 0, el: 6, dist: 24 };
+      if (view === 'top') return { target: poseCrust, az: 0, el: 78, dist: 26 };
+      if (view === 'tilt') return { target: poseCrust, az: 32, el: 26, dist: 25 };
+      return { target: poseCrust, az: 16, el: 20, dist: 24 };
     }
-    const target = new THREE.Vector3(0, 0, 0);
     const flat = curl < 0.5;
-    if (view === 'top' || view === 'flat') return { target, az: 0, el: 86, dist: 19 };
-    if (view === 'tilt') return { target, az: flat ? 18 : -72, el: flat ? 52 : 30, dist: flat ? 18 : 13 };
-    if (view === 'section' || view === 'crust') return { target, az: 0, el: 4, dist: 20 };
-    return { target, az: flat ? 0 : -90, el: flat ? 62 : 16, dist: flat ? 17 : 11.5 };
+    if (view === 'top' || view === 'flat') return { target: poseGlobe, az: 0, el: 86, dist: 19 };
+    if (view === 'tilt') return { target: poseGlobe, az: flat ? 18 : -72, el: flat ? 52 : 30, dist: flat ? 18 : 13 };
+    if (view === 'section' || view === 'crust') return { target: poseGlobe, az: 0, el: 4, dist: 20 };
+    return { target: poseGlobe, az: flat ? 0 : -90, el: flat ? 62 : 16, dist: flat ? 17 : 11.5 };
   };
 
   const definition: World3DDefinition<PlatesState> = {
@@ -1202,8 +1224,13 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
 
       const targetCurl = state.view === 'flat' ? 0 : clamp(numOf(state, 'curlProgress', 1), 0, 1);
       const targetSplit = clamp(numOf(state, 'splitAmount', boolOf(state, 'pop', false) ? 1 : 0.55), 0, 1.4);
-      curl += (targetCurl - curl) * (1 - Math.exp(-dt * 3.2));
-      split += (targetSplit - split) * (1 - Math.exp(-dt * 6));
+      if (lastCurl < 0) {
+        curl = targetCurl;
+        split = targetSplit;
+      } else {
+        curl += (targetCurl - curl) * (1 - Math.exp(-dt * 3.2));
+        split += (targetSplit - split) * (1 - Math.exp(-dt * 6));
+      }
       uniforms.curl.value = curl;
       uniforms.split.value = split;
 
@@ -1270,15 +1297,15 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       const mode = modeOf(state);
       if (mode === 'globe') {
         // 球面形态下用「锚点深度是否比球心更远」判断是否转到背面
-        const center = curl > 0.5 ? helper.scr(new THREE.Vector3(0, 0, 0)) : null;
+        const center = curl > 0.5 ? helper.scr(labelCenter.set(0, 0, 0)) : null;
         for (let index = 0; index < plates.length; index += 1) {
           const plate = plates[index];
           const lift = PLATES[index].lift * split + (index === selectedPlate ? 0.42 * split : 0);
           scratch.copy(plate.centroidFlat).addScaledVector(scratchUp, lift);
           scratchDir.copy(plate.centroidSph).normalize();
           if (futureNow > 1e-4) scratchDir.applyAxisAngle(futureAxes[index].axis, futureNow * FUTURE_MAX * futureAxes[index].scale);
-          const onSphere = scratchDir.clone().multiplyScalar(R + lift);
-          scratch.lerp(onSphere, curl);
+          markerSph.copy(scratchDir).multiplyScalar(R + lift);
+          scratch.lerp(markerSph, curl);
           if (futureNow > 1e-4) {
             scratch.x += (1 - curl) * futureNow * FUTURE_MAX * R * futureAxes[index].flatX;
             scratch.z += (1 - curl) * futureNow * FUTURE_MAX * R * futureAxes[index].flatZ;
@@ -1305,8 +1332,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
         const boundary: BoundaryMode = strOf(state, 'boundaryMode', 'convergent') === 'divergent' ? 'divergent' : 'convergent';
         const profile = boundary === 'convergent' ? convergentProfile(push) : divergentProfile(push);
         const at = (id: string, text: string, x: number, y: number, key: string, z = FRONT_Z + 0.05): void => {
-          const point = new THREE.Vector3(x, y, z);
-          const projected = helper.scr(point);
+          const projected = helper.scr(labelPoint.set(x, y, z));
           if (!projected) return;
           helper.tag(id, text, projected.x, projected.y, { key, op: alpha, size: 0.86 });
         };

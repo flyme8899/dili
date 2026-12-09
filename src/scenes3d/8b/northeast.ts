@@ -125,6 +125,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NortheastS
 
   let themeDark = isDarkTheme();
   let sliceDepth = 0.5;
+  const scrV = new THREE.Vector3();
 
   const definition: ThemedWorld3DDefinition<NortheastState> = {
     scene,
@@ -134,7 +135,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NortheastS
     cam: DEFAULT_CAM,
 
     poseKey(state) {
-      return `${numOf(state, 'sliceDepth', 0.5).toFixed(2)}|${boolOf(state, 'showSnow', true)}|${numOf(state, 'month', 1)}`;
+      return `${strOf(state, 'view', 'northeast')}|${boolOf(state, 'showSnow', true)}|${numOf(state, 'month', 1)}`;
     },
 
     pose(state, viewKey) {
@@ -174,7 +175,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NortheastS
     labels(helper: World3DLabelHelper, state, alpha) {
       const sd = numOf(state, 'sliceDepth', 0.5);
       if (sd > 0.2) {
-        const p = helper.scr(new THREE.Vector3(6, 1.6, -4));
+        const p = helper.scr(scrV.set(6, 1.6, -4));
         if (p) helper.tag('soil', `黑土层剖面 · 腐殖质 ${(sd * 60 + 20).toFixed(0)} cm`, p.x, p.y, { key: '#2a2018', size: 0.88, op: alpha });
       }
       tagLonLat(helper, 'dxal', '大兴安岭', 122, 48, terrain.sampleY, { size: 0.82, op: alpha });

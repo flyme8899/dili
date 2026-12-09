@@ -115,18 +115,20 @@ export function regionColorFor(
   lat: number,
   dividerLat: number,
   overlay: 'terrain' | 'rain' | 'temp',
+  out?: THREE.Color,
 ): THREE.Color {
+  const c = out ?? new THREE.Color();
   if (overlay === 'rain') {
     const r = annualRainMm(lon, lat);
     const t = smoothstep(80, 1800, r);
-    return new THREE.Color().setHSL(0.58 - t * 0.38, 0.55, 0.42 + t * 0.22);
+    return c.setHSL(0.58 - t * 0.38, 0.55, 0.42 + t * 0.22);
   }
   if (overlay === 'temp') {
     const t = tempAt(1, lon, lat);
     const u = smoothstep(-18, 26, t);
-    return new THREE.Color().setHSL(0.62 - u * 0.62, 0.65, 0.38 + u * 0.28);
+    return c.setHSL(0.62 - u * 0.62, 0.65, 0.38 + u * 0.28);
   }
   const key = geoRegionAt(lon, lat, dividerLat);
   const meta = GEO_REGIONS.find((g) => g.key === key);
-  return new THREE.Color(meta?.color ?? '#9a9a88');
+  return c.set(meta?.color ?? '#9a9a88');
 }

@@ -73,8 +73,9 @@ function buildTerrainMesh(exag: number): THREE.Mesh {
   const colors = new Float32Array(pos.count * 3);
   const cx = (seaToX(lon0) + seaToX(lon1)) / 2;
   const cz = (seaToZ(lat0) + seaToZ(lat1)) / 2;
-  const gw = seaToX(lon1) - seaToX(lon0);
-  const gd = seaToZ(lat0) - seaToZ(lat1);
+  const terrainColLand = new THREE.Color('#86b36c');
+  const terrainColSea = new THREE.Color('#4f86ab');
+  const terrainColScratch = new THREE.Color();
   for (let i = 0; i < pos.count; i += 1) {
     const px = pos.getX(i);
     const pz = pos.getZ(i);
@@ -85,7 +86,7 @@ function buildTerrainMesh(exag: number): THREE.Mesh {
     const h = seaElevM(lon, lat);
     const y = heightWorld(h, exag);
     pos.setXYZ(i, lx, y, lz);
-    const c = new THREE.Color(h > 50 ? '#86b36c' : '#4f86ab');
+    const c = terrainColScratch.copy(h > 50 ? terrainColLand : terrainColSea);
     colors[i * 3] = c.r;
     colors[i * 3 + 1] = c.g;
     colors[i * 3 + 2] = c.b;
@@ -370,6 +371,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
   let lastStep = -1;
   const dummy = new THREE.Object3D();
   const windScratch = new THREE.Vector3();
+  const labelScr = new THREE.Vector3();
+  const labelOff = new THREE.Vector3();
+  const poseScr = new THREE.Vector3();
 
   const rebuildTerrainHeights = (exag: number): void => {
     const geo = terrain.geometry as THREE.BufferGeometry;
@@ -395,8 +399,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
   };
 
   const seaPose = (state: MalaccaState, view: string): { target: THREE.Vector3; az: number; el: number; dist: number } => {
-    const o = (lon: number, lat: number, y = 0) =>
-      new THREE.Vector3(seaToX(lon), y, seaToZ(lat));
+    const o = (lon: number, lat: number, y = 0) => poseScr.set(seaToX(lon), y, seaToZ(lat));
     const step = numOf(state, 'step', 0);
     if (step === 0) {
       if (view === 'strait') return { target: o(100.6, 3.4), az: -40, el: 30, dist: 70 };
@@ -428,7 +431,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
     }
     if (view === 'train') {
       const p = railCurve.getPointAt(state.train ?? trainT);
-      return { target: new THREE.Vector3(p.x, p.y + 1, p.z), az: 24, el: 38, dist: 72 };
+      return { target: poseScr.set(p.x, p.y + 1, p.z), az: 24, el: 38, dist: 72 };
     }
     return { target: o(104, 17), az: 8, el: 52, dist: 190 };
   };
@@ -580,7 +583,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
       const step = numOf(state, 'step', 0);
       const exag = terrainExag;
       const hAt = (lon: number, lat: number) => heightAt(lon, lat, exag) + 0.3;
-      const scr = (lon: number, lat: number) => helper.scr(new THREE.Vector3(seaToX(lon), hAt(lon, lat), seaToZ(lat)));
+      const scr = (lon: number, lat: number) => {
+        labelScr.set(seaToX(lon), hAt(lon, lat), seaToZ(lat));
+        return helper.scr(labelScr);
+      };
 
       if (step === 0 || step === 3) {
         const members = step === 3 ? aseanMembers(numOf(state, 'year', 2025)) : null;
@@ -613,11 +619,16 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
           helper.VH - helper.fs * 3.2,
           { dot: monsoonWindColor(m), size: 0.86, op: alpha },
         );
-        const cb = helper.scr(clouds[1]?.position.clone().add(new THREE.Vector3(0, 5.6, 0)) ?? new THREE.Vector3());
-        if (cb) helper.tag('cb', '积雨云：午后的对流雨', cb.x, cb.y, { size: 0.8, op: alpha });
+        if (clouds[1]) {
+          labelOff.copy(clouds[1].position);
+          labelOff.y += 5.6;
+          const cb = helper.scr(labelOff);
+          if (cb) helper.tag('cb', '积雨云：午后的对流雨', cb.x, cb.y, { size: 0.8, op: alpha });
+        }
         const crop = strOf(state, 'crop', 'rice');
         const view1 = strOf(state, 'view1', '');
-        const cropAt = helper.scr(new THREE.Vector3(seaToX(100.5), heightAt(100.5, 15.5, exag) + 1.2, seaToZ(15.5)));
+        labelScr.set(seaToX(100.5), heightAt(100.5, 15.5, exag) + 1.2, seaToZ(15.5));
+        const cropAt = helper.scr(labelScr);
         if (cropAt) {
           helper.tag('crop', `作物：${CROP_ZH[crop] ?? CROP_ZH.rice}（${view1 === 'storm' ? '午后对流雨' : '热带雨林气候'}）`, cropAt.x, cropAt.y, {
             key: CROP_COLOR[crop] ?? CROP_COLOR.rice,
@@ -655,7 +666,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
         }
       }
       if (step === 3) {
-        const tr = helper.scr(train.position.clone().add(new THREE.Vector3(0, 1.2, 0)));
+        labelOff.copy(train.position).y += 1.2;
+        const tr = helper.scr(labelOff);
         if (tr) helper.tag('train', '中老铁路的列车', tr.x, tr.y - helper.fs * 0.5, { dot: '#2e8b57', size: 0.8, op: alpha });
         helper.tag(
           'asean',

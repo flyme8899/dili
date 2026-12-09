@@ -151,6 +151,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IsothermSt
 
   placeProbe(probeLon, probeLat);
 
+  const scrV = new THREE.Vector3();
+  const scrOff = new THREE.Vector3();
+  const qhNotePos = new THREE.Vector3();
+
   const hitTerrain = (raycaster: THREE.Raycaster): { lon: number; lat: number } | null => {
     const hit = raycaster.intersectObject(terrain.mesh, false)[0];
     if (!hit) return null;
@@ -221,7 +225,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IsothermSt
     labels(helper: World3DLabelHelper, state: IsothermState, alpha: number) {
       const month = monthOf(state);
       const t = tempAt(month, probeLon, probeLat);
-      const p = helper.scr(probeGroup.position.clone().add(new THREE.Vector3(0, 1.1, 0)));
+      const p = helper.scr(scrOff.copy(probeGroup.position).add(scrV.set(0, 1.1, 0)));
       if (p) {
         helper.tag('probe-temp', `${t.toFixed(1)}℃`, p.x, p.y, {
           key: t < 0 ? '#3a7bd5' : '#c0392b',
@@ -239,13 +243,15 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IsothermSt
       for (const city of CHINA_LABELS) {
         if (!inChina(city.lon, city.lat)) continue;
         const y = terrain.sampleY(city.lon, city.lat);
-        const scr = helper.scr(new THREE.Vector3(lonToX(city.lon), y + 0.15, latToZ(city.lat)));
+        const scr = helper.scr(scrV.set(lonToX(city.lon), y + 0.15, latToZ(city.lat)));
         if (!scr) continue;
         helper.tag(`c-${city.id}`, city.name, scr.x, scr.y, { op: alpha * 0.85, size: 0.78 });
       }
       if (month === 1 && boolOf(state, 'showZeroPlane', true)) {
         const mid = QINLING_HUAIHE[3];
-        const scr = helper.scr(lonLatToWorld(mid[0], mid[1], 0).setY(terrain.tempToY(0) + 0.08));
+        const scr = helper.scr(
+          qhNotePos.set(lonToX(mid[0]), terrain.tempToY(0) + 0.08, latToZ(mid[1])),
+        );
         if (scr) helper.note('qh-note', scr.x - 40, scr.y - 28, scr.x + 40, scr.y + 10, '秦岭—淮河 · 1月0℃', { op: alpha * 0.9 });
       }
       const zone = strOf(state, 'tempZone', '');

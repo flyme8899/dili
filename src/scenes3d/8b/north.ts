@@ -156,6 +156,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NorthState
 
   let themeDark = isDarkTheme();
   let spinAngle = 0;
+  const scrV = new THREE.Vector3();
 
   const resolveMode = (state: NorthState, viewKey?: string): 'northMap' | 'wheatField' => {
     const v = viewKey ?? strOf(state, 'view', '');
@@ -230,7 +231,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NorthState
       const mode = resolveMode(state);
       if (mode === 'wheatField') {
         const month = numOf(state, 'month', 6);
-        const p = helper.scr(new THREE.Vector3(8, 1.8, 2));
+        const p = helper.scr(scrV.set(8, 1.8, 2));
         if (p) {
           helper.tag('wf', `华北平原 · ${month} 月农事`, p.x, p.y, { key: '#b89838', size: 0.92, op: alpha });
         }

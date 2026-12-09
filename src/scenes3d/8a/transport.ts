@@ -378,6 +378,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TransportS
     return pid;
   };
 
+  const pathScratch = new THREE.Vector3();
+  const scrV = new THREE.Vector3();
+  const poseT = new THREE.Vector3();
+
   const definition: ThemedWorld3DDefinition<TransportState> = {
     scene,
     exposure: 0.92,
@@ -393,7 +397,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TransportS
       const mode = resolveMode(state, viewKey);
       if (mode === 'engineering') {
         return {
-          target: new THREE.Vector3(11.5, 0.8, -2),
+          target: poseT.set(11.5, 0.8, -2),
           az: -25,
           el: 32,
           dist: 9,
@@ -424,7 +428,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TransportS
       const motion = playing ? dt : 0;
       for (const train of trains) {
         train.t = (train.t + motion * train.speed) % 1;
-        train.mesh.position.copy(pointOnLonLatPath(train.path, train.t, terrain.sampleY, 0.14));
+        train.mesh.position.copy(pointOnLonLatPath(train.path, train.t, terrain.sampleY, 0.14, pathScratch));
         train.mesh.visible = netRoot.visible && hsrGroup.visible;
       }
 
@@ -458,7 +462,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TransportS
             : id === 'qingzang' || id === 'tibetRail' ? '青藏铁路·以桥代路'
               : id === 'motuo' ? '墨脱盘山公路'
                 : '花江峡谷大桥';
-        const p = helper.scr(new THREE.Vector3(11.5, 2.4, -2));
+        const p = helper.scr(scrV.set(11.5, 2.4, -2));
         if (p) helper.tag('proj', title, p.x, p.y, { key: '#3d8bfd', size: 0.95, op: alpha });
         return;
       }
@@ -470,7 +474,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TransportS
         });
       }
       const hours = numOf(state, 'isoHours', 4);
-      const anchor = helper.scr(new THREE.Vector3(0, 2.4, 0));
+      const anchor = helper.scr(scrV.set(0, 2.4, 0));
       if (anchor) {
         helper.hand('iso', `高铁等时圈 · ${hours.toFixed(0)} 小时`, anchor.x, anchor.y, {
           color: '#3d8bfd',

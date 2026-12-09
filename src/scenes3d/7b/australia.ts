@@ -122,6 +122,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AustraliaS
   field.add(combine);
 
   let themeDark = isDarkTheme();
+  const labelVec = new THREE.Vector3();
 
   function updateSliceAtLat(lat: number): void {
     const { z } = lonLatToXZ(AU_BOX, 135, lat);
@@ -198,7 +199,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AustraliaS
 
     labels(helper: World3DLabelHelper, state, alpha) {
       if (resolveMode(state) === 'farm') {
-        const p = helper.scr(new THREE.Vector3(8.5, 1.5, 1.5));
+        const p = helper.scr(labelVec.set(8.5, 1.5, 1.5));
         if (p) helper.tag('farm', `混合农场 · ${Math.round(numOf(state, 'month', 6))} 月`, p.x, p.y, { key: '#c06f17', op: alpha });
         return;
       }

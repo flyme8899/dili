@@ -222,6 +222,11 @@ export function createAsiaTerrain(seg = 72, tint = '#c8d4b0'): AsiaTerrainBundle
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
   const heights = new Float32Array(pos.count);
+  const col = new THREE.Color();
+  const low = new THREE.Color(tint === '#c8d4b0' ? '#8eb86e' : tint);
+  const mid = new THREE.Color('#c8aa70');
+  const high = new THREE.Color('#9e8468');
+  const snow = new THREE.Color('#efeae0');
 
   for (let i = 0; i < pos.count; i += 1) {
     const px = pos.getX(i);
@@ -233,14 +238,9 @@ export function createAsiaTerrain(seg = 72, tint = '#c8d4b0'): AsiaTerrainBundle
     const h = asiaElevM(lon, lat);
     heights[i] = h;
     pos.setXYZ(i, px, elevToY(h), pz);
-    const col = new THREE.Color();
     if (h < 0) {
       col.set('#4a7a98');
     } else {
-      const low = new THREE.Color(tint === '#c8d4b0' ? '#8eb86e' : tint);
-      const mid = new THREE.Color('#c8aa70');
-      const high = new THREE.Color('#9e8468');
-      const snow = new THREE.Color('#efeae0');
       col.copy(low).lerp(mid, smoothstep(200, 1800, h)).lerp(high, smoothstep(1800, 3800, h)).lerp(snow, smoothstep(4000, 5400, h));
     }
     colors[i * 3] = col.r;

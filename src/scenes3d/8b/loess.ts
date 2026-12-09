@@ -129,6 +129,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<LoessState
   basin.add(flow);
 
   let themeDark = isDarkTheme();
+  const baseLoessCol = new THREE.Color('#c8a868');
+  const greenCol = new THREE.Color('#6a9860');
+  const scrV = new THREE.Vector3();
   const isBasin = (state: LoessState, viewKey?: string): boolean => {
     const v = viewKey ?? strOf(state, 'view', '');
     if (v === 'basin') return true;
@@ -145,7 +148,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<LoessState
     cam: DEFAULT_CAM,
 
     poseKey(state) {
-      return `${strOf(state, 'view', 'plateau')}|${strOf(state, 'basinSite', 'plateau')}|${numOf(state, 'rainIntensity', 0)}`;
+      return `${strOf(state, 'view', 'plateau')}|${strOf(state, 'basinSite', 'plateau')}`;
     },
 
     pose(state, viewKey) {
@@ -167,12 +170,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<LoessState
 
       const year = numOf(state, 'modisYear', 2012);
       const green = loessGreen(year);
-      const baseLoess = new THREE.Color('#c8a868');
-      const greenCol = new THREE.Color('#6a9860');
       for (const lf of lfMeshes) {
-        (lf.mesh.material as THREE.MeshStandardMaterial).color.copy(baseLoess).lerp(greenCol, green * 0.65);
+        (lf.mesh.material as THREE.MeshStandardMaterial).color.copy(baseLoessCol).lerp(greenCol, green * 0.65);
       }
-      (basinGround.material as THREE.MeshStandardMaterial).color.copy(baseLoess).lerp(greenCol, green * 0.35);
+      (basinGround.material as THREE.MeshStandardMaterial).color.copy(baseLoessCol).lerp(greenCol, green * 0.35);
 
       const lfType = strOf(state, 'landformType', 'all');
       for (const lf of lfMeshes) {
@@ -208,7 +209,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<LoessState
     labels(helper: World3DLabelHelper, state, alpha) {
       if (isBasin(state)) {
         const site = strOf(state, 'basinSite', 'suide');
-        const p = helper.scr(new THREE.Vector3(-7, 1.8, 3));
+        const p = helper.scr(scrV.set(-7, 1.8, 3));
         if (p) {
           const veg = numOf(state, 'vegCover', 0.35);
           helper.tag('basin', `${site === 'luochuan' ? '洛川' : '绥德'}小流域 · 植被 ${(veg * 100).toFixed(0)}%`, p.x, p.y, {

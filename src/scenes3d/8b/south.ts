@@ -137,6 +137,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SouthState
   let themeDark = isDarkTheme();
   let time = 0;
 
+  const scrV = new THREE.Vector3();
+
   const setVisible = (mode: SouthMode): void => {
     mapRoot.visible = mode === 'southMap';
     djy.root.visible = mode === 'dujiangyan';
@@ -228,16 +230,16 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SouthState
     labels(helper: World3DLabelHelper, state, alpha) {
       const mode = resolveSceneMode(state, 'sceneMode', state.view, SOUTH_MODES, 'southMap');
       if (mode === 'dujiangyan') {
-        const a = helper.scr(new THREE.Vector3(11.8, 1.75, -0.8));
+        const a = helper.scr(scrV.set(11.8, 1.75, -0.8));
         if (a) helper.tag('djy', '都江堰 · 天府之国', a.x, a.y, { key: '#3a8ec0', size: 0.95, op: alpha });
-        const b = helper.scr(new THREE.Vector3(10.2, 0.75, -3.0));
+        const b = helper.scr(scrV.set(10.2, 0.75, -3.0));
         if (b) helper.tag('cd', '成都平原', b.x, b.y, { key: '#6f9a4a', size: 0.85, op: alpha });
         return;
       }
       if (mode === 'fishRiceYear') {
-        const m = helper.scr(new THREE.Vector3(11.5, 1.8, 2.2));
+        const m = helper.scr(scrV.set(11.5, 1.8, 2.2));
         if (m) helper.tag('yr', `鱼米之乡 · ${numOf(state, 'month', 7)} 月`, m.x, m.y, { key: '#3d7a4f', size: 0.92, op: alpha });
-        const p = helper.scr(new THREE.Vector3(13.1, 0.55, 2.7));
+        const p = helper.scr(scrV.set(13.1, 0.55, 2.7));
         if (p) helper.hand('pond', '水田 · 鱼塘 · 茶园', p.x, p.y, { color: '#5a8a6a', size: 0.82, op: alpha });
         return;
       }

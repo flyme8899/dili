@@ -290,6 +290,8 @@ export function poseAtRegion(
   };
 }
 
+const _tagRegionScr = new THREE.Vector3();
+
 export function tagLonLatRegion(
   helper: World3DLabelHelper,
   box: RegionBox,
@@ -302,7 +304,7 @@ export function tagLonLatRegion(
   yLift = 0.3,
 ): void {
   const { x, z } = lonLatToXZ(box, lon, lat);
-  const p = helper.scr(new THREE.Vector3(x, sampleY(lon, lat) + yLift, z));
+  const p = helper.scr(_tagRegionScr.set(x, sampleY(lon, lat) + yLift, z));
   if (p) helper.tag(id, text, p.x, p.y, opts);
 }
 

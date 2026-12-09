@@ -53,6 +53,8 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<WestEuropeS
 
   const clipPlane = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0);
   terrain.material.clippingPlanes = [clipPlane];
+  const agriGreen = new THREE.Color('#4a8848');
+  const agriGold = new THREE.Color('#b8a040');
 
   const gulfStream = buildRegionalTube(
     WEUROPE_REG,
@@ -182,9 +184,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<WestEuropeS
       (windPts.material as THREE.PointsMaterial).opacity = 0.25 + west * 0.45;
 
       const agri = strOf(state, 'agriMode', 'dairy');
-      const green = new THREE.Color('#4a8848');
-      const gold = new THREE.Color('#b8a040');
-      (pasture.material as THREE.MeshStandardMaterial).color.copy(gold).lerp(green, west * (agri === 'dairy' ? 1 : 0.5));
+      (pasture.material as THREE.MeshStandardMaterial).color.copy(agriGold).lerp(agriGreen, west * (agri === 'dairy' ? 1 : 0.5));
       pasture.visible = agri === 'dairy' || agri === 'mixed';
 
       const sub = strOf(state, 'subregion', 'all');

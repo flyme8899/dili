@@ -368,7 +368,7 @@ export default function RussiaLab() {
 
         {rt.state.step === 1 ? (
           <>
-            <ControlSection title="纬线剖面 sectionLat" note="与 3D 剖切联动">
+            <ControlSection title="纬线剖面" note="与 3D 剖切联动">
               <TickSlider label="纬度" min={52} max={70} step={0.5} value={extra.sectionLat} unit={` · ${formatLat(extra.sectionLat)}`} onChange={(v) => rt.patch({ sectionLat: v })} />
               <TerrainProfile samples={russiaProfile(extra.sectionLat)} cut={cut} />
               <p className="think-muted">北流河：{RUSSIA_RIVERS.join('、')}</p>
@@ -379,9 +379,9 @@ export default function RussiaLab() {
 
         {rt.state.step === 2 ? (
           <>
-            <ControlSection title="月份与海冰 month · showIce" note="与 3D 海冰厚度联动">
+            <ControlSection title="月份与海冰" note="与 3D 海冰厚度联动">
               <TickSlider label="月份" min={1} max={12} step={1} value={extra.month} unit={MONTHS[extra.month - 1]} onChange={(v) => rt.patch({ month: v })} />
-              <ToggleSwitch checked={extra.showIce} onChange={(c) => rt.patch({ showIce: c })} label="显示北冰洋海冰" hint="showIce" />
+              <ToggleSwitch checked={extra.showIce} onChange={(c) => rt.patch({ showIce: c })} label="显示北冰洋海冰" hint="冬季海冰范围" />
             </ControlSection>
             <div className="r7b-panel">
               <h5>代表城市气温对比（℃ · 年降水 mm）</h5>
@@ -409,7 +409,7 @@ export default function RussiaLab() {
 
         {rt.state.step === 3 ? (
           <>
-            <ControlSection title="西伯利亚铁路进度 railProgress" note="莫斯科 → 符拉迪沃斯托克">
+            <ControlSection title="西伯利亚铁路进度" note="莫斯科 → 符拉迪沃斯托克">
               <TickSlider
                 label="铁路进度"
                 min={0}

@@ -179,6 +179,7 @@ export function buildChinaTerrain(options?: {
   const cLow = new THREE.Color();
   const cMid = new THREE.Color();
   const cHigh = new THREE.Color();
+  const cWork = new THREE.Color();
   const cSea = new THREE.Color('#6fa3b8');
   if (tint === 'agri') {
     cLow.set('#c9b56a');
@@ -215,11 +216,11 @@ export function buildChinaTerrain(options?: {
       colors[i * 3 + 2] = cSea.b;
     } else {
       const t = smoothstep(200, 4200, h);
-      cLow.clone().lerp(cMid, smoothstep(50, 900, h)).lerp(cHigh, t);
+      cWork.copy(cLow).lerp(cMid, smoothstep(50, 900, h)).lerp(cHigh, t);
       const shade = 0.88 + 0.12 * land;
-      colors[i * 3] = cLow.r * shade;
-      colors[i * 3 + 1] = cLow.g * shade;
-      colors[i * 3 + 2] = cLow.b * shade;
+      colors[i * 3] = cWork.r * shade;
+      colors[i * 3 + 1] = cWork.g * shade;
+      colors[i * 3 + 2] = cWork.b * shade;
       // 秦岭—淮河附近略微偏暖，便于南北对照
       if (lat > 32 && lat < 35 && lon > 105 && lon < 120) {
         colors[i * 3] = Math.min(1, colors[i * 3] * 1.08);
@@ -411,6 +412,8 @@ export function chinaOverviewPose(sampleY: (lon: number, lat: number) => number)
   return poseAt(105, 35, sampleY, { az: -28, el: 52, dist: 30, yLift: 0.4 });
 }
 
+const _tagScr = new THREE.Vector3();
+
 /** 标注辅助：经纬 → 屏幕 tag（防遮挡交给 labelLayer） */
 export function tagLonLat(
   helper: {
@@ -426,7 +429,7 @@ export function tagLonLat(
   yLift = 0.25,
 ): void {
   const { x, z } = lonLatToXZ(lon, lat);
-  const p = helper.scr(new THREE.Vector3(x, sampleY(lon, lat) + yLift, z));
+  const p = helper.scr(_tagScr.set(x, sampleY(lon, lat) + yLift, z));
   if (p) helper.tag(id, text, p.x, p.y, opts);
 }
 
@@ -458,12 +461,14 @@ export function pointOnLonLatPath(
   t: number,
   sampleY: (lon: number, lat: number) => number,
   yLift = 0.1,
+  out?: THREE.Vector3,
 ): THREE.Vector3 {
-  if (path.length === 0) return new THREE.Vector3();
+  const v = out ?? new THREE.Vector3();
+  if (path.length === 0) return v.set(0, 0, 0);
   if (path.length === 1) {
     const [lon, lat] = path[0];
     const { x, z } = lonLatToXZ(lon, lat);
-    return new THREE.Vector3(x, sampleY(lon, lat) + yLift, z);
+    return v.set(x, sampleY(lon, lat) + yLift, z);
   }
   const u = clamp(t, 0, 1) * (path.length - 1);
   const i = Math.floor(u);
@@ -473,7 +478,7 @@ export function pointOnLonLatPath(
   const lon = lerp(a[0], b[0], f);
   const lat = lerp(a[1], b[1], f);
   const { x, z } = lonLatToXZ(lon, lat);
-  return new THREE.Vector3(x, sampleY(lon, lat) + yLift, z);
+  return v.set(x, sampleY(lon, lat) + yLift, z);
 }
 
 /** 简易盒子建筑（工厂/温室） */

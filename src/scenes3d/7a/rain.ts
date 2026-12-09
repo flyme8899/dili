@@ -110,12 +110,13 @@ const RAIN_STOPS: ReadonlyArray<readonly [number, string]> = [
   [1.1, '#1f5a9a'],
   [1.5, '#123a78'],
 ];
+const rainLerpColor = new THREE.Color();
 function rainColor(value: number, out: THREE.Color): THREE.Color {
   if (value <= RAIN_STOPS[0][0]) return out.set(RAIN_STOPS[0][1]);
   for (let index = 1; index < RAIN_STOPS.length; index += 1) {
     const [v1, c1] = RAIN_STOPS[index];
     const [v0, c0] = RAIN_STOPS[index - 1];
-    if (value <= v1) return out.set(c0).lerp(new THREE.Color(c1), (value - v0) / (v1 - v0));
+    if (value <= v1) return out.set(c0).lerp(rainLerpColor.set(c1), (value - v0) / (v1 - v0));
   }
   return out.set(RAIN_STOPS[RAIN_STOPS.length - 1][1]);
 }
@@ -497,6 +498,20 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
   const up = new THREE.Vector3(0, 1, 0);
   const cloudWhite = new THREE.Color('#ffffff');
   const cloudGray = new THREE.Color('#8e99a4');
+  const poseTargetGlobe = new THREE.Vector3(0, 0, 0);
+  const poseTargetOro = new THREE.Vector3(0, 1.4, 0);
+  const terrainGreen = new THREE.Color('#5d9448');
+  const terrainLush = new THREE.Color('#3d7a3a');
+  const terrainDesert = new THREE.Color('#d6b77c');
+  const terrainRock = new THREE.Color('#8c7f70');
+  const terrainSnow = new THREE.Color('#f4f8fb');
+  const terrainSeaFloor = new THREE.Color('#3c6d8f');
+  const terrainBeach = new THREE.Color('#c8b98a');
+  const treeMatrix = new THREE.Matrix4();
+  const treePosition = new THREE.Vector3();
+  const treeQuaternion = new THREE.Quaternion();
+  const treeScale = new THREE.Vector3();
+  const labelCenter = new THREE.Vector3();
 
   /**
    * 视角按钮 → 场景模式的显式锁定（同 /altitude）：
@@ -534,27 +549,18 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
 
   const poseFor = (state: RainState): { target: THREE.Vector3; az: number; el: number; dist: number } => {
     if (modeOf(state) === 'global') {
-      const target = new THREE.Vector3(0, 0, 0);
-      if (state.view === 'top') return { target, az: -154, el: 76, dist: 12 };
-      if (state.view === 'tilt') return { target, az: -120, el: 34, dist: 12.5 };
-      return { target, az: -154, el: 18, dist: 12 };
+      if (state.view === 'top') return { target: poseTargetGlobe, az: -154, el: 76, dist: 12 };
+      if (state.view === 'tilt') return { target: poseTargetGlobe, az: -120, el: 34, dist: 12.5 };
+      return { target: poseTargetGlobe, az: -154, el: 18, dist: 12 };
     }
-    const target = new THREE.Vector3(0, 1.4, 0);
-    if (state.view === 'top') return { target, az: 0, el: 76, dist: 28 };
-    if (state.view === 'tilt') return { target, az: 30, el: 26, dist: 27 };
-    return { target, az: 10, el: 16, dist: 26 };
+    if (state.view === 'top') return { target: poseTargetOro, az: 0, el: 76, dist: 28 };
+    if (state.view === 'tilt') return { target: poseTargetOro, az: 30, el: 26, dist: 27 };
+    return { target: poseTargetOro, az: 10, el: 16, dist: 26 };
   };
 
   const rebuildTerrain = (mountainH: number): void => {
     const position = terrainGeometry.attributes.position as THREE.BufferAttribute;
     const color = terrainGeometry.attributes.color as THREE.BufferAttribute;
-    const green = new THREE.Color('#5d9448');
-    const lush = new THREE.Color('#3d7a3a');
-    const desert = new THREE.Color('#d6b77c');
-    const rock = new THREE.Color('#8c7f70');
-    const snow = new THREE.Color('#f4f8fb');
-    const seaFloor = new THREE.Color('#3c6d8f');
-    const beach = new THREE.Color('#c8b98a');
     const peakMeters = (600 + 2600 * mountainH) * METERS_TO_Y;
     for (let index = 0; index < vertexCount; index += 1) {
       const x = position.getX(index);
@@ -562,15 +568,15 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       const y = terrainY(x, z, mountainH);
       position.setY(index, y);
       if (x < COAST_X) {
-        scratchColor.copy(seaFloor).lerp(beach, smoothstep(COAST_X - 0.6, COAST_X, x));
+        scratchColor.copy(terrainSeaFloor).lerp(terrainBeach, smoothstep(COAST_X - 0.6, COAST_X, x));
       } else if (x <= PEAK_X) {
-        scratchColor.copy(green).lerp(lush, smoothstep(COAST_X, PEAK_X - 1, x) * 0.7);
+        scratchColor.copy(terrainGreen).lerp(terrainLush, smoothstep(COAST_X, PEAK_X - 1, x) * 0.7);
       } else {
-        scratchColor.copy(desert).lerp(rock, smoothstep(0.3, 1, (y - 0.25) / 3) * 0.6);
+        scratchColor.copy(terrainDesert).lerp(terrainRock, smoothstep(0.3, 1, (y - 0.25) / 3) * 0.6);
       }
       const altitude = (y - 0.25) / Math.max(0.6, peakMeters);
-      scratchColor.lerp(rock, smoothstep(0.55, 0.85, altitude));
-      scratchColor.lerp(snow, smoothstep(0.86, 0.98, altitude) * (mountainH > 0.55 ? 1 : 0));
+      scratchColor.lerp(terrainRock, smoothstep(0.55, 0.85, altitude));
+      scratchColor.lerp(terrainSnow, smoothstep(0.86, 0.98, altitude) * (mountainH > 0.55 ? 1 : 0));
       const shade = 0.93 + 0.14 * fbm(x * 1.3 + 2, z * 1.3 + 5);
       color.setXYZ(index, scratchColor.r * shade, scratchColor.g * shade, scratchColor.b * shade);
     }
@@ -579,22 +585,18 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
     terrainGeometry.computeVertexNormals();
 
     // 迎风坡的树
-    const matrix = new THREE.Matrix4();
-    const position3 = new THREE.Vector3();
-    const quaternion = new THREE.Quaternion();
-    const scale = new THREE.Vector3();
     let placed = 0;
     for (let index = 0; index < TREE_COUNT * 6 && placed < TREE_COUNT; index += 1) {
       const x = lerp(COAST_X + 0.1, PEAK_X + 0.2, hash2(index, 61));
       const z = lerp(Z0 + 0.3, Z1 - 0.3, hash2(index, 67));
       const y = terrainY(x, z, mountainH);
       if (y > 0.25 + (600 + 2600 * mountainH) * METERS_TO_Y * 0.62) continue;
-      position3.set(x, y - 0.03, z);
-      quaternion.setFromAxisAngle(up, hash2(index, 71) * Math.PI * 2);
+      treePosition.set(x, y - 0.03, z);
+      treeQuaternion.setFromAxisAngle(up, hash2(index, 71) * Math.PI * 2);
       const s = 0.5 + hash2(index, 73) * 0.5;
-      scale.set(s, s, s);
-      matrix.compose(position3, quaternion, scale);
-      trees.setMatrixAt(placed, matrix);
+      treeScale.set(s, s, s);
+      treeMatrix.compose(treePosition, treeQuaternion, treeScale);
+      trees.setMatrixAt(placed, treeMatrix);
       placed += 1;
     }
     trees.count = placed;
@@ -714,7 +716,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
         helper.tag(id, text, projected.x, projected.y, { key, op: alpha, size });
       };
       if (mode === 'global') {
-        const center = helper.scr(new THREE.Vector3(0, 0, 0));
+        const center = helper.scr(labelCenter.set(0, 0, 0));
         const spots: ReadonlyArray<readonly [id: string, text: string, lon: number, lat: number, key: string]> = [
           ['eq', '赤道附近：降水多', 20, 0, '#1f5a9a'],
           ['tropic', '回归线附近：西岸与内陆少雨', 20, 24, '#b98a4f'],
@@ -742,11 +744,11 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       }
       const mountainH = clamp(numOf(state, 'mountainH', 0.6), 0, 1);
       const peakY = terrainY(PEAK_X, 0, mountainH);
-      tag('rain-sea', '海洋蒸发水汽', new THREE.Vector3(-6.2, 0.6, 0), '#2b67a3');
-      tag('rain-wind', '迎风坡：抬升降温凝结，多雨', new THREE.Vector3(-1.6, terrainY(-1.6, 0, mountainH) + 0.5, 0), '#3d7a4f');
-      tag('rain-peak', '山顶', new THREE.Vector3(PEAK_X, peakY + 0.5, 0), '#8c7f70');
-      tag('rain-lee', '背风坡：焚风下沉，干燥少雨', new THREE.Vector3(3.2, terrainY(3.2, 0, mountainH) + 0.6, 0), '#b98a4f');
-      tag('rain-desert', '荒漠', new THREE.Vector3(7.2, 0.7, 0), '#c9a35a');
+      tag('rain-sea', '海洋蒸发水汽', labelCenter.set(-6.2, 0.6, 0), '#2b67a3');
+      tag('rain-wind', '迎风坡：抬升降温凝结，多雨', labelCenter.set(-1.6, terrainY(-1.6, 0, mountainH) + 0.5, 0), '#3d7a4f');
+      tag('rain-peak', '山顶', labelCenter.set(PEAK_X, peakY + 0.5, 0), '#8c7f70');
+      tag('rain-lee', '背风坡：焚风下沉，干燥少雨', labelCenter.set(3.2, terrainY(3.2, 0, mountainH) + 0.6, 0), '#b98a4f');
+      tag('rain-desert', '荒漠', labelCenter.set(7.2, 0.7, 0), '#c9a35a');
       const moisture = clamp(numOf(state, 'windMoisture', 0.75), 0, 1);
       const px = parcel.position.x;
       const py = parcel.position.y;
@@ -757,7 +759,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       tag(
         'rain-parcel',
         `气团：气温 ${temperature.toFixed(1)}°C · 水汽 ${Math.round(wet * 100)}%`,
-        new THREE.Vector3(px, py + 1.0, 0),
+        labelCenter.set(px, py + 1.0, 0),
         '#b23a38',
         0.9,
       );

@@ -168,6 +168,11 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<DeltaState
 
   let themeDark = isDarkTheme();
   let time = 0;
+  const scrV = new THREE.Vector3();
+  const scrOff = new THREE.Vector3();
+  const canalEmissiveDark = new THREE.Color('#1a3040');
+  const canalEmissiveLight = new THREE.Color('#2a5060');
+  const canalMat = canal.material as THREE.MeshStandardMaterial;
 
   const setMode = (mode: DeltaMode): void => {
     mapRoot.visible = mode === 'deltaMap';
@@ -183,10 +188,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<DeltaState
 
     poseKey(state) {
       const mode = resolveSceneMode(state, 'sceneMode', state.view, DELTA_MODES, 'deltaMap');
-      if (mode === 'deltaMap') {
-        return `${mode}|${strOf(state, 'selectedTown', 'zhouzhuang')}`;
-      }
-      return `${mode}|${numOf(state, 'boatProgress', 0).toFixed(2)}`;
+      return `${mode}|${strOf(state, 'selectedTown', 'zhouzhuang')}`;
     },
 
     pose(state, viewKey) {
@@ -241,19 +243,19 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<DeltaState
           towers[j].scale.y = scale * (0.85 + j * 0.08);
           towers[j].position.y = 0;
         }
-        (canal.material as THREE.MeshStandardMaterial).emissive = new THREE.Color(dark ? '#1a3040' : '#2a5060');
-        (canal.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.12 + Math.sin(time) * 0.04;
+        canalMat.emissive.copy(dark ? canalEmissiveDark : canalEmissiveLight);
+        canalMat.emissiveIntensity = 0.12 + Math.sin(time) * 0.04;
       }
     },
 
     labels(helper: World3DLabelHelper, state, alpha) {
       const mode = resolveSceneMode(state, 'sceneMode', state.view, DELTA_MODES, 'deltaMap');
       if (mode === 'waterTown' || mode === 'boatView') {
-        const anchor = helper.scr(new THREE.Vector3(11.2, 1.6, 0.5));
+        const anchor = helper.scr(scrV.set(11.2, 1.6, 0.5));
         if (anchor) {
           helper.tag('wt', '江南水乡 · 乌篷船', anchor.x, anchor.y, { key: '#4a8a98', size: 0.92, op: alpha });
         }
-        const sh = helper.scr(boat.position.clone().add(townRoot.position).add(new THREE.Vector3(0, 0.5, 0)));
+        const sh = helper.scr(scrOff.copy(boat.position).add(townRoot.position).add(scrV.set(0, 0.5, 0)));
         if (sh) {
           helper.hand('boat', `驶向上海 · ${Math.round(numOf(state, 'boatProgress', 0) * 100)}%`, sh.x, sh.y, {
             color: '#ffb84a',

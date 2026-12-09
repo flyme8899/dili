@@ -152,6 +152,8 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
   canopy.add(floor);
 
   let themeDark = isDarkTheme();
+  const labelVec = new THREE.Vector3();
+  const globeLabelVec = new THREE.Vector3();
   let earthSpin = 0;
   const resolveMode = (state: RainforestState, viewKey?: string): 'earth' | 'brazil' | 'canopy' => {
     const v = viewKey ?? strOf(state, 'view', '');
@@ -217,19 +219,20 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
     labels(helper: World3DLabelHelper, state, alpha) {
       const mode = resolveMode(state);
       if (mode === 'canopy') {
-        const p = helper.scr(new THREE.Vector3(7.5, 4.5, -0.5));
+        const p = helper.scr(labelVec.set(7.5, 4.5, -0.5));
         if (p) helper.tag('can', '雨林垂直分层', p.x, p.y, { key: '#2a6838', op: alpha });
         return;
       }
       if (mode === 'earth') {
-        const v = lonLatToVec3(-55, -10, new THREE.Vector3(), EARTH_R * 1.05);
+        lonLatToVec3(-55, -10, globeLabelVec, EARTH_R * 1.05);
+        const v = globeLabelVec;
         globe.earth.localToWorld(v);
         const p = helper.scr(v);
         if (p) helper.tag('br', '巴西', p.x, p.y, { key: '#38a050', op: alpha });
         return;
       }
       tagLonLatRegion(helper, BRAZIL_BOX, 'amz', '亚马孙河', -58, -3, terrain.sampleY, { key: '#3080a8', size: 0.82, op: alpha });
-      const p = helper.scr(new THREE.Vector3(0, terrain.sampleY(-55, -12) + 0.8, 0));
+      const p = helper.scr(labelVec.set(0, terrain.sampleY(-55, -12) + 0.8, 0));
       if (p && numOf(state, 'deforestYear', 2000) > 1990) {
         helper.tag('def', `毁林 ${Math.round(numOf(state, 'deforestYear', 2000))}`, p.x, p.y, { key: '#8a7058', size: 0.75, op: alpha });
       }

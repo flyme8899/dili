@@ -110,6 +110,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
   const colors = new Float32Array(pos.count * 3);
   const cIce = new THREE.Color('#e8f4fc');
   const cRock = new THREE.Color('#8a98a8');
+  const plateColScratch = new THREE.Color();
   for (let i = 0; i < pos.count; i += 1) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
@@ -118,7 +119,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
     const h = iceHeight(lon, lat) * 0.0009;
     pos.setY(i, h);
     const t = smoothstep(1200, 3500, iceHeight(lon, lat));
-    const col = cIce.clone().lerp(cRock, t * 0.35);
+    const col = plateColScratch.copy(cIce).lerp(cRock, t * 0.35);
     colors[i * 3] = col.r;
     colors[i * 3 + 1] = col.g;
     colors[i * 3 + 2] = col.b;
@@ -207,6 +208,8 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
   let themeDark = isDarkTheme();
   let earthSpin = 0;
   let windPhase = 0;
+  const labelVec = new THREE.Vector3();
+  const globeLabelVec = new THREE.Vector3();
   const resolveMode = (state: AntarcticaState, viewKey?: string): 'earth' | 'icecap' | 'station' => {
     const v = viewKey ?? strOf(state, 'view', '');
     if (v === 'earth' || v === 'icecap' || v === 'station') return v;
@@ -289,25 +292,26 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
     labels(helper: World3DLabelHelper, state, alpha) {
       const mode = resolveMode(state);
       if (mode === 'station') {
-        const p = helper.scr(new THREE.Vector3(8, 2.8, 0));
+        const p = helper.scr(labelVec.set(8, 2.8, 0));
         if (p) helper.tag('st', `南极站 · ${Math.round(numOf(state, 'month', 1))} 月`, p.x, p.y, { key: '#e8f4fc', op: alpha });
         return;
       }
       if (mode === 'icecap') {
         const st = CHINA_STATIONS.find((s) => s.id === strOf(state, 'stationId', 'zhongshan'));
         if (st && st.lat < 0) {
-          const p = helper.scr(new THREE.Vector3(plateX(st.lon), iceHeight(st.lon, st.lat) * 0.0009 + 0.6, plateZ(st.lat)));
+          labelVec.set(plateX(st.lon), iceHeight(st.lon, st.lat) * 0.0009 + 0.6, plateZ(st.lat));
+          const p = helper.scr(labelVec);
           if (p) helper.tag('pin', `${st.name} · 冰面 ${Math.round(iceHeight(st.lon, st.lat))} 米`, p.x, p.y, { key: '#e85040', size: 0.82, op: alpha });
         }
         return;
       }
-      let v = lonLatToVec3(0, -75, new THREE.Vector3(), EARTH_R * 1.04);
-      globe.earth.localToWorld(v);
-      let p = helper.scr(v);
+      lonLatToVec3(0, -75, globeLabelVec, EARTH_R * 1.04);
+      globe.earth.localToWorld(globeLabelVec);
+      let p = helper.scr(globeLabelVec);
       if (p) helper.tag('ant', '南极大陆', p.x, p.y, { key: '#d0e8f8', size: 0.85, op: alpha });
-      v = lonLatToVec3(0, 85, new THREE.Vector3(), EARTH_R * 1.04);
-      globe.earth.localToWorld(v);
-      p = helper.scr(v);
+      lonLatToVec3(0, 85, globeLabelVec, EARTH_R * 1.04);
+      globe.earth.localToWorld(globeLabelVec);
+      p = helper.scr(globeLabelVec);
       if (p) helper.tag('arc', `北极海冰 ${Math.round(numOf(state, 'seaIceYear', 2010))}`, p.x, p.y, { key: '#e8f4ff', size: 0.78, op: alpha });
     },
 

@@ -544,6 +544,8 @@ export function poseAtRegion(
   };
 }
 
+const _tagAtScr = new THREE.Vector3();
+
 export function tagAt(
   helper: {
     scr: (p: THREE.Vector3) => { x: number; y: number; z: number } | null;
@@ -559,7 +561,7 @@ export function tagAt(
   yLift = 0.22,
 ): void {
   const { x, z } = lonLatToXZ(reg, lon, lat);
-  const p = helper.scr(new THREE.Vector3(x, sampleY(lon, lat) + yLift, z));
+  const p = helper.scr(_tagAtScr.set(x, sampleY(lon, lat) + yLift, z));
   if (p) helper.tag(id, text, p.x, p.y, opts);
 }
 

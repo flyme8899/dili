@@ -410,6 +410,7 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
       let lastFrame = performance.now();
       const started = lastFrame;
       let labelsBusy = false;
+      let lastFsPx = '';
       const frame = (now: number): void => {
         if (destroyed) return;
         raf = requestAnimationFrame(frame);
@@ -418,9 +419,6 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
         const dt = dtMs / 1000;
         const elapsed = Math.max(0, (now - started) / 1000);
         const current = state();
-        const curW = ctx.win.clientWidth || window.innerWidth;
-        const curH = ctx.win.clientHeight || window.innerHeight;
-        if (curW > 0 && curH > 0 && (curW !== vw || curH !== vh)) resize();
 
         // 机位联动
         const poseKey = world.poseKey ? world.poseKey(current) : `${current.view}`;
@@ -440,23 +438,26 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
         let alpha = 1;
         if (phase === 'enter') {
           const t = clamp((now - phaseT0) / (calm() ? 300 : ENTER * SLOW), 0, 1);
-          recede = 1 - smooth(0, 0.7, t);
+          recede = smooth(0, 0.72, t);
           alpha = smooth(0.1, 0.75, t);
           if (t > 0.5 && bookStage.classList.contains('lifted') === false) bookStage.classList.add('lifted');
           if (t >= 1) {
             phase = 'open';
             recede = 0;
+            applyBookRecede(root, 0);
             ctx.onPhase('open');
             engine.setPaused2d(true);
+          } else {
+            applyBookRecede(root, recede);
           }
-          applyBookRecede(root, recede);
         } else if (phase === 'exit') {
           const t = clamp((now - phaseT0) / (calm() ? 260 : EXIT * SLOW), 0, 1);
-          recede = smooth(0, 0.8, t);
+          recede = 1 - smooth(0.15, 0.85, t);
           alpha = 1 - smooth(0.1, 0.6, t);
           applyBookRecede(root, recede);
           if (t > 0.6) bookStage.classList.remove('lifted');
           if (t >= 1) {
+            applyBookRecede(root, 0);
             const done = exitDone;
             exitDone = null;
             cancelAnimationFrame(raf);
@@ -468,14 +469,20 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
         if (canvas.style.opacity !== opacity) canvas.style.opacity = opacity;
 
         world.update(current, dt, elapsed);
-        renderer.render(world.scene, camera);
+        if (document.visibilityState !== 'hidden' && vw > 0 && vh > 0) {
+          renderer.render(world.scene, camera);
+        }
 
         view.VW = vw;
         view.VH = vh;
         view.fs = clamp(Math.min(vw, vh) * 0.024, 12, 24);
-        labelHost.style.setProperty('--fs', `${view.fs.toFixed(2)}px`);
+        const fsPx = `${view.fs.toFixed(2)}px`;
+        if (fsPx !== lastFsPx) {
+          labelHost.style.setProperty('--fs', fsPx);
+          lastFsPx = fsPx;
+        }
         const center = helper.scr(pose.target);
-        labels.begin(helper.fs, vw, center ? [center.x, center.y, Math.max(40, vh * 0.3)] : undefined);
+        labels.begin(view.fs, vw, center ? [center.x, center.y, Math.max(40, vh * 0.3)] : undefined, vh);
         world.labels?.(helper, current, alpha);
         labelsBusy = labels.end();
         void moved;
