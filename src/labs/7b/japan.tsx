@@ -166,6 +166,7 @@ export default function JapanLab() {
     legend,
     stepDefaults: (s) => STEP_DEFAULTS[s] ?? {},
     onPlay: playHandlers.onPlay,
+    onStopPlay: playHandlers.stop,
     onReset: playHandlers.onReset,
     bridge: (engine) => ({
       pickAt3d(lon, lat) {
@@ -180,7 +181,7 @@ export default function JapanLab() {
 
   const extra = readExtra(rt.state);
   const profile = japanHonshuProfile(extra.sectionLat);
-  const cut = clamp01((extra.sectionLat - 33) / 12);
+  const cut = clamp01((extra.sectionLat - 33) / 10);
 
   const onMapPointer = useCallback(
     (e: React.PointerEvent<SVGSVGElement>) => {
@@ -294,6 +295,7 @@ export default function JapanLab() {
               max={1}
               step={0.05}
               value={extra.subductProgress}
+              formatValue={(v) => String(Math.round(v * 100))}
               unit="%"
               onChange={(v) => rt.patch({ subductProgress: v })}
             />
@@ -302,7 +304,7 @@ export default function JapanLab() {
             checked={extra.showQuakes}
             onChange={(c) => rt.patch({ showQuakes: c })}
             label="显示震源散点"
-            hint="showQuakes"
+            hint="在地图与 3D 剖面显示震源分布"
           />
           <PresetPills items={viewPillItems(VIEWS)} active={rt.state.view} onSelect={rt.setView} />
         </>

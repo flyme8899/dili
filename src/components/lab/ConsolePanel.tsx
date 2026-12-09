@@ -72,6 +72,7 @@ export function TickSlider({
   step = 1,
   label,
   unit,
+  formatValue,
   onChange,
 }: {
   value: number;
@@ -80,24 +81,32 @@ export function TickSlider({
   step?: number;
   label: string;
   unit?: string;
+  formatValue?: (value: number) => string;
   onChange: (value: number) => void;
 }) {
+  const safeMin = Number.isFinite(min) ? min : 0;
+  const safeMax = Number.isFinite(max) && max >= safeMin ? max : safeMin + 100;
+  const safeValue = Number.isFinite(value) ? Math.max(safeMin, Math.min(safeMax, value)) : safeMin;
+  const display = formatValue ? formatValue(safeValue) : String(safeValue);
   return (
     <label className="ts">
       <span className="ts-head">
         <span>{label}</span>
         <b>
-          {value}
+          {display}
           {unit ? <small>{unit}</small> : null}
         </b>
       </span>
       <input
         type="range"
-        min={min}
-        max={max}
+        min={safeMin}
+        max={safeMax}
         step={step}
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
+        value={safeValue}
+        onChange={(event) => {
+          const next = Number(event.target.value);
+          if (Number.isFinite(next)) onChange(Math.max(safeMin, Math.min(safeMax, next)));
+        }}
       />
     </label>
   );

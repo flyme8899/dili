@@ -177,6 +177,7 @@ export default function WesteuropeLab() {
     legend,
     stepDefaults: (s) => STEP_DEFAULTS[s] ?? {},
     onPlay: playHandlers.onPlay,
+    onStopPlay: playHandlers.stop,
     onReset: playHandlers.onReset,
     bridge: (engine) => ({
       pickAt3d(lon, lat, tag) {
@@ -367,7 +368,7 @@ export default function WesteuropeLab() {
         {rt.state.step === 2 ? (
           <>
             <ControlSection title="西风强度" note="0–150% · 与暖流/牧草联动">
-              <TickSlider label="西风" min={0} max={1.5} step={0.05} value={extra.westerlyStrength} unit="%" onChange={(v) => rt.patch({ westerlyStrength: v })} />
+              <TickSlider label="西风" min={0} max={1.5} step={0.05} value={extra.westerlyStrength} formatValue={(v) => String(Math.round(v * 100))} unit="%" onChange={(v) => rt.patch({ westerlyStrength: v })} />
             </ControlSection>
             <PresetPills items={pillItems(AGRI_MODES)} active={extra.agriMode} onSelect={(k) => rt.patch({ agriMode: k })} />
           </>

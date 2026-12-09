@@ -177,11 +177,12 @@ export default function MideastLab() {
     legend,
     stepDefaults: (s) => STEP_DEFAULTS[s] ?? {},
     onPlay: playHandlers.onPlay,
+    onStopPlay: playHandlers.stop,
     onReset: playHandlers.onReset,
     bridge: (engine) => ({
       pickAt3d(lon, lat, tag) {
         if (tag === 'hormuz' || tag === 'suez' || tag === 'bos') {
-          engine.patchState?.({ straitFocus: tag, view: tag });
+          engine.patchState?.({ straitFocus: tag, view: tag === 'bos' ? 'overview' : tag });
           return;
         }
         const step = engine.state.step;
@@ -303,7 +304,7 @@ export default function MideastLab() {
               onSelect={(k) => rt.patch({ oilRoute: k })}
             />
             <ControlSection title="油轮航行进度" note="沿当前航线移动">
-              <TickSlider label="油轮" min={0} max={1} step={0.02} value={extra.tankerT} unit="%" onChange={(v) => rt.patch({ tankerT: v })} />
+              <TickSlider label="油轮" min={0} max={1} step={0.02} value={extra.tankerT} formatValue={(v) => String(Math.round(v * 100))} unit="%" onChange={(v) => rt.patch({ tankerT: v })} />
             </ControlSection>
             <div className="r7b-panel">
               <h5>西亚石油地位（示意 %）</h5>
@@ -324,12 +325,12 @@ export default function MideastLab() {
         {rt.state.step === 2 ? (
           <>
             <ControlSection title="淡化输水流量" note="与 3D 滴灌绿洲联动">
-              <TickSlider label="滴灌流量" min={0} max={1} step={0.05} value={extra.desalFlow} unit="%" onChange={(v) => rt.patch({ desalFlow: v })} />
+              <TickSlider label="滴灌流量" min={0} max={1} step={0.05} value={extra.desalFlow} formatValue={(v) => String(Math.round(v * 100))} unit="%" onChange={(v) => rt.patch({ desalFlow: v })} />
               <ToggleSwitch
                 checked={extra.showWaterStress}
                 onChange={(c) => rt.patch({ showWaterStress: c })}
-                label="凸显缺水 stress"
-                hint="showWaterStress"
+                label="凸显干旱缺水"
+                hint="叠加热带沙漠干旱地表色带"
               />
             </ControlSection>
             <div className="r7b-panel">

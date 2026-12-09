@@ -70,10 +70,11 @@ export function createScreenPanZoom({ goal, pivot, area, zoomRange = [1, 1] }: S
       clampPan();
     },
     about(scale, cx, cy) {
+      if (!Number.isFinite(scale) || scale <= 0 || !Number.isFinite(goal.zoom) || goal.zoom <= 0) return;
       const [px, py] = pivot();
       const next = clamp(goal.zoom * scale, minZoom, maxZoom);
       const k = next / goal.zoom;
-      if (k === 1) return;
+      if (!Number.isFinite(k) || k === 1) return;
       goal.px = (cx - px) * (1 - k) + goal.px * k;
       goal.py = (cy - py) * (1 - k) + goal.py * k;
       goal.zoom = next;
@@ -144,7 +145,14 @@ export function createWorldPanZoom(options: WorldPanZoomOptions): WorldPanZoom {
   let dragStart = { x: 0, y: 0, t: 0 };
   let pinchDist = 0;
   let pinchMid = { x: 0, y: 0 };
-  let panGrab: { point: THREE.Vector3; target: THREE.Vector3 } | null = null;
+  let panGrab: {
+    point: THREE.Vector3;
+    target: THREE.Vector3;
+    camPos: THREE.Vector3;
+    invProj: THREE.Matrix4;
+    matWorld: THREE.Matrix4;
+    hasGround: boolean;
+  } | null = null;
   const scratchOrigin = new THREE.Vector3();
   const scratchDir = new THREE.Vector3();
   const scratchUnproject = new THREE.Vector3();
@@ -171,25 +179,55 @@ export function createWorldPanZoom(options: WorldPanZoomOptions): WorldPanZoom {
     listeners.push(() => target.removeEventListener(type, handler as EventListener, extra));
   };
 
-  const rayFromScreen = (clientX: number, clientY: number): { origin: THREE.Vector3; dir: THREE.Vector3 } => {
+  const clampTarget = (v: THREE.Vector3): void => {
+    if (!Number.isFinite(v.x)) v.x = 0;
+    if (!Number.isFinite(v.y)) v.y = 0;
+    if (!Number.isFinite(v.z)) v.z = 0;
+    if (spec.pan) {
+      const limit = spec.pan;
+      v.x = clamp(v.x, -limit, limit);
+      v.z = clamp(v.z, -limit, limit);
+    }
+  };
+
+  const rayFromScreen = (
+    clientX: number,
+    clientY: number,
+    frozen?: { camPos: THREE.Vector3; invProj: THREE.Matrix4; matWorld: THREE.Matrix4 },
+  ): { origin: THREE.Vector3; dir: THREE.Vector3 } => {
     const rect = canvas.getBoundingClientRect();
     const ndcX = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
     const ndcY = 1 - ((clientY - rect.top) / Math.max(1, rect.height)) * 2;
-    scratchOrigin.copy(camera.position);
-    scratchDir.copy(scratchUnproject.set(ndcX, ndcY, 0.5).unproject(camera)).sub(scratchOrigin).normalize();
+    if (frozen) {
+      scratchOrigin.copy(frozen.camPos);
+      scratchUnproject.set(ndcX, ndcY, 0.5).applyMatrix4(frozen.invProj).applyMatrix4(frozen.matWorld);
+    } else {
+      scratchOrigin.copy(camera.position);
+      scratchUnproject.set(ndcX, ndcY, 0.5).unproject(camera);
+    }
+    scratchDir.copy(scratchUnproject).sub(scratchOrigin).normalize();
     return { origin: scratchOrigin, dir: scratchDir };
   };
 
-  const groundPoint = (clientX: number, clientY: number): THREE.Vector3 | null => {
-    rayFromScreen(clientX, clientY);
+  const groundPoint = (
+    clientX: number,
+    clientY: number,
+    frozen?: { camPos: THREE.Vector3; invProj: THREE.Matrix4; matWorld: THREE.Matrix4 },
+  ): THREE.Vector3 | null => {
+    rayFromScreen(clientX, clientY, frozen);
     if (Math.abs(scratchDir.y) < 1e-4) return null;
     const t = (groundY - scratchOrigin.y) / scratchDir.y;
-    if (t <= 0) return null;
+    if (!Number.isFinite(t) || t <= 0) return null;
     scratchHit.copy(scratchOrigin).addScaledVector(scratchDir, t);
     return scratchHit;
   };
 
   const applyCamera = (): void => {
+    if (!Number.isFinite(pose.az)) pose.az = 0;
+    if (!Number.isFinite(pose.el)) pose.el = clamp(30, spec.el[0], spec.el[1]);
+    if (!Number.isFinite(pose.dist) || pose.dist <= 0) pose.dist = spec.dist[0];
+    pose.dist = clamp(pose.dist, Math.max(0.01, spec.dist[0]), spec.dist[1]);
+    clampTarget(pose.target);
     const az = (pose.az * Math.PI) / 180;
     const el = (pose.el * Math.PI) / 180;
     camera.position.set(
@@ -202,38 +240,52 @@ export function createWorldPanZoom(options: WorldPanZoomOptions): WorldPanZoom {
   };
 
   const zoomAbout = (scale: number, clientX: number, clientY: number): void => {
-    const next = clamp(goal.dist * scale, spec.dist[0], spec.dist[1]);
+    if (!Number.isFinite(scale) || scale <= 0 || !Number.isFinite(goal.dist) || goal.dist <= 0) return;
+    const next = clamp(goal.dist * scale, Math.max(0.01, spec.dist[0]), spec.dist[1]);
     const k = next / goal.dist;
-    if (k === 1) return;
+    if (!Number.isFinite(k) || k === 1) return;
     const hit = groundPoint(clientX, clientY);
     goal.dist = next;
     if (hit) {
       scratchDelta.copy(goal.target).sub(hit);
       goal.target.copy(hit).addScaledVector(scratchDelta, k);
+      clampTarget(goal.target);
     }
     dirty = true;
   };
 
   const startPan = (clientX: number, clientY: number): void => {
     const point = groundPoint(clientX, clientY);
-    panGrab = point ? { point: scratchHit.clone(), target: goal.target.clone() } : null;
+    if (!point && spec.panMode !== 'screen') {
+      panGrab = null;
+      return;
+    }
+    panGrab = {
+      point: point ? scratchHit.clone() : new THREE.Vector3(),
+      target: goal.target.clone(),
+      camPos: camera.position.clone(),
+      invProj: camera.projectionMatrixInverse.clone(),
+      matWorld: camera.matrixWorld.clone(),
+      hasGround: point !== null,
+    };
   };
 
   const movePan = (clientX: number, clientY: number): void => {
     if (!panGrab) return;
-    if (spec.panMode === 'screen') {
+    if (spec.panMode === 'screen' || !panGrab.hasGround) {
       const rect = canvas.getBoundingClientRect();
       const k = (2 * goal.dist * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, rect.height);
-      scratchRight.setFromMatrixColumn(camera.matrixWorld, 0);
-      scratchUp.setFromMatrixColumn(camera.matrixWorld, 1);
+      scratchRight.setFromMatrixColumn(panGrab.matWorld, 0);
+      scratchUp.setFromMatrixColumn(panGrab.matWorld, 1);
       const dx = clientX - dragStart.x;
       const dy = clientY - dragStart.y;
       goal.target.copy(panGrab.target).addScaledVector(scratchRight, -dx * k).addScaledVector(scratchUp, dy * k);
     } else {
-      const point = groundPoint(clientX, clientY);
+      const point = groundPoint(clientX, clientY, panGrab);
       if (!point) return;
-      goal.target.copy(panGrab.target).add(scratchPanDelta.copy(point).sub(panGrab.point));
+      goal.target.copy(panGrab.target).sub(scratchPanDelta.copy(point).sub(panGrab.point));
     }
+    clampTarget(goal.target);
     dirty = true;
   };
 
@@ -388,6 +440,9 @@ export function createWorldPanZoom(options: WorldPanZoomOptions): WorldPanZoom {
         moved = true;
         return current + delta * k;
       };
+      if (spec.pan) {
+        clampTarget(goal.target);
+      }
       pose.az = step(pose.az, goal.az);
       pose.el = step(pose.el, goal.el);
       pose.dist = step(pose.dist, goal.dist);
@@ -395,11 +450,6 @@ export function createWorldPanZoom(options: WorldPanZoomOptions): WorldPanZoom {
       if (scratchPanDelta.lengthSq() > 1e-8) {
         pose.target.addScaledVector(scratchPanDelta, k);
         moved = true;
-      }
-      if (spec.pan) {
-        const limit = spec.pan;
-        goal.target.x = clamp(goal.target.x, -limit, limit);
-        goal.target.z = clamp(goal.target.z, -limit, limit);
       }
       if (moved) {
         applyCamera();
@@ -410,13 +460,23 @@ export function createWorldPanZoom(options: WorldPanZoomOptions): WorldPanZoom {
       return false;
     },
     flyTo(next, durationMs = 900) {
+      const target = next.target ? next.target.clone() : goal.target.clone();
+      clampTarget(target);
       const to: WorldPoseState = {
-        az: next.az ?? goal.az,
-        el: next.el ?? goal.el,
-        dist: next.dist ?? goal.dist,
-        target: next.target ? next.target.clone() : goal.target.clone(),
+        az: next.az !== undefined && Number.isFinite(next.az) ? next.az : goal.az,
+        el: next.el !== undefined && Number.isFinite(next.el) ? clamp(next.el, spec.el[0], spec.el[1]) : goal.el,
+        dist:
+          next.dist !== undefined && Number.isFinite(next.dist) && next.dist > 0
+            ? clamp(next.dist, Math.max(0.01, spec.dist[0]), spec.dist[1])
+            : goal.dist,
+        target,
       };
-      fly = { from: { az: pose.az, el: pose.el, dist: pose.dist, target: pose.target.clone() }, to, t0: performance.now(), dur: durationMs };
+      fly = {
+        from: { az: pose.az, el: pose.el, dist: pose.dist, target: pose.target.clone() },
+        to,
+        t0: performance.now(),
+        dur: Math.max(1, durationMs),
+      };
       goal.az = to.az;
       goal.el = to.el;
       goal.dist = to.dist;
@@ -426,11 +486,16 @@ export function createWorldPanZoom(options: WorldPanZoomOptions): WorldPanZoom {
       dirty = true;
     },
     set(next) {
-      if (next.az !== undefined) pose.az = goal.az = next.az;
-      if (next.el !== undefined) pose.el = goal.el = next.el;
-      if (next.dist !== undefined) pose.dist = goal.dist = next.dist;
-      if (next.target) pose.target.copy(next.target);
-      if (next.target) goal.target.copy(next.target);
+      if (next.az !== undefined && Number.isFinite(next.az)) pose.az = goal.az = next.az;
+      if (next.el !== undefined && Number.isFinite(next.el)) pose.el = goal.el = clamp(next.el, spec.el[0], spec.el[1]);
+      if (next.dist !== undefined && Number.isFinite(next.dist) && next.dist > 0) {
+        pose.dist = goal.dist = clamp(next.dist, Math.max(0.01, spec.dist[0]), spec.dist[1]);
+      }
+      if (next.target) {
+        pose.target.copy(next.target);
+        clampTarget(pose.target);
+        goal.target.copy(pose.target);
+      }
       fly = null;
       velocityAz = 0;
       velocityEl = 0;

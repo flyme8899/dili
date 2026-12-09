@@ -655,6 +655,10 @@ function stdMat(color: string, extra: THREE.MeshStandardMaterialParameters = {})
 async function buildStage(): Promise<ContourStage3D> {
   const canvas = document.createElement('canvas');
   canvas.className = 'th-gl';
+  canvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault();
+    stagePromise = null;
+  });
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setClearColor(0, 0);
   renderer.setPixelRatio(1);
@@ -668,7 +672,7 @@ async function buildStage(): Promise<ContourStage3D> {
   renderer.shadowMap.needsUpdate = true;
 
   const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-  const shadowSize = coarse ? 2048 : 4096;
+  const shadowSize = coarse ? 1024 : 2048;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 600);
@@ -1246,7 +1250,11 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
   let Ke = Y * ISLAND_EXPOSURE;
   let water = readState(rawState()).water;
   const ye = (z: number): number => heightToY(z, Ke, Y);
-  const worldAt = (u: number, v: number, z: number, dy = 0): THREE.Vector3 => new V3(uvToX(u), ye(z) + dy, uvToZ(v));
+  const worldTmp = new V3();
+  const worldTmp2 = new V3();
+  const originZero = new V3(0, 0, 0);
+  const worldAt = (u: number, v: number, z: number, dy = 0, out: THREE.Vector3 = worldTmp): THREE.Vector3 =>
+    out.set(uvToX(u), ye(z) + dy, uvToZ(v));
 
   // 实例矩阵更新辅助
   const mat4 = new THREE.Matrix4();
@@ -1325,8 +1333,8 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
       const ps = hScale * (water < 3 ? 1 : 0);
       pier.visible = ps > 0.01;
       if (pier.visible) {
-        const p0 = worldAt(ISLAND_PIER[0][0], ISLAND_PIER[0][1], 3);
-        const p1 = worldAt(ISLAND_PIER[1][0], ISLAND_PIER[1][1], 3);
+        const p0 = worldAt(ISLAND_PIER[0][0], ISLAND_PIER[0][1], 3, 0, worldTmp);
+        const p1 = worldAt(ISLAND_PIER[1][0], ISLAND_PIER[1][1], 3, 0, worldTmp2);
         pier.position.copy(p0).lerp(p1, 0.5);
         pier.rotation.y = Math.atan2(p1.x - p0.x, p1.z - p0.z);
         pier.scale.set(0.035 * ps, 0.012, p0.distanceTo(p1) * ps + 1e-5);
@@ -1407,15 +1415,16 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
     return [((scratch.x + 1) / 2) * vw, ((1 - scratch.y) / 2) * vh];
   };
 
+  const pickNdc = new THREE.Vector2();
+  const pickRaycaster = new THREE.Raycaster();
   const pickTerrain = (clientX: number, clientY: number): { u: number; v: number; height: number } | null => {
     const rect = canvas.getBoundingClientRect();
-    const ndc = new THREE.Vector2(
+    pickNdc.set(
       ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
       1 - ((clientY - rect.top) / Math.max(1, rect.height)) * 2,
     );
-    const raycaster = new THREE.Raycaster();
-    raycaster.setFromCamera(ndc, camera);
-    return raycastHeightfield(raycaster.ray.origin, raycaster.ray.direction, Ke, Y);
+    pickRaycaster.setFromCamera(pickNdc, camera);
+    return raycastHeightfield(pickRaycaster.ray.origin, pickRaycaster.ray.direction, Ke, Y);
   };
 
   let dragging: 'A' | 'B' | null = null;
@@ -1578,14 +1587,10 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
   const glintAnchor = new V3();
   const glintVec = new V3();
 
+  let lastFsPx = '';
   const frame = (now: number): void => {
     if (destroyed) return;
     raf = requestAnimationFrame(frame);
-
-    // 实时尺寸防漂移检测
-    const curW = Math.max(1, ctx.win.clientWidth || window.innerWidth);
-    const curH = Math.max(1, ctx.win.clientHeight || window.innerHeight);
-    if (curW !== vw || curH !== vh) resize();
 
     const rawDtMs = Math.max(0, now - lastFrame);
     const dtMs = Math.min(64, rawDtMs);
@@ -1737,13 +1742,19 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
       renderer.shadowMap.needsUpdate = true;
     }
 
-    renderer.render(scene, camera);
+    if (document.visibilityState !== 'hidden' && vw > 0 && vh > 0) {
+      renderer.render(scene, camera);
+    }
 
     // ───────────────────────── 3D 屏幕标注与 SVG 叠加层 ─────────────────────────
     const fs = clamp(Math.min(vw, vh) * 0.02, 12, 20);
-    ctx.layer.style.setProperty('--fs', `${fs.toFixed(2)}px`);
-    const center = project(new V3(0, 0, 0));
-    labels.begin(fs, vw, center ? [center[0], center[1], Math.max(40, vh * 0.32)] : undefined);
+    const fsPx = `${fs.toFixed(2)}px`;
+    if (fsPx !== lastFsPx) {
+      ctx.layer.style.setProperty('--fs', fsPx);
+      lastFsPx = fsPx;
+    }
+    const center = project(originZero);
+    labels.begin(fs, vw, center ? [center[0], center[1], Math.max(40, vh * 0.32)] : undefined, vh);
 
     const labelOp = alpha;
     const elFade = smooth(80, 66, pose.el);

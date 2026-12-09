@@ -164,15 +164,19 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MideastSta
     // 不含 oilRoute：它只切换航线显隐，不影响机位（旧写法换个航线就把相机拽回预设）
     poseKey: (s) => `${strOf(s, 'straitFocus', 'overview')}|${s.view ?? ''}`,
     pose(state, view) {
-      const focus = strOf(state, 'straitFocus', view || 'overview');
-      if (focus === 'hormuz' || view === 'hormuz') {
+      const explicit = view || state.view || '';
+      const focus = explicit && explicit !== 'overview' ? explicit : strOf(state, 'straitFocus', explicit || 'overview');
+      if (focus === 'hormuz') {
         return poseAtRegion(MIDEAST_REG, 56, 26.5, terrain.sampleY, { az: -40, el: 38, dist: 14 });
       }
-      if (focus === 'suez' || view === 'suez') {
+      if (focus === 'suez') {
         return poseAtRegion(MIDEAST_REG, 32.5, 30, terrain.sampleY, { az: 20, el: 42, dist: 16 });
       }
-      if (focus === 'oasis' || view === 'oasis') {
+      if (focus === 'oasis') {
         return poseAtRegion(MIDEAST_REG, 44, 25, terrain.sampleY, { az: -55, el: 32, dist: 12 });
+      }
+      if (focus === 'bos') {
+        return poseAtRegion(MIDEAST_REG, 29, 41, terrain.sampleY, { az: -25, el: 36, dist: 14 });
       }
       return poseAtRegion(MIDEAST_REG, 45, 28, terrain.sampleY, { az: -32, el: 48, dist: 24 });
     },

@@ -95,8 +95,8 @@ export default function AsiariversLab() {
   patchRef.current = patchExtra;
   playRef.current = () => engine.togglePlay?.();
   onResetRef.current = () => {
-    patchRef.current(STEP_DEFAULTS[state.step] ?? STEP_DEFAULTS[0]);
-    engine.setView(STEP_VIEWS[state.step] ?? 'overview');
+    patchRef.current(STEP_DEFAULTS[0]);
+    engine.setView(STEP_VIEWS[0] ?? 'slice');
   };
 
   useEffect(() => {
@@ -152,7 +152,7 @@ export default function AsiariversLab() {
   const climateOverlay = boolOf(state, 'climateOverlay', false);
   const pourPoint = state.pourPoint as { lon?: number; lat?: number } | null | undefined;
 
-  const bg = useTerrainBg([climateOverlay], ASIA_LON0, ASIA_LON1, ASIA_LAT0, ASIA_LAT1, asiaElevM);
+  const bg = useTerrainBg([], ASIA_LON0, ASIA_LON1, ASIA_LAT0, ASIA_LAT1, asiaElevM);
   const profile = useMemo(() => profileAt(sliceAxis, slicePos), [sliceAxis, slicePos]);
 
   const onMapClick = useCallback(
@@ -300,7 +300,7 @@ export default function AsiariversLab() {
         <ToggleSwitch label="气候叠图" checked={climateOverlay} onChange={(v) => patchExtra({ climateOverlay: v })} />
         <TickSlider label="月份" min={1} max={12} step={1} value={month} onChange={(v) => patchExtra({ month: v })} />
         <Readout label="倒水点" value={pourPoint?.lon ? `${pourPoint.lat?.toFixed(1)}°N, ${pourPoint.lon?.toFixed(1)}°E` : '点击高原'} />
-        <Readout label="3D 视角" value={state.view} />
+        <Readout label="3D 视角" value={VIEWS.find(([key]) => key === state.view)?.[1] ?? state.view} />
         <PresetPills
           items={VIEWS.map(([key, label]) => ({ key, label }))}
           active={state.view}

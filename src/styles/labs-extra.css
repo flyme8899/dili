@@ -88,6 +88,9 @@
 
 .l3-t {
   padding: 2px 6px;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
   border: 1px solid rgba(47, 38, 30, 0.24);
   border-radius: 3px;
   background: rgba(255, 253, 246, 0.86);
@@ -731,9 +734,12 @@ body.theater-open {
     right: 0;
     bottom: 50%;
   }
-  .theater.panel .th-top,
-  .theater.panel .th-tabs {
+  .theater.panel .th-top {
     right: 0;
+  }
+  .theater.panel .th-tabs {
+    left: 50%;
+    right: auto;
   }
   .theater.panel .th-dock {
     left: 50%;
@@ -770,8 +776,8 @@ body.theater-open {
     display: none;
   }
   .th-title b {
-    font-size: 12px;
-    max-width: 34vw;
+    font-size: 13px;
+    max-width: 38vw;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -786,11 +792,14 @@ body.theater-open {
   }
   .th-back {
     padding: 0 8px;
-    font-size: 9px;
+    font-size: 11px;
   }
   .th-tabs {
     top: calc(60px + var(--safe-top));
     max-width: calc(100vw - 20px);
+  }
+  .th-tabs button {
+    font-size: 10.5px;
   }
   .theater.panel .th-tabs {
     left: 50%;
@@ -803,7 +812,7 @@ body.theater-open {
   }
   .th-hint {
     max-width: calc(100vw - 32px);
-    font-size: 8px;
+    font-size: 10px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -821,7 +830,7 @@ body.theater-open {
   .th-dock button {
     height: 28px;
     padding: 0 7px;
-    font-size: 8.5px;
+    font-size: 10.5px;
     white-space: nowrap;
   }
   .th-play {
@@ -846,6 +855,11 @@ body.theater-open {
   }
   .theater > .cn {
     height: calc(50% - 6px);
+  }
+  .cn-head p,
+  .cn-steps button,
+  .cn-note {
+    font-size: 11px;
   }
 }
 

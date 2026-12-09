@@ -454,10 +454,11 @@ export default function DriftLab() {
   useEffect(() => {
     if (!extra.play) return undefined;
     const timer = window.setInterval(() => {
-      patchRef.current({ mya: extra.mya <= 1 ? 200 : Math.max(0, extra.mya - 1.5) });
+      const cur = typeof runtime.engine.state.mya === 'number' ? runtime.engine.state.mya : 200;
+      patchRef.current({ mya: cur <= 1 ? 200 : Math.max(0, cur - 1.5) });
     }, 50);
     return () => window.clearInterval(timer);
-  }, [extra.play, extra.mya]);
+  }, [extra.play, runtime.engine]);
 
   const toLocal = (event: ReactPointerEvent<SVGSVGElement | SVGGElement>) => {
     const svg = (event.currentTarget as SVGGElement).ownerSVGElement ?? (event.currentTarget as SVGSVGElement);

@@ -476,7 +476,10 @@ export default function AntarcticaLab() {
             max={2025}
             step={1}
             unit="年"
-            onChange={(v) => patch({ seaIceYear: v, sceneMode: 'earth' })}
+            onChange={(v) => {
+              patch({ seaIceYear: v, sceneMode: 'earth' });
+              if (state.view !== 'earth') setView('earth');
+            }}
           />
         ) : null}
         <ControlSection title="中国科考站">
@@ -486,12 +489,14 @@ export default function AntarcticaLab() {
             onSelect={(id) => {
               const st = CHINA_STATIONS.find((s) => s.id === id);
               if (st) {
+                const nextMode = st.lat > 0 ? 'earth' : id === extra.stationId ? extra.sceneMode : 'icecap';
                 patch({
                   stationId: id,
                   siteLon: st.lon,
                   siteLat: st.lat,
-                  sceneMode: st.lat > 0 ? 'earth' : id === extra.stationId ? extra.sceneMode : 'icecap',
+                  sceneMode: nextMode,
                 });
+                if (state.view !== nextMode) setView(nextMode);
               }
             }}
           />

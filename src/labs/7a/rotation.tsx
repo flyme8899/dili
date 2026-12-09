@@ -369,11 +369,12 @@ export default function RotationLab() {
   useEffect(() => {
     if (!extra.spin) return undefined;
     const timer = window.setInterval(() => {
-      const next = (extra.hourUtc + 0.12) % 24;
+      const cur = typeof runtime.engine.state.hourUtc === 'number' ? runtime.engine.state.hourUtc : 12;
+      const next = (cur + 0.12) % 24;
       patchRef.current({ hourUtc: next });
     }, 100);
     return () => window.clearInterval(timer);
-  }, [extra.spin, extra.hourUtc]);
+  }, [extra.spin, runtime.engine]);
 
   const toggleCity = (name: string, checked: boolean) => {
     const next = checked ? [...extra.cities, name] : extra.cities.filter((item) => item !== name);

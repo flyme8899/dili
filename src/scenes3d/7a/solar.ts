@@ -974,10 +974,10 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       if (info && info.note) {
         const anchor =
           mission === 'tiangong'
-            ? scratch.copy(stationG.getWorldPosition(new V3()))
+            ? stationG.getWorldPosition(scratch)
             : mission === 'change'
-              ? scratch.copy(lander.getWorldPosition(new V3()))
-              : scratch.copy(probe.getWorldPosition(new V3()));
+              ? lander.getWorldPosition(scratch)
+              : probe.getWorldPosition(scratch);
         const at = helper.scr(anchor);
         if (at) helper.note('mission', at.x, at.y, clamp(at.x + helper.VW * 0.1, 40, helper.VW - 40), at.y - helper.VH * 0.1, `${info.name} · ${info.note}`, { key: '#ffd27a', op: alpha });
       }

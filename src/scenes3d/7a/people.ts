@@ -684,7 +684,7 @@ const factory = (host: WorldHostContext): World3DDefinition<PeopleState> => {
         const stepMatch = state.step === 0 ? region.dense : state.step === 1 ? !region.dense : false;
         if (!on && !stepMatch && state.step !== 2) continue;
         lonLatToVec3(region.lon, region.lat, tmp, 1.04);
-        const world = globeG.localToWorld(tmp.clone());
+        const world = globeG.localToWorld(tmp);
         const facing = tmp2.copy(world).normalize().dot(camDir);
         if (facing < 0.1) continue;
         const p = helper.scr(world);
@@ -708,7 +708,7 @@ const factory = (host: WorldHostContext): World3DDefinition<PeopleState> => {
       // 悬停读数
       if (hoverInfo) {
         lonLatToVec3(hoverInfo.lon, hoverInfo.lat, tmp, 1.03);
-        const p = helper.scr(globeG.localToWorld(tmp.clone()));
+        const p = helper.scr(globeG.localToWorld(tmp));
         if (p) {
           const region = nearestRegion(hoverInfo.lat, hoverInfo.lon);
           helper.note(

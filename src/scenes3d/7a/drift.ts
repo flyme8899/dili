@@ -454,6 +454,8 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
   };
 
   const scratch = new V3();
+  const normTmp = new V3();
+  const camNorm = new V3();
   const qTarget = new THREE.Quaternion();
   const qIdentity = new THREE.Quaternion();
   const camPos = new V3(0, 0, 6);
@@ -576,9 +578,10 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
     labels(helper, state, alpha) {
       const mya = currentMya(state);
       const showFossils = bool(state.showFossils, true);
+      camNorm.copy(camPos).normalize();
       blocks.forEach((node, index) => {
         const p = scratch.copy(node.center).applyQuaternion(node.group.quaternion).multiplyScalar(1.08);
-        const facing = p.clone().normalize().dot(camPos.clone().normalize());
+        const facing = normTmp.copy(p).normalize().dot(camNorm);
         if (facing < 0.05) return;
         const at = helper.scr(p);
         if (!at) return;
@@ -597,7 +600,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
           const local = holder.userData.local as THREE.Vector3;
           const parent = holder.parent as THREE.Group;
           const p = scratch.copy(local).applyQuaternion(parent.quaternion);
-          const facing = p.clone().normalize().dot(camPos.clone().normalize());
+          const facing = normTmp.copy(p).normalize().dot(camNorm);
           if (facing < 0.05) return;
           const at = helper.scr(p);
           if (!at) return;

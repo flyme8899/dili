@@ -116,8 +116,8 @@ export default function AsiapopLab() {
   patchRef.current = patchExtra;
   playRef.current = () => engine.togglePlay?.();
   onResetRef.current = () => {
-    patchRef.current(STEP_DEFAULTS[state.step] ?? STEP_DEFAULTS[0]);
-    engine.setView(STEP_VIEWS[state.step] ?? 'overview');
+    patchRef.current(STEP_DEFAULTS[0]);
+    engine.setView(STEP_VIEWS[0] ?? 'overview');
   };
 
   useEffect(() => {
@@ -133,7 +133,7 @@ export default function AsiapopLab() {
   const overlay = strOf(state, 'overlay', 'none');
   const subregion = strOf(state, 'subregion', '');
 
-  const bg = useTerrainBg([overlay], ASIA_LON0, ASIA_LON1, ASIA_LAT0, ASIA_LAT1, asiaElevM);
+  const bg = useTerrainBg([], ASIA_LON0, ASIA_LON1, ASIA_LAT0, ASIA_LAT1, asiaElevM);
 
   const bars = useMemo(() => {
     const out: Array<{ x: number; y: number; h: number; lon: number; lat: number }> = [];
@@ -202,7 +202,7 @@ export default function AsiapopLab() {
                   style={{ cursor: 'pointer', ...svgLabel }}
                   onClick={() => {
                     const view = r.key === 'east' ? 'eastAsia' : r.key === 'south' ? 'southAsia' : r.key === 'west' ? 'westAsia' : 'overview';
-                    patchExtra({ subregion: r.key, view });
+                    patchExtra({ subregion: r.key });
                     runtime.engine.setView(view);
                   }}
                 >
@@ -222,7 +222,7 @@ export default function AsiapopLab() {
       <div className="n-body">
       <ControlSection title="控制台">
         <TickSlider label="年份" min={1950} max={2024} step={1} value={year} onChange={(v) => patchExtra({ year: v })} />
-        <Readout label="柱图指标" value={barMetric} />
+        <Readout label="柱图指标" value={barMetric === 'pop' ? '人口' : barMetric === 'gdp' ? '经济' : '人均 GDP'} />
         <PresetPills
           items={[
             { key: 'pop', label: '人口' },
@@ -232,7 +232,7 @@ export default function AsiapopLab() {
           active={barMetric}
           onSelect={(key) => patchExtra({ barMetric: key })}
         />
-        <Readout label="底图叠层" value={overlay} />
+        <Readout label="底图叠层" value={overlay === 'relief' ? '地形' : overlay === 'climate' ? '气候' : '无'} />
         <PresetPills
           items={[
             { key: 'none', label: '无' },
@@ -242,7 +242,7 @@ export default function AsiapopLab() {
           active={overlay}
           onSelect={(key) => patchExtra({ overlay: key })}
         />
-        <Readout label="3D 视角" value={state.view} />
+        <Readout label="3D 视角" value={VIEWS.find(([key]) => key === state.view)?.[1] ?? state.view} />
         <PresetPills
           items={VIEWS.map(([key, label]) => ({ key, label }))}
           active={state.view}

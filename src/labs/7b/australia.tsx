@@ -48,6 +48,7 @@ const SHEEP_BELT_LABEL: Record<string, string> = {
 
 interface AuExtra extends Record<string, unknown> {
   sceneMode: SceneMode;
+  sectionLat: number;
   month: number;
   showRainfall: boolean;
   sheepBelt: string;
@@ -57,6 +58,7 @@ interface AuExtra extends Record<string, unknown> {
 
 const INITIAL: AuExtra = {
   sceneMode: 'continent',
+  sectionLat: -25,
   month: 6,
   showRainfall: true,
   sheepBelt: 'all',
@@ -66,7 +68,7 @@ const INITIAL: AuExtra = {
 
 const STEP_DEFAULTS: Record<number, Partial<AuExtra>> = {
   0: { sceneMode: 'continent', view: 'continent', animalId: '' },
-  1: { sceneMode: 'continent', view: 'slice', showRainfall: true, month: 6 },
+  1: { sceneMode: 'continent', view: 'slice', sectionLat: -25, showRainfall: true, month: 6 },
   2: { sceneMode: 'farm', view: 'farm', month: 11, sheepBelt: 'all' },
   3: { sceneMode: 'continent', view: 'continent', mineLayer: 'on' },
 };
@@ -96,8 +98,10 @@ const LEGENDS: Record<number, LegendItem[]> = {
 
 function readExtra(state: LabEngineState): AuExtra {
   const month = typeof state.month === 'number' ? Math.max(1, Math.min(12, Math.round(state.month))) : 6;
+  const rawLat = typeof state.sectionLat === 'number' && Number.isFinite(state.sectionLat) ? state.sectionLat : -25;
   return {
     sceneMode: state.sceneMode === 'farm' ? 'farm' : 'continent',
+    sectionLat: Math.max(-38, Math.min(-14, rawLat)),
     month,
     showRainfall: state.showRainfall !== false,
     sheepBelt: typeof state.sheepBelt === 'string' ? state.sheepBelt : 'all',
@@ -147,7 +151,7 @@ export default function AustraliaLab() {
         <RegionMap bounds={AU_BOUNDS} landPath={landPath} pickable={state.step === 2}>
           {({ proj }) => (
             <>
-              <line x1={proj.x(135)} y1={0} x2={proj.x(135)} y2={proj.h} stroke="#88b8d8" strokeWidth={state.step === 1 ? 2.5 : 1} opacity={0.75} />
+              <line x1={0} y1={proj.y(extra.sectionLat)} x2={proj.w} y2={proj.y(extra.sectionLat)} stroke="#88b8d8" strokeWidth={state.step === 1 ? 2.5 : 1} strokeDasharray="5 4" opacity={0.8} />
               {extra.showRainfall && state.step >= 1 ? (
                 <>
                   {[0, 1, 2, 3].map((i) => (
@@ -202,12 +206,12 @@ export default function AustraliaLab() {
       </MapWrap>
       {state.step === 1 ? (
         <div className="w7c-panel">
-          <h5>沿 25°S 地形剖面（西高原 — 大自流盆地 — 大分水岭）</h5>
+          <h5>沿 {round1(Math.abs(extra.sectionLat))}°S 地形剖面（西高原 — 大自流盆地 — 大分水岭）</h5>
           <svg viewBox="0 0 640 100" role="img">
             <path
               d={Array.from({ length: 41 }, (_, i) => {
                 const lon = 115 + (i / 40) * 38;
-                const h = australiaElev(lon, -25);
+                const h = australiaElev(lon, extra.sectionLat);
                 const x = 30 + (i / 40) * 580;
                 const y = 85 - (h / 2000) * 70;
                 return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
@@ -253,6 +257,20 @@ export default function AustraliaLab() {
         </ControlSection>
         <ControlSection title="月份">
           <TickSlider label="月份" value={extra.month} min={1} max={12} step={1} unit="月" onChange={(v) => patch({ month: v })} />
+          {state.step === 1 ? (
+            <TickSlider
+              label="剖面纬线"
+              value={extra.sectionLat}
+              min={-38}
+              max={-14}
+              step={1}
+              formatValue={(v) => `${Math.abs(v)}°S`}
+              onChange={(v) => {
+                patch({ sectionLat: v, sceneMode: 'continent' });
+                if (state.view !== 'slice') setView('slice');
+              }}
+            />
+          ) : null}
         </ControlSection>
         <ControlSection title="牧羊 / 小麦带">
           <PresetPills

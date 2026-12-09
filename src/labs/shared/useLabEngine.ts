@@ -74,6 +74,31 @@ export function useLabEngine({ page, steps, views, onPause2d, initialExtra }: La
   stateRef.current = state;
   const listeners = useRef(new Set<(next: LabEngineState) => void>());
 
+  const clampStep = useCallback(
+    (index: number) => {
+      const max = Math.max(0, steps.length - 1);
+      if (!Number.isFinite(index)) return 0;
+      return Math.max(0, Math.min(max, Math.round(index)));
+    },
+    [steps.length],
+  );
+
+  const setStepSafe = useCallback(
+    (index: number) => {
+      const next = clampStep(index);
+      const changed = next !== stateRef.current.step;
+      setStep(next);
+      if (changed) setPlay(false);
+      stateRef.current = {
+        ...stateRef.current,
+        step: next,
+        stepTitle: steps[next] ?? page.name,
+        ...(changed ? { play: false } : null),
+      };
+    },
+    [clampStep, page.name, steps],
+  );
+
   const engine = useMemo<LabEngine3DBridge<LabEngineState>>(() => {
     const notify = () => {
       for (const listener of listeners.current) listener(stateRef.current);
@@ -90,63 +115,122 @@ export function useLabEngine({ page, steps, views, onPause2d, initialExtra }: La
       finishClose() {
         setClosing(false);
         setFull(false);
+        stateRef.current = { ...stateRef.current, closing: false, full: false };
       },
       closeFull() {
         setClosing(true);
+        stateRef.current = { ...stateRef.current, closing: true };
       },
       togglePanel(open) {
-        setPanel((current) => (open === undefined ? !current : open));
+        const next = open === undefined ? !stateRef.current.panel : open;
+        setPanel(next);
+        stateRef.current = { ...stateRef.current, panel: next };
       },
       goStep(index) {
-        const next = Math.max(0, Math.min(steps.length - 1, index));
-        setStep(next);
+        setStepSafe(index);
         notify();
       },
       setView(key) {
+        const nextSeq = stateRef.current.viewSeq + 1;
         setView(key);
         setFreeCam(false);
-        setViewSeq((value) => value + 1);
+        setViewSeq(nextSeq);
+        stateRef.current = { ...stateRef.current, view: key, freeCam: false, viewSeq: nextSeq };
         notify();
       },
       reset() {
+        const firstView = views[0] ?? 'front';
+        const nextSeq = stateRef.current.resetSeq + 1;
         setStep(0);
-        setView(views[0] ?? 'front');
+        setView(firstView);
         setFreeCam(false);
-        setResetSeq((value) => value + 1);
+        setResetSeq(nextSeq);
         setSpin(false);
         setPlay(false);
         setPop(false);
         setExtra(initialExtraRef.current);
+        stateRef.current = {
+          ...stateRef.current,
+          ...initialExtraRef.current,
+          step: 0,
+          stepTitle: steps[0] ?? page.name,
+          view: firstView,
+          freeCam: false,
+          resetSeq: nextSeq,
+          spin: false,
+          play: false,
+          pop: false,
+        };
         notify();
       },
       leaveView() {
         setFreeCam(true);
+        stateRef.current = { ...stateRef.current, freeCam: true };
         notify();
       },
       closeTeacher() {
         setTeachVisible(false);
+        stateRef.current = { ...stateRef.current, teachVisible: false };
       },
       toggleSpin() {
-        setSpin((value) => !value);
+        const next = !stateRef.current.spin;
+        setSpin(next);
+        stateRef.current = { ...stateRef.current, spin: next };
         notify();
       },
       togglePlay() {
-        setPlay((value) => !value);
+        const next = !stateRef.current.play;
+        setPlay(next);
+        stateRef.current = { ...stateRef.current, play: next };
         notify();
       },
       togglePop() {
-        setPop((value) => !value);
+        const next = !stateRef.current.pop;
+        setPop(next);
+        stateRef.current = { ...stateRef.current, pop: next };
         notify();
       },
       patchState(partial) {
-        if (typeof partial.step === 'number') setStep(partial.step);
-        if (typeof partial.view === 'string') setView(partial.view);
-        if (typeof partial.spin === 'boolean') setSpin(partial.spin);
-        if (typeof partial.play === 'boolean') setPlay(partial.play);
-        if (typeof partial.pop === 'boolean') setPop(partial.pop);
-        if (typeof partial.panel === 'boolean') setPanel(partial.panel);
-        if (typeof partial.teachVisible === 'boolean') setTeachVisible(partial.teachVisible);
-        if (typeof partial.full === 'boolean') setFull(partial.full);
+        const nextPatch: Record<string, unknown> = {};
+        if (typeof partial.step === 'number') {
+          const nextStep = clampStep(partial.step);
+          setStep(nextStep);
+          nextPatch.step = nextStep;
+          nextPatch.stepTitle = steps[nextStep] ?? page.name;
+        }
+        if (typeof partial.view === 'string') {
+          const nextSeq = stateRef.current.viewSeq + 1;
+          setView(partial.view);
+          setFreeCam(false);
+          setViewSeq(nextSeq);
+          nextPatch.view = partial.view;
+          nextPatch.freeCam = false;
+          nextPatch.viewSeq = nextSeq;
+        }
+        if (typeof partial.spin === 'boolean') {
+          setSpin(partial.spin);
+          nextPatch.spin = partial.spin;
+        }
+        if (typeof partial.play === 'boolean') {
+          setPlay(partial.play);
+          nextPatch.play = partial.play;
+        }
+        if (typeof partial.pop === 'boolean') {
+          setPop(partial.pop);
+          nextPatch.pop = partial.pop;
+        }
+        if (typeof partial.panel === 'boolean') {
+          setPanel(partial.panel);
+          nextPatch.panel = partial.panel;
+        }
+        if (typeof partial.teachVisible === 'boolean') {
+          setTeachVisible(partial.teachVisible);
+          nextPatch.teachVisible = partial.teachVisible;
+        }
+        if (typeof partial.full === 'boolean') {
+          setFull(partial.full);
+          nextPatch.full = partial.full;
+        }
         const {
           step: _step,
           view: _view,
@@ -160,24 +244,33 @@ export function useLabEngine({ page, steps, views, onPause2d, initialExtra }: La
         } = partial;
         if (Object.keys(rest).length > 0) {
           setExtra((current) => ({ ...current, ...rest }));
-          stateRef.current = { ...stateRef.current, ...rest };
+          Object.assign(nextPatch, rest);
+        }
+        if (Object.keys(nextPatch).length > 0) {
+          stateRef.current = { ...stateRef.current, ...nextPatch };
         }
         notify();
       },
     };
-  }, [onPause2d, steps.length, views]);
+  }, [clampStep, onPause2d, page.name, setStepSafe, steps, views]);
 
   const openTheater = useCallback(() => {
+    const defaultPanel = typeof window === 'undefined' ? true : window.innerWidth > 760;
     setFull(true);
     setClosing(false);
-    setPanel(typeof window === 'undefined' ? true : window.innerWidth > 760);
+    setPanel(defaultPanel);
+    stateRef.current = { ...stateRef.current, full: true, closing: false, panel: defaultPanel };
   }, []);
 
   const closeTheater = useCallback(() => {
     setClosing(true);
+    stateRef.current = { ...stateRef.current, closing: true };
   }, []);
 
-  const showTeacher = useCallback(() => setTeachVisible(true), []);
+  const showTeacher = useCallback(() => {
+    setTeachVisible(true);
+    stateRef.current = { ...stateRef.current, teachVisible: true };
+  }, []);
 
   const setViewAndSync = useCallback(
     (key: string) => {
@@ -205,7 +298,7 @@ export function useLabEngine({ page, steps, views, onPause2d, initialExtra }: La
     openTheater,
     closeTheater,
     showTeacher,
-    setStep,
+    setStep: setStepSafe,
     setView: setViewAndSync,
     setSpin,
     setPlay,

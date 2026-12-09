@@ -390,6 +390,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
   let smoothHour = Number.NaN;
 
   const sunLocal = new V3();
+  const invTiltMat = new THREE.Matrix4();
   const scratch = new V3();
   const cityWorld = new V3();
   const normalWorld = new V3();
@@ -457,7 +458,8 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
 
       // 太阳直射经度 → 自转角（在 23.5° 倾斜坐标系内计算）
       tiltG.updateWorldMatrix(true, false);
-      sunLocal.copy(bulbPos).applyMatrix4(tiltG.matrixWorld.clone().invert());
+      invTiltMat.copy(tiltG.matrixWorld).invert();
+      sunLocal.copy(bulbPos).applyMatrix4(invTiltMat);
       const sunLon = Math.atan2(-sunLocal.z, sunLocal.x) / DEG;
       const subsolarLon = (12 - hour) * 15;
       spinG.rotation.y = (sunLon - subsolarLon) * DEG;

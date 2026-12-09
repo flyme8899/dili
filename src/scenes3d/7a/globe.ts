@@ -309,6 +309,10 @@ let stagePromise: Promise<GlobeStage> | null = null;
 async function buildStage(): Promise<GlobeStage> {
   const stage: Stage = createStage();
   const { canvas, renderer, scene, envRT, camera } = stage;
+  canvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault();
+    stagePromise = null;
+  });
   const { key, camFill } = addLights(scene);
   const earth = createEarthTexture(renderer, { width: 4096, height: 2048 });
   const earthTexture = earth.texture;
@@ -1450,12 +1454,19 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
   };
   const local = new V3();
   const dirTmp = new V3();
+  const pointTmp = new V3();
+  const normTmp = new V3();
+  const poleTmp = new V3();
+  const southPoleTmp = new V3();
+  const camTiltTmp = new V3();
+  const invSpinMat = new THREE.Matrix4();
+  const pinDirTmp = new V3();
   const globePoint = (lon: number, lat: number, radius = 1): THREE.Vector3 =>
-    lonLatToVec3(lon, lat, new V3(), radius).applyMatrix4(spinG.matrixWorld);
+    lonLatToVec3(lon, lat, pointTmp, radius).applyMatrix4(spinG.matrixWorld);
   const info = (lon: number, lat: number, radius = 1): { x: number; y: number; f: number; occ: boolean } => {
     const point = globePoint(lon, lat, radius);
     dirTmp.copy(camera.position).sub(point).normalize();
-    const facing = point.clone().normalize().dot(dirTmp);
+    const facing = normTmp.copy(point).normalize().dot(dirTmp);
     const [x, y] = toScreen(point);
     return { x, y, f: facing, occ: ringOccluded(point) };
   };
@@ -1544,7 +1555,7 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
   let pinStart = 0;
 
   const drawLabels = (frame: { Rs: number; cx: number; cy: number; fs: number }, now: number): boolean => {
-    labels.begin(frame.fs, vw, labelCenter);
+    labels.begin(frame.fs, vw, labelCenter, vh);
     const view = stateOf();
     const key = view.key;
     const desk = view.cam.desk;
@@ -1673,9 +1684,9 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
     }
 
     // 南北极与地轴
-    const pole = halfA.getWorldPosition(new V3());
+    const pole = halfA.getWorldPosition(poleTmp);
     const north = toScreen(pole);
-    const south = toScreen(pole.clone().negate());
+    const south = toScreen(southPoleTmp.copy(pole).negate());
     let nx = north[0] - cx;
     let ny = north[1] - cy;
     const nl = Math.hypot(nx, ny);
@@ -1713,7 +1724,8 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
     }
     if (desk < 0.5) {
       // 从极点上空看自转方向
-      const camInGlobe = camera.position.clone().applyMatrix4(spinG.matrixWorld.clone().invert()).normalize();
+      invSpinMat.copy(spinG.matrixWorld).invert();
+      const camInGlobe = camTiltTmp.copy(camera.position).applyMatrix4(invSpinMat).normalize();
       const lon = Math.atan2(-camInGlobe.z, camInGlobe.x) / DEG;
       const northUp = camInGlobe.y >= 0;
       const lat = northUp ? 60 : -60;
@@ -1899,7 +1911,7 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
         splitAxis.set(splitSpring.mode === 'ew' ? Math.cos(70 * DEG) : 0, splitSpring.mode === 'ew' ? 0 : 1, splitSpring.mode === 'ew' ? -Math.sin(70 * DEG) : 0);
       } else if (cutSpring.s > 0.002) {
         if (cutSpring.mode === 'lat') {
-          const cameraInTilt = camera.position.clone().applyQuaternion(tiltQuat);
+          const cameraInTilt = camTiltTmp.copy(camera.position).applyQuaternion(tiltQuat);
           const psi = -(view.cam.lam - 90) * DEG;
           const cosPsi = Math.cos(psi);
           const sinPsi = Math.sin(psi);
@@ -2116,10 +2128,10 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
       shellU.uPinLon.value = wrapLon(pinState.lon);
     }
     shellU.uPinT.value = pinT;
-    if (challenge) (shellU.uTarget.value as THREE.Vector3).copy(lonLatToVec3(challenge.lon, challenge.lat));
+    if (challenge) lonLatToVec3(challenge.lon, challenge.lat, shellU.uTarget.value as THREE.Vector3);
     pin.visible = key === 'grid' && !!pinState;
     if (pinState) {
-      const direction = lonLatToVec3(pinState.lon, pinState.lat);
+      const direction = lonLatToVec3(pinState.lon, pinState.lat, pinDirTmp);
       pin.position.copy(direction);
       pin.quaternion.setFromUnitVectors(upAxis, direction);
     }
@@ -2130,7 +2142,7 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
     horizon.visible = angles.visible && splitSpring.s < 0.01;
     spinArrow.visible = key === 'globe' && desk > 0.5 && splitSpring.s < 0.01;
     if (spinArrow.visible) {
-      const cameraInTilt = camera.position.clone().applyQuaternion(tiltQuat);
+      const cameraInTilt = camTiltTmp.copy(camera.position).applyQuaternion(tiltQuat);
       spinArrow.rotation.y = Math.atan2(-cameraInTilt.z, cameraInTilt.x);
       flowMat.uniforms.uFlow.value = view.spin ? 1 : 0;
       if (view.spin) flowMat.uniforms.uShift.value += (dtMs / 1000) * 1.1;
@@ -2171,7 +2183,7 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
     }
 
     // 立体角辅助的透明度与朝向
-    const cameraTilt = camera.position.clone().applyQuaternion(tiltQuat).normalize();
+    const cameraTilt = camTiltTmp.copy(camera.position).applyQuaternion(tiltQuat).normalize();
     const facing = smooth(0.06, 0.32, cutSpring.mode === 'lat' ? cameraTilt.x * Math.cos(cutSpring.psi) - cameraTilt.z * Math.sin(cutSpring.psi) : cameraTilt.y * cutSpring.lonSide);
     const target = (splitSpring.s < 0.01 ? smooth(0.84, 0.985, cutSpring.s) : 0) * facing;
     if (Math.abs(target - aidOpacity) > 0.001 || (target === 0) !== (aidOpacity === 0)) {
@@ -2201,7 +2213,9 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
       lastLabelsKey = labelsKey;
       paintLabels(view);
     }
-    renderer.render(scene, camera);
+    if (document.visibilityState !== 'hidden' && vw > 0 && vh > 0) {
+      renderer.render(scene, camera);
+    }
     labelCenter = [center[0], center[1], Math.max(40, radius)];
     drawLabels({ Rs: radius, cx: center[0], cy: center[1], fs }, now);
     void el;

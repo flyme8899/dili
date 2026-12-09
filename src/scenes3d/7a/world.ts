@@ -463,6 +463,8 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
   };
 
   const scratch = new V3();
+  const normTmp = new V3();
+  const camNorm = new V3();
   const camPos = new V3(0, 0, 8);
   let curl = 0;
   let selKind = 0;
@@ -622,7 +624,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       const place = (def: RegionDef, kind: 1 | 2, index: number): void => {
         const p = morphCPU(def.center[0] * DEG, def.center[1] * DEG, curl, scratch);
         if (spinAngle !== 0) p.applyAxisAngle(spinAxis, spinAngle);
-        const facing = curl > 0.5 ? scratch.clone().normalize().dot(camPos.clone().normalize()) : 1;
+        const facing = curl > 0.5 ? normTmp.copy(scratch).normalize().dot(camNorm.copy(camPos).normalize()) : 1;
         if (facing < 0.08) return;
         const at = helper.scr(p);
         if (!at) return;

@@ -105,8 +105,8 @@ export default function AsiaLab() {
   patchRef.current = patchExtra;
   playRef.current = () => engine.togglePlay?.();
   onResetRef.current = () => {
-    patchRef.current(STEP_DEFAULTS[state.step] ?? STEP_DEFAULTS[0]);
-    engine.setView(STEP_VIEWS[state.step] ?? 'asia');
+    patchRef.current(STEP_DEFAULTS[0]);
+    engine.setView(STEP_VIEWS[0] ?? 'asia');
   };
 
   useEffect(() => {
@@ -284,7 +284,7 @@ export default function AsiaLab() {
       <ControlSection title="控制台">
         {state.step === 0 ? (
           <>
-            <Readout label="叠图重点洲" value={overlay || '点击洲面'} />
+            <Readout label="叠图重点洲" value={CONTINENT_SHAPES.find((c) => c.key === overlay)?.name ?? '点击洲面'} />
             <PresetPills
               items={CONTINENT_SHAPES.map((c) => ({ key: c.key, label: c.name }))}
               active={overlay}
@@ -294,7 +294,7 @@ export default function AsiaLab() {
         ) : null}
         {state.step === 2 ? (
           <>
-            <Readout label="分界放大镜" value={boundaryFocus || '未选'} />
+            <Readout label="分界放大镜" value={ASIA_BOUNDARIES.find((b) => b.key === boundaryFocus)?.name ?? '未选'} />
             <PresetPills
               items={ASIA_BOUNDARIES.map((b) => ({ key: b.key, label: b.name }))}
               active={boundaryFocus}
@@ -308,7 +308,7 @@ export default function AsiaLab() {
         ) : null}
         {state.step === 3 ? (
           <>
-            <Readout label="亚洲分区" value={subregion || '未选'} />
+            <Readout label="亚洲分区" value={ASIA_SUBREGIONS.find((r) => r.key === subregion)?.name ?? '未选'} />
             <PresetPills
               items={ASIA_SUBREGIONS.map((r) => ({ key: r.key, label: r.name }))}
               active={subregion}
@@ -317,7 +317,7 @@ export default function AsiaLab() {
           </>
         ) : null}
         <ToggleSwitch label="显示纬度带" checked={showLatBands} onChange={(v) => patchExtra({ showLatBands: v })} />
-        <Readout label="3D 视角" value={state.view} />
+        <Readout label="3D 视角" value={VIEWS.find(([key]) => key === state.view)?.[1] ?? state.view} />
         <PresetPills
           items={VIEWS.map(([key, label]) => ({ key, label }))}
           active={state.view}

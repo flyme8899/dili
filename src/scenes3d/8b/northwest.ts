@@ -298,7 +298,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NorthwestS
       }
       const lon = numOf(state, 'cloudLon', 115);
       const rain = Math.round(nwRainMm(lon));
-      const cscr = helper.scr(cloud.position.clone());
+      const cscr = helper.scr(cloud.position);
       if (cscr) {
         helper.tag('cloud', `雨云 · 约 ${rain} mm`, cscr.x, cscr.y, { key: '#c8d8e8', size: 0.9, op: alpha });
       }
