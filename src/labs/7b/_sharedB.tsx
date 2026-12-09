@@ -427,6 +427,7 @@ export function useRegionalLesson(options: RegionalLessonOptions): RegionalLesso
   }, [page]);
 
   const step = state.step;
+  const resetSeq = state.resetSeq;
   useEffect(() => {
     onStopPlayRef.current?.();
     const defaults = stepDefaultsRef.current?.(step);
@@ -434,7 +435,7 @@ export function useRegionalLesson(options: RegionalLessonOptions): RegionalLesso
     const { view, ...rest } = defaults as Record<string, unknown> & { view?: unknown };
     if (Object.keys(rest).length > 0) patchRef.current(rest);
     if (typeof view === 'string' && view) engineApiRef.current.setView(view);
-  }, [step]);
+  }, [step, resetSeq]);
 
   const togglePlay = useCallback(() => {
     if (onPlayRef.current) onPlayRef.current(engineApi.engine.state.step);

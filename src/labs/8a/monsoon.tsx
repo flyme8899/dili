@@ -6,7 +6,7 @@
  * 3D 联动（src/scenes3d/8a/monsoon.ts）：season / month / play / showIsohyets / rainYear，
  * 视角 winter / rainbelt / eastAsia / overview。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LabEngine3DBridge, LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import { ControlSection, PresetPills, Readout, TickSlider, ToggleSwitch } from '@/components/lab/ConsolePanel';
 import { InteractiveQuiz } from '@/components/lab/InteractiveQuiz';
@@ -262,14 +262,19 @@ export default function MonsoonLab() {
     [patch],
   );
 
-  // 播放：逐月推进雨带
+  // 播放：逐月推进雨带。月份从 ref 读取，定时器不随月份重建。
+  const monthRef = useRef(extra.month);
+  monthRef.current = extra.month;
   useEffect(() => {
     if (!state.play) return undefined;
     const timer = window.setInterval(() => {
-      setMonth(extra.month >= 12 ? 1 : extra.month + 1);
+      if (document.visibilityState === 'hidden') return;
+      const next = monthRef.current >= 12 ? 1 : monthRef.current + 1;
+      monthRef.current = next;
+      setMonth(next);
     }, 900);
     return () => window.clearInterval(timer);
-  }, [state.play, extra.month, setMonth]);
+  }, [state.play, setMonth]);
 
   // 换步骤时停掉播放
   useEffect(() => {

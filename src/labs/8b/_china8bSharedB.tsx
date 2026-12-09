@@ -19,6 +19,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { LabEngine3DBridge, LegendItem } from '@/contracts/scene3d';
+import { isPageVisible } from '@/utils/pageVisible';
 import type { LabEngineState } from '../shared/useLabEngine';
 import {
   ChinaLabShell,
@@ -322,6 +323,12 @@ export function usePlayLoop(active: boolean, tick: (dtSec: number) => void, fps 
     let last = performance.now();
     let acc = 0;
     const step = (now: number) => {
+      if (!isPageVisible()) {
+        last = now;
+        acc = 0;
+        raf = requestAnimationFrame(step);
+        return;
+      }
       const dt = Math.min(0.2, (now - last) / 1000);
       last = now;
       acc += dt;

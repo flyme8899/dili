@@ -162,7 +162,7 @@ export default function TshirtLab() {
     setHint('');
     // 仅在切步时对齐 3D 默认机位与字段
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.step]);
+  }, [state.step, state.resetSeq]);
 
   const patch = useCallback((partial: Record<string, unknown>) => patchRef.current(partial), []);
 

@@ -168,6 +168,7 @@ export default function SavannaLab() {
   useEffect(() => {
     if (!state.play) return undefined;
     const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
       const m = typeof engine.state.month === 'number' ? Math.round(engine.state.month) : 6;
       patch({ month: m >= 12 ? 1 : m + 1 });
     }, 900);

@@ -767,6 +767,11 @@ export default function ContourLab() {
     let nextStop = Math.floor(current / stepSize + 1e-6) * stepSize + stepSize;
 
     const tick = (now: number) => {
+      if (document.visibilityState === 'hidden') {
+        last = now;
+        raf = requestAnimationFrame(tick);
+        return;
+      }
       const dt = Math.min(0.06, (now - last) / 1000);
       last = now;
       if (now >= pauseUntil) {

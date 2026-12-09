@@ -241,6 +241,12 @@ function EarthView({
     let last = performance.now();
     let acc = 0;
     const tick = (now: number) => {
+      if (document.visibilityState === 'hidden') {
+        last = now;
+        acc = 0;
+        frame = requestAnimationFrame(tick);
+        return;
+      }
       const delta = Math.min(64, now - last);
       last = now;
       acc += delta;

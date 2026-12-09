@@ -568,13 +568,14 @@ export function useC8Lab<T extends Record<string, unknown>>(options: C8LabOption
   const defaultsRef = useRef(stepDefaults);
   defaultsRef.current = stepDefaults;
   const step = state.step;
+  const resetSeq = state.resetSeq;
   useEffect(() => {
     const defaults = defaultsRef.current?.[step];
     if (!defaults) return;
     const { view, ...rest } = defaults as Record<string, unknown> & { view?: unknown };
     if (Object.keys(rest).length > 0) patchExtraRef.current(rest);
     if (typeof view === 'string' && view) setViewRef.current(view);
-  }, [step]);
+  }, [step, resetSeq]);
 
   const onPlayRef = useRef(onPlay);
   onPlayRef.current = onPlay;

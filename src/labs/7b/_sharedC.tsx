@@ -302,7 +302,7 @@ export function useWorld7bLab<T extends Record<string, unknown>>(options: World7
     const view = stepViewsRef.current?.[state.step];
     if (view) engineApi.setView(view);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.step]);
+  }, [state.step, state.resetSeq]);
 
   const reset = useCallback(() => {
     engineApi.engine.reset();

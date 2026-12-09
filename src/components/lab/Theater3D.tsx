@@ -526,7 +526,12 @@ export function Theater3D({
                 <ToggleSwitch checked={Boolean(state.spin)} onChange={() => engine.toggleSpin?.()} label="自动旋转" hint="让主体缓慢自转" />
               ) : null}
               {showPlayToggle ? (
-                <ToggleSwitch checked={effectivePlayActive} onChange={onTogglePlay} label="播放演示" hint="播放当前步骤的关键动画" />
+                <ToggleSwitch
+                  checked={effectivePlayActive}
+                  onChange={onTogglePlay}
+                  label={playLabels ? playLabels[effectivePlayActive ? 1 : 0] : '播放演示'}
+                  hint={playLabels ? '和底部主按钮是同一个动作' : '播放当前步骤的关键动画'}
+                />
               ) : null}
               {popMeta ? (
                 <ToggleSwitch checked={Boolean(state.pop)} onChange={() => engine.togglePop?.()} label={popMeta.label} hint={popMeta.hint} />

@@ -375,7 +375,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
   const labelOff = new THREE.Vector3();
   const poseScr = new THREE.Vector3();
 
-  const rebuildTerrainHeights = (exag: number): void => {
+  const rebuildTerrainHeights = (exag: number, withNormals: boolean): void => {
     const geo = terrain.geometry as THREE.BufferGeometry;
     const pos = geo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i += 1) {
@@ -386,7 +386,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
       pos.setY(i, heightWorld(seaElevM(lon, lat), exag));
     }
     pos.needsUpdate = true;
-    geo.computeVertexNormals();
+    if (withNormals) geo.computeVertexNormals();
   };
 
   const updateClip = (secLat: number, blend: number): void => {
@@ -463,8 +463,12 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
       }
       targetExag = step === 2 ? H_EXAG_32 : H_EXAG_15;
       terrainExag += (targetExag - terrainExag) * Math.min(1, dt * 2.5);
-      if (Math.abs(lastRebuildExag - terrainExag) > 1e-3) {
-        rebuildTerrainHeights(terrainExag);
+      const settled = Math.abs(targetExag - terrainExag) < 0.05;
+      if (settled) terrainExag = targetExag;
+      const moved = Math.abs(lastRebuildExag - terrainExag);
+      // 夸张系数连续插值时不要每帧重算法线，按可见步长更新顶点
+      if (moved > 0.35 || (settled && moved > 1e-3)) {
+        rebuildTerrainHeights(terrainExag, settled || moved > 1.2);
         lastRebuildExag = terrainExag;
       }
 

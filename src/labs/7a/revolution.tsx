@@ -405,11 +405,12 @@ export default function RevolutionLab() {
 
   useEffect(() => {
     patchRef.current(STEP_DEFAULTS[state.step] ?? {});
-  }, [state.step]);
+  }, [state.step, state.resetSeq]);
 
   useEffect(() => {
     if (!extra.play) return undefined;
     const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
       const cur = typeof runtime.engine.state.dayOfYear === 'number' ? runtime.engine.state.dayOfYear : 172;
       const next = (cur + 1) % 365;
       patchRef.current({ dayOfYear: next, seasonPreset: '' });

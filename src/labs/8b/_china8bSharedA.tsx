@@ -11,6 +11,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode,
 import { geoConicEqualArea, type GeoPermissibleObjects, type GeoProjection } from 'd3-geo';
 import { CHINA_ISLANDS, CHINA_MAIN, type LonLat } from '@/data/geo/chinaBase';
 import type { LegendItem } from '@/contracts/scene3d';
+import { isPageVisible } from '@/utils/pageVisible';
 import {
   BLUE,
   CREAM,
@@ -361,6 +362,11 @@ export function usePlayDriver(active: boolean, tick: (dtSeconds: number) => void
     let raf = 0;
     let last = performance.now();
     const loop = (now: number) => {
+      if (!isPageVisible()) {
+        last = now;
+        raf = requestAnimationFrame(loop);
+        return;
+      }
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       ref.current(dt);

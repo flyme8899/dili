@@ -429,11 +429,14 @@ export default function WorldLab() {
 
   useEffect(() => {
     patchRef.current(STEP_DEFAULTS[state.step] ?? {});
-  }, [state.step]);
+  }, [state.step, state.resetSeq]);
 
   useEffect(() => {
     if (state.step !== 3 || !state.play || runtime.paused2d) return undefined;
-    const timer = window.setInterval(() => setRouteProgress((value) => (value + 0.006) % 1), 40);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      setRouteProgress((value) => (value + 0.006) % 1);
+    }, 40);
     return () => window.clearInterval(timer);
   }, [runtime.paused2d, state.play, state.step]);
 

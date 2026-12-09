@@ -298,9 +298,14 @@ export default function LanduseLab() {
     stepDefaults: STEP_DEFAULTS,
     stepViews: STEP_VIEWS,
     read,
-    onPlay: () => {
-      if (extra.zoneMode === 'terrace') patch({ terraceStep: (extra.terraceStep + 1) % 5 });
-      else patch({ zoneMode: 'terrace', terraceStep: 0 });
+    onPlay: ({ state: current, engine: playEngine }) => {
+      const mode = String(current.zoneMode ?? '');
+      const terraceStep = Number(current.terraceStep ?? 0);
+      if (mode === 'terrace') patch({ terraceStep: (terraceStep + 1) % 5 });
+      else {
+        patch({ zoneMode: 'terrace', terraceStep: 0 });
+        playEngine.setView('terrace');
+      }
     },
   });
 
@@ -558,8 +563,13 @@ export default function LanduseLab() {
       onReset={reset}
       onTogglePlay={() => {
         if (extra.zoneMode === 'terrace') patch({ terraceStep: (extra.terraceStep + 1) % 5 });
-        else setZone('terrace');
+        else {
+          patch({ zoneMode: 'terrace', terraceStep: 0 });
+          engineApi.setView('terrace');
+        }
       }}
+      playActive={extra.zoneMode === 'terrace'}
+      playLabels={['看梯田', '下一步']}
       onToggleTeacher={() => (state.teachVisible ? engine.closeTeacher() : engineApi.showTeacher())}
       stage={stage}
       notes={notes}

@@ -1082,7 +1082,7 @@ export default function RainLab() {
     engineRef.current?.patchState?.({ play: false, spin: false });
     if (runtime.state.step === 2) runtime.engine.setView('orographic');
     else runtime.engine.setView('global');
-  }, [runtime.state.step, runtime.engine]);
+  }, [runtime.state.step, runtime.state.resetSeq, runtime.engine]);
 
   useEffect(() => {
     if (runtime.state.step !== 1) return;

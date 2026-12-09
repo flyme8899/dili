@@ -634,6 +634,7 @@ interface ContourStage3D {
 }
 
 let stagePromise: Promise<ContourStage3D> | null = null;
+let contourGlLost = false;
 
 const blendFor = (pass: 0 | 1): THREE.ShaderMaterialParameters => ({
   transparent: true,
@@ -655,11 +656,15 @@ function stdMat(color: string, extra: THREE.MeshStandardMaterialParameters = {})
 async function buildStage(): Promise<ContourStage3D> {
   const canvas = document.createElement('canvas');
   canvas.className = 'th-gl';
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   canvas.addEventListener('webglcontextlost', (event) => {
     event.preventDefault();
-    stagePromise = null;
+    contourGlLost = true;
   });
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  canvas.addEventListener('webglcontextrestored', () => {
+    contourGlLost = false;
+    renderer.shadowMap.needsUpdate = true;
+  });
   renderer.setClearColor(0, 0);
   renderer.setPixelRatio(1);
   renderer.setSize(64, 64, false);
@@ -1588,9 +1593,17 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
   const glintVec = new V3();
 
   let lastFsPx = '';
+  const flagSlots: [THREE.Group, readonly [number, number], number][] = [
+    [flags[0], [0, 0], 0],
+    [flags[1], [0, 0], 1],
+  ];
   const frame = (now: number): void => {
     if (destroyed) return;
     raf = requestAnimationFrame(frame);
+    if (document.visibilityState === 'hidden' || contourGlLost) {
+      lastFrame = now;
+      return;
+    }
 
     const rawDtMs = Math.max(0, now - lastFrame);
     const dtMs = Math.min(64, rawDtMs);
@@ -1693,11 +1706,9 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
 
     // 旗帜（仅第 1 步）、探针（仅第 4 步）、左角标尺杆（第 1–2 步）
     const popF = smooth(0.6, 1, Y);
-    const flagPairs: ReadonlyArray<[THREE.Group, readonly [number, number], number]> = [
-      [flags[0], view.flagA, 0],
-      [flags[1], view.flagB, 1],
-    ];
-    for (const [fg, fuv, idx] of flagPairs) {
+    flagSlots[0][1] = view.flagA;
+    flagSlots[1][1] = view.flagB;
+    for (const [fg, fuv, idx] of flagSlots) {
       fg.visible = view.step === 0 && popF > 0.02;
       if (!fg.visible) continue;
       fg.position.copy(worldAt(fuv[0], fuv[1], islandHeight(fuv[0], fuv[1])));
@@ -1742,7 +1753,7 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
       renderer.shadowMap.needsUpdate = true;
     }
 
-    if (document.visibilityState !== 'hidden' && vw > 0 && vh > 0) {
+    if (vw > 0 && vh > 0) {
       renderer.render(scene, camera);
     }
 

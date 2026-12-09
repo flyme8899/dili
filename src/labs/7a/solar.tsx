@@ -477,11 +477,14 @@ export default function SolarLab() {
     patchRef.current(STEP_DEFAULTS[state.step] ?? {});
     setPlaced(Array(8).fill(null));
     setSelected(null);
-  }, [state.step]);
+  }, [state.step, state.resetSeq]);
 
   useEffect(() => {
     if (!extra.orbitRun || runtime.paused2d) return undefined;
-    const timer = window.setInterval(() => setTick((value) => value + 1), 40);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      setTick((value) => value + 1);
+    }, 40);
     return () => window.clearInterval(timer);
   }, [extra.orbitRun, runtime.paused2d]);
 

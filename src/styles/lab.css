@@ -1540,10 +1540,6 @@
   .views {
     margin: 0 -14px;
     padding: 7px 10px;
-    justify-content: flex-end;
-  }
-  .view-step {
-    display: none;
   }
   .takeout kbd {
     display: none;

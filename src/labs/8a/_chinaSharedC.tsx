@@ -32,6 +32,7 @@ import {
   type LonLat,
 } from '@/data/geo/chinaEconomy';
 import type { LabEngineState } from '../shared/useLabEngine';
+import { isPageVisible } from '@/utils/pageVisible';
 
 /* ───────────────────────── 基础常量 ───────────────────────── */
 
@@ -155,7 +156,7 @@ export function useChinaProjection(): ChinaProjection {
 
 /* ───────────────────────── 动画时钟 ───────────────────────── */
 
-/** rAF 驱动的动画时钟（秒）；paused 时停止推进，避免 3D 剧场打开后继续重绘 */
+/** rAF 驱动的动画时钟（秒）；paused 或标签页隐藏时停止推进，避免 3D 剧场打开或后台继续重绘 */
 export function useClock(paused = false, fps = 20): number {
   const [t, setT] = useState(0);
   const frame = useRef(0);
@@ -164,6 +165,11 @@ export function useClock(paused = false, fps = 20): number {
     let raf = 0;
     let start = performance.now();
     const tick = (now: number) => {
+      if (!isPageVisible()) {
+        start = now;
+        raf = requestAnimationFrame(tick);
+        return;
+      }
       if (now - start >= 1000 / fps) {
         start = now;
         frame.current += 1;

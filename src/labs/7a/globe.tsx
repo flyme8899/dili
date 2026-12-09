@@ -225,16 +225,15 @@ export default function GlobeLab() {
   useEffect(() => {
     patchRef.current((STEP_DEFAULTS[state.step] ?? {}) as Record<string, unknown>);
     setAnswer(null);
-  }, [state.step]);
+  }, [state.step, state.resetSeq]);
 
   useEffect(() => {
     const onPlay = () => {
-      if (state.step === 0) engine.toggleSpin?.();
-      else engine.togglePlay?.();
+      engine.toggleSpin?.();
     };
     window.addEventListener('lab-play', onPlay);
     return () => window.removeEventListener('lab-play', onPlay);
-  }, [engine, state.step]);
+  }, [engine]);
 
   const reset = useCallback(() => {
     engineApi.engine.reset();

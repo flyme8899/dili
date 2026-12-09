@@ -18,6 +18,41 @@ export interface LabEngineOptions {
 }
 
 /**
+ * 复位后的状态快照。只保留初始 extra 与外壳字段，
+ * 避免把播放过程中写进 stateRef 的临时键（如 boatT）继续通知给 3D。
+ */
+export function projectResetState(
+  previous: Pick<LabEngineState, 'slug' | 'views' | 'full' | 'closing' | 'panel' | 'teachVisible' | 'viewSeq' | 'legend'>,
+  initialExtra: Record<string, unknown>,
+  firstView: string,
+  stepTitle: string,
+  nextResetSeq: number,
+): LabEngineState {
+  const legend = Array.isArray(initialExtra.legend)
+    ? (initialExtra.legend as LabEngineState['legend'])
+    : previous.legend;
+  return {
+    ...initialExtra,
+    slug: previous.slug,
+    views: previous.views,
+    legend,
+    full: previous.full,
+    closing: previous.closing,
+    panel: previous.panel,
+    teachVisible: previous.teachVisible,
+    viewSeq: previous.viewSeq,
+    step: 0,
+    stepTitle,
+    view: firstView,
+    freeCam: false,
+    resetSeq: nextResetSeq,
+    spin: false,
+    play: false,
+    pop: false,
+  };
+}
+
+/**
  * 通用实验状态引擎：实现 scene3d.ts 的 LabEngine3DBridge，
  * 让 2D 书页、右侧控制台、教师抽屉与 3D 剧场共享同一份状态。
  */
@@ -141,6 +176,13 @@ export function useLabEngine({ page, steps, views, onPause2d, initialExtra }: La
       reset() {
         const firstView = views[0] ?? 'front';
         const nextSeq = stateRef.current.resetSeq + 1;
+        const next = projectResetState(
+          stateRef.current,
+          initialExtraRef.current,
+          firstView,
+          steps[0] ?? page.name,
+          nextSeq,
+        );
         setStep(0);
         setView(firstView);
         setFreeCam(false);
@@ -149,18 +191,7 @@ export function useLabEngine({ page, steps, views, onPause2d, initialExtra }: La
         setPlay(false);
         setPop(false);
         setExtra(initialExtraRef.current);
-        stateRef.current = {
-          ...stateRef.current,
-          ...initialExtraRef.current,
-          step: 0,
-          stepTitle: steps[0] ?? page.name,
-          view: firstView,
-          freeCam: false,
-          resetSeq: nextSeq,
-          spin: false,
-          play: false,
-          pop: false,
-        };
+        stateRef.current = next;
         notify();
       },
       leaveView() {
@@ -280,11 +311,9 @@ export function useLabEngine({ page, steps, views, onPause2d, initialExtra }: La
   );
 
   const patchExtra = useCallback((partial: Record<string, unknown>) => {
-    setExtra((current) => {
-      const next = { ...current, ...partial };
-      stateRef.current = { ...stateRef.current, ...partial };
-      return next;
-    });
+    stateRef.current = { ...stateRef.current, ...partial };
+    setExtra((current) => ({ ...current, ...partial }));
+    for (const listener of listeners.current) listener(stateRef.current);
   }, []);
 
   const resetExtra = useCallback(() => {

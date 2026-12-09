@@ -345,7 +345,7 @@ export default function TyphoonLab() {
     patchRef.current(rest as Record<string, unknown>);
     if (view && engineApi.engine.state.view !== view) engineApi.setView(view);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.step]);
+  }, [state.step, state.resetSeq]);
 
   const stepRef = useRef(state.step);
   stepRef.current = state.step;
