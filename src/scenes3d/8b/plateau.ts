@@ -127,9 +127,18 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<PlateauSta
 
   // 光伏羊村落
   const field = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.5, 2.2),
-    new THREE.MeshStandardMaterial({ color: '#7a9a50', roughness: 0.9 }),
+    new THREE.PlaneGeometry(6.2, 4.2, 16, 12),
+    new THREE.MeshStandardMaterial({ color: '#c4b48a', roughness: 0.92 }),
   );
+  {
+    const fp = field.geometry.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < fp.count; i += 1) {
+      const x = fp.getX(i);
+      const y = fp.getY(i);
+      fp.setZ(i, Math.sin(x * 0.9) * 0.16 + Math.cos(y * 0.7) * 0.12);
+    }
+    field.geometry.computeVertexNormals();
+  }
   field.rotation.x = -Math.PI / 2;
   field.position.set(-0.5, 0.03, 0);
   solarRoot.add(field);

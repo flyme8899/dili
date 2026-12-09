@@ -166,15 +166,38 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
   plat.receiveShadow = true;
   stationScene.add(plat);
 
-  const modules = makeBoxBuilding(1.2, 0.6, 0.8, '#d0e0f0');
-  modules.position.set(-1.5, 0, -1);
-  stationScene.add(modules);
-  const tower = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.08, 0.1, 2.2, 8),
-    new THREE.MeshStandardMaterial({ color: '#a0b0c0', metalness: 0.4 }),
+  // 中山站一类：高脚集装箱模块（红/蓝），不是冰上一个白盒子
+  const stiltMat = new THREE.MeshStandardMaterial({ color: '#6a7278', metalness: 0.45, roughness: 0.4 });
+  const moduleColors = ['#c23b32', '#2f5f9a', '#d8dde2'];
+  moduleColors.forEach((color, i) => {
+    const mod = makeBoxBuilding(1.5, 0.55, 0.85, color);
+    mod.position.set(-1.6 + i * 1.7, 0.55, i === 1 ? 0.2 : -0.4);
+    stationScene.add(mod);
+    for (const [sx, sz] of [[-0.55, -0.3], [0.55, -0.3], [-0.55, 0.3], [0.55, 0.3]] as const) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.55, 6), stiltMat);
+      leg.position.set(mod.position.x + sx, 0.28, mod.position.z + sz);
+      stationScene.add(leg);
+    }
+  });
+  const link = new THREE.Mesh(
+    new THREE.BoxGeometry(1.2, 0.28, 0.45),
+    new THREE.MeshStandardMaterial({ color: '#d8dde2', roughness: 0.6 }),
   );
-  tower.position.set(1.8, 1.1, 0.5);
-  stationScene.add(tower);
+  link.position.set(0.1, 0.95, -0.1);
+  stationScene.add(link);
+  const mast = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.04, 0.07, 2.4, 8),
+    new THREE.MeshStandardMaterial({ color: '#c8cdd2', metalness: 0.5, roughness: 0.35 }),
+  );
+  mast.position.set(2.4, 1.2, 1.1);
+  stationScene.add(mast);
+  const dish = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.28, 0.28, 0.04, 16),
+    new THREE.MeshStandardMaterial({ color: '#e8eef2', metalness: 0.6, roughness: 0.3 }),
+  );
+  dish.rotation.x = 0.8;
+  dish.position.set(2.4, 2.35, 1.1);
+  stationScene.add(dish);
 
   const sunOrb = new THREE.Mesh(
     new THREE.SphereGeometry(0.25, 16, 12),

@@ -156,7 +156,7 @@ export default function AsiaLab() {
         const p = projectXY(WORLD_PROJ, lon, lat);
         if (!p) return '';
         const cos = Math.max(0.28, Math.cos((lat * Math.PI) / 180));
-        return ellPath(p[0], p[1], rx * deg * cos * 0.46, ry * deg * 0.46);
+        return ellPath(p[0], p[1], rx * deg * cos * 0.32, ry * deg * 0.32);
       });
       return { ...c, d: paths.join(' ') };
     });

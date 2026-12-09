@@ -107,6 +107,13 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<BeijingSta
     b.position.set(-0.1, 0, -0.6 + t * 6.8);
     b.userData.landmarkKey = lm.key;
     city.add(b);
+    const roof = new THREE.Mesh(
+      new THREE.ConeGeometry(lm.key === 'palace' ? 0.95 : 0.34, 0.16, 4),
+      new THREE.MeshStandardMaterial({ color: lm.key === 'palace' ? '#8a3030' : '#3e4650', roughness: 0.7 }),
+    );
+    roof.rotation.y = Math.PI / 4;
+    roof.position.set(b.position.x, h + 0.14, b.position.z);
+    city.add(roof);
     landmarks.push(b);
   }
 

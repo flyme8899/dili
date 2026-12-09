@@ -97,8 +97,8 @@ export interface ChinaProjection {
 }
 
 export function createChinaProjection(width = VIEW_W, height = VIEW_H): ChinaProjection {
-  const insetW = 132;
-  const insetH = 176;
+  const insetW = 168;
+  const insetH = 220;
   const frame = { x0: 16, y0: 16, x1: width - insetW - 24, y1: height - 18 };
   const projection = geoConicEqualArea()
     .rotate([-104, 0])
@@ -261,8 +261,8 @@ export function ChinaStage({
 
 /** 南海诸岛附图 */
 export function SouthChinaSeaInset({ proj }: { proj: ChinaProjection }) {
-  const insetW = 132;
-  const insetH = 176;
+  const insetW = 168;
+  const insetH = 220;
   const x = proj.width - insetW - 14;
   const y = proj.height - insetH - 14;
   const insetProjection = useMemo(() => {

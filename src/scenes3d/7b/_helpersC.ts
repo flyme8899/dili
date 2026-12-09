@@ -9,7 +9,7 @@ import land110m from 'world-atlas/land-110m.json';
 import type { World3DPose, World3DLabelHelper } from '@/contracts/scene3d';
 import type { WorldHostContext } from '@/components/three/worldHost';
 import { createEarthTexture, lonLatToVec3 } from '@/components/three/globeUtils';
-import { buildGenericHeightfield, fbm, valueNoise, smoothstep, clamp, lerp } from '@/components/three/terrainUtils';
+import { buildGenericHeightfield, fbm, relaxCliffs, valueNoise, smoothstep, clamp, lerp } from '@/components/three/terrainUtils';
 
 export {
   clamp,
@@ -237,6 +237,7 @@ export function buildRegionTerrain(
     }
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  relaxCliffs(geometry, seg + 1, 0.34, 7);
   geometry.computeVertexNormals();
 
   const material = new THREE.MeshStandardMaterial({

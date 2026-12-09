@@ -153,13 +153,29 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<UsfarmState
   ground.receiveShadow = true;
   field.add(ground);
 
-  const cropMat = new THREE.MeshStandardMaterial({ color: '#d8c848' });
-  for (let row = 0; row < 14; row += 1) {
-    for (let col = 0; col < 18; col += 1) {
-      const h = 0.35 + ((row + col) % 3) * 0.08;
-      const stalk = new THREE.Mesh(new THREE.BoxGeometry(0.22, h, 0.18), cropMat);
-      stalk.position.set(-4 + col * 0.45, 0.06 + h / 2, -2.8 + row * 0.38);
-      field.add(stalk);
+  const stalkMat = new THREE.MeshStandardMaterial({ color: '#3f8a32', roughness: 0.8 });
+  const cropMat = stalkMat;
+  const earMat = new THREE.MeshStandardMaterial({ color: '#e2c04a', roughness: 0.7 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: '#4ea03a', roughness: 0.75, side: THREE.DoubleSide });
+  const stalkGeo = new THREE.CylinderGeometry(0.025, 0.04, 1, 5);
+  const earGeo = new THREE.CylinderGeometry(0.035, 0.04, 0.16, 6);
+  const leafGeo = new THREE.PlaneGeometry(0.22, 0.08);
+  for (let row = 0; row < 11; row += 1) {
+    for (let col = 0; col < 16; col += 1) {
+      const h = 0.7 + ((row * 3 + col) % 4) * 0.08;
+      const plant = new THREE.Group();
+      const stalk = new THREE.Mesh(stalkGeo, stalkMat);
+      stalk.scale.y = h;
+      stalk.position.y = h / 2;
+      const ear = new THREE.Mesh(earGeo, earMat);
+      ear.position.set(0.04, h * 0.62, 0);
+      ear.rotation.z = 0.5;
+      const leaf = new THREE.Mesh(leafGeo, leafMat);
+      leaf.position.set(0.06, h * 0.45, 0);
+      leaf.rotation.z = -0.6;
+      plant.add(stalk, ear, leaf);
+      plant.position.set(-3.6 + col * 0.42, 0.06, -2.2 + row * 0.42);
+      field.add(plant);
     }
   }
 

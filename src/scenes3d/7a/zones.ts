@@ -575,7 +575,7 @@ interface PoseSpec {
 }
 
 const POSES: Record<string, PoseSpec> = {
-  overview: { az: -8, el: 18, dist: 11.6, target: [0.55, 0.05, 0] },
+  overview: { az: -6, el: 14, dist: 14.8, target: [0.15, -0.35, 0] },
   tilt: { az: 34, el: 30, dist: 8.6, target: [0, -0.2, 0] },
   top: { az: 0, el: 72, dist: 9, target: [0, -0.2, 0] },
   globe: { az: 0, el: 14, dist: 6.4, target: [0, 0, 0] },

@@ -244,7 +244,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<ChinaworldS
       if (mode === 'saihanba') {
         return { target: new THREE.Vector3(0, 0.3, 0), az: -25, el: 42, dist: 14 };
       }
-      return { target: new THREE.Vector3(0, 0.15, 0), az: -18, el: 22, dist: 7.4 };
+      return { target: new THREE.Vector3(0, 0.1, 0), az: 0, el: 18, dist: 7.6 };
     },
     update(state, dt, elapsed) {
       const dark = isDarkTheme();

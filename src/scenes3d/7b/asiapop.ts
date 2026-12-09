@@ -42,7 +42,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
   const terrain = createAsiaTerrain(64, '#b8c8a8');
   scene.add(terrain.mesh);
 
-  const barGeo = new THREE.BoxGeometry(0.28, 1, 0.28);
+  const barGeo = new THREE.BoxGeometry(0.1, 1, 0.1);
   const barMat = new THREE.MeshStandardMaterial({ color: '#e85a4f', roughness: 0.55, metalness: 0.08 });
   const bars = new THREE.InstancedMesh(barGeo, barMat, BAR_COUNT);
   bars.castShadow = true;

@@ -92,9 +92,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<LanduseSta
     for (let lon = 78; lon <= 128; lon += 2.4) {
       if (!inChina(lon, lat)) continue;
       if (Math.random() > 0.55) continue;
-      const h = 0.08 + Math.random() * 0.12;
+      const h = 0.025;
       const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.38, h, 0.38),
+        new THREE.BoxGeometry(0.72, h, 0.72),
         new THREE.MeshStandardMaterial({ color: landColor(lon, lat, 'all'), roughness: 0.85 }),
       );
       mesh.position.set(lonToX(lon), elevToY(Math.max(0, chinaElevM(lon, lat))) + h / 2 + 0.02, latToZ(lat));

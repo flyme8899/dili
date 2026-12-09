@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import type { BaseLab3DState, World3DPose } from '@/contracts/scene3d';
-import { buildGenericHeightfield, fbm, valueNoise } from '@/components/three/terrainUtils';
+import { buildGenericHeightfield, fbm, relaxCliffs, valueNoise } from '@/components/three/terrainUtils';
 
 export const DEG = Math.PI / 180;
 
@@ -199,9 +199,9 @@ export function buildChinaTerrain(options?: {
     cMid.set('#7a9460');
     cHigh.set('#8a9a78');
   } else {
-    cLow.set('#b7c27a');
-    cMid.set('#7d9a5a');
-    cHigh.set('#9a8f7a');
+    cLow.set('#7ea24a');
+    cMid.set('#6d8a42');
+    cHigh.set('#a06a3c');
   }
 
   for (let i = 0; i < pos.count; i += 1) {
@@ -216,8 +216,9 @@ export function buildChinaTerrain(options?: {
       colors[i * 3 + 1] = cSea.g;
       colors[i * 3 + 2] = cSea.b;
     } else {
-      const t = smoothstep(200, 4200, h);
-      cWork.copy(cLow).lerp(cMid, smoothstep(50, 900, h)).lerp(cHigh, t);
+      const t = smoothstep(600, 3200, h);
+      cWork.copy(cLow).lerp(cMid, smoothstep(80, 1600, h)).lerp(cHigh, t);
+      cWork.lerp(new THREE.Color('#e4e0d8'), smoothstep(5600, 6800, h));
       const shade = 0.88 + 0.12 * land;
       colors[i * 3] = cWork.r * shade;
       colors[i * 3 + 1] = cWork.g * shade;
@@ -230,6 +231,7 @@ export function buildChinaTerrain(options?: {
     }
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  relaxCliffs(geometry, seg + 1, 0.48, 5);
   geometry.computeVertexNormals();
 
   const material = new THREE.MeshStandardMaterial({

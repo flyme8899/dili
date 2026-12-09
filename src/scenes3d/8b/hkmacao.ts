@@ -86,19 +86,41 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<HkmacaoSta
   hzmb.add(seaPlane);
 
   const deck = new THREE.Mesh(
-    new THREE.BoxGeometry(5.8, 0.07, 0.28),
-    new THREE.MeshStandardMaterial({ color: '#e0e6ee', metalness: 0.4, roughness: 0.4 }),
+    new THREE.BoxGeometry(6.4, 0.06, 0.42),
+    new THREE.MeshStandardMaterial({ color: '#d5dbe3', metalness: 0.35, roughness: 0.45 }),
   );
-  deck.position.set(-0.6, 0.42, 0);
+  deck.position.set(-0.4, 0.48, 0);
   hzmb.add(deck);
-  for (const x of [-2.0, 1.0]) {
-    const tower = new THREE.Mesh(
-      new THREE.BoxGeometry(0.12, 1.6, 0.16),
-      new THREE.MeshStandardMaterial({ color: '#9aa3b0', metalness: 0.55, roughness: 0.35 }),
-    );
-    tower.position.set(x, 0.85, 0);
-    hzmb.add(tower);
+  const cableMat = new THREE.MeshStandardMaterial({ color: '#f2f4f6', metalness: 0.6, roughness: 0.3 });
+  const towerMat = new THREE.MeshStandardMaterial({ color: '#c5ccd4', metalness: 0.55, roughness: 0.35 });
+  for (const x of [-2.1, 1.15]) {
+    for (const z of [-0.16, 0.16]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.7, 0.08), towerMat);
+      leg.position.set(x, 0.9, z);
+      hzmb.add(leg);
+    }
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.42), towerMat);
+    beam.position.set(x, 1.55, 0);
+    hzmb.add(beam);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 0.16), towerMat);
+    cap.position.set(x, 1.72, 0);
+    hzmb.add(cap);
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < 4; k += 1) {
+        const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.9, 4), cableMat);
+        cable.position.set(x + side * (0.35 + k * 0.28), 1.15 - k * 0.08, 0);
+        cable.rotation.z = side * (0.7 + k * 0.08);
+        hzmb.add(cable);
+      }
+    }
   }
+  const shoreMat = new THREE.MeshStandardMaterial({ color: '#8a9a62', roughness: 0.9 });
+  const lantau = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.2, 0.18, 7), shoreMat);
+  lantau.position.set(-3.4, 0.16, 0.35);
+  hzmb.add(lantau);
+  const macau = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.85, 0.16, 6), new THREE.MeshStandardMaterial({ color: '#9aa86e', roughness: 0.9 }));
+  macau.position.set(3.3, 0.14, -0.2);
+  hzmb.add(macau);
 
   const islandA = makeBoxBuilding(0.55, 0.28, 0.5, '#c8b89a');
   islandA.position.set(1.6, 0, 0);

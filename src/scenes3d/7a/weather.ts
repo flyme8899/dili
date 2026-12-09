@@ -1137,8 +1137,8 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
         }
         const col = index % SYMBOL_COLS;
         const row = Math.floor(index / SYMBOL_COLS);
-        frame.position.set(-2.25 + col * 0.9, 3.2 - row * 0.9, 0.03);
-        material.opacity = 0.85;
+        frame.position.set(-1.75 + col * 0.7, 3.28 - row * 0.72, 0.03);
+        material.opacity = 0;
       };
       place(frameA, symbolA);
       place(frameB, symbolB);

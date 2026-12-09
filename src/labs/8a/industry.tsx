@@ -163,11 +163,11 @@ const SITE_LABEL_DY: Record<string, number> = {
 };
 
 const SITE_LABEL_DX: Record<string, number> = {
-  shanghai: 22,
-  suzhou: -28,
-  hangzhou: -26,
-  ningbo: 24,
-  nanjing: -22,
+  shanghai: 40,
+  suzhou: -46,
+  hangzhou: -34,
+  ningbo: 36,
+  nanjing: -30,
 };
 
 const EDW_LABEL_DY: Record<string, number> = {

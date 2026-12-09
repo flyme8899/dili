@@ -105,13 +105,6 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
 
   const canopy = new THREE.Group();
   canopyRoot.add(canopy);
-  const sliceWall = new THREE.Mesh(
-    new THREE.BoxGeometry(0.08, 5.5, 6),
-    new THREE.MeshStandardMaterial({ color: '#1a3020', roughness: 0.9 }),
-  );
-  sliceWall.position.set(-2.5, 2.75, 0);
-  canopy.add(sliceWall);
-
   const layers = [
     { name: '乔木层', y: 4.2, color: '#1a4828', h: 0.55 },
     { name: '树冠层', y: 3.2, color: '#2a6838', h: 0.45 },
@@ -122,31 +115,36 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
   for (const L of layers) {
     // 分层画在剖面上，不再用几块横板把林子盖住
     const band = new THREE.Mesh(
-      new THREE.BoxGeometry(0.1, L.h, 5.4),
+      new THREE.BoxGeometry(0.04, 0.04, 0.04),
       new THREE.MeshStandardMaterial({ color: L.color, roughness: 0.8 }),
     );
-    band.position.set(-2.42, L.y, 0);
+    band.position.set(-2.2, L.y, 0);
+    band.visible = false;
     band.userData.layerName = L.name;
     canopy.add(band);
     layerMeshes.push(band);
   }
-  const trunkGeo = new THREE.CylinderGeometry(0.05, 0.08, 1, 6);
-  const crownGeo = new THREE.SphereGeometry(0.42, 8, 6);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: '#5a4030', roughness: 0.9 });
-  const crownMat = new THREE.MeshStandardMaterial({ color: '#1f6a38', roughness: 0.82 });
+  const trunkGeo = new THREE.CylinderGeometry(0.045, 0.07, 1, 6);
+  const crownGeo = new THREE.ConeGeometry(0.55, 0.7, 8);
+  const trunkMat = new THREE.MeshStandardMaterial({ color: '#6a4632', roughness: 0.9 });
+  const crownMat = new THREE.MeshStandardMaterial({ color: '#1c6a34', roughness: 0.82 });
+  const crownDeep = new THREE.MeshStandardMaterial({ color: '#145428', roughness: 0.84 });
   for (let i = 0; i < 16; i += 1) {
     const col = i % 4;
     const row = Math.floor(i / 4);
-    const height = 1.6 + (i % 5) * 0.55;
+    const height = 1.5 + (i % 5) * 0.5;
     const tree = new THREE.Group();
     const trunk = new THREE.Mesh(trunkGeo, trunkMat);
     trunk.scale.y = height;
     trunk.position.y = height / 2;
-    const crown = new THREE.Mesh(crownGeo, crownMat);
-    crown.position.y = height + 0.15;
-    crown.scale.set(0.7 + (i % 3) * 0.2, 0.55 + (i % 4) * 0.12, 0.7);
-    tree.add(trunk, crown);
-    tree.position.set(-0.8 + col * 1.15, 0.08, -1.8 + row * 1.2);
+    const lower = new THREE.Mesh(crownGeo, crownDeep);
+    lower.position.y = height * 0.72;
+    lower.scale.set(1.15, 0.85, 1.15);
+    const upper = new THREE.Mesh(crownGeo, crownMat);
+    upper.position.y = height * 0.95;
+    upper.scale.set(0.75, 0.7, 0.75);
+    tree.add(trunk, lower, upper);
+    tree.position.set(-0.6 + col * 1.15, 0.08, -1.6 + row * 1.15);
     canopy.add(tree);
   }
 

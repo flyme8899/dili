@@ -190,10 +190,10 @@ function buildChurch(): THREE.Group {
   g.add(cone(0.26, 0.24, roof, 0.14, 0.49, 0));
   // 西立面双塔 + 尖顶
   for (const side of [-1, 1]) {
-    g.add(box(0.2, 0.95, 0.2, stone, -0.56, 0.05, side * 0.17));
-    g.add(cone(0.16, 0.5, roof, -0.56, 1.0, side * 0.17));
-    g.add(box(0.018, 0.12, 0.018, gold, -0.56, 1.5, side * 0.17));
-    g.add(box(0.07, 0.018, 0.018, gold, -0.56, 1.56, side * 0.17));
+    g.add(box(0.18, 1.15, 0.18, stone, -0.56, 0.05, side * 0.17));
+    g.add(cone(0.1, 0.42, roof, -0.56, 1.2, side * 0.17, 8));
+    g.add(box(0.018, 0.14, 0.018, gold, -0.56, 1.62, side * 0.17));
+    g.add(box(0.08, 0.016, 0.016, gold, -0.56, 1.7, side * 0.17));
     g.add(box(0.03, 0.16, 0.06, glass, -0.56, 0.42, side * 0.17 + 0.1));
   }
   // 玫瑰窗与侧窗
@@ -205,7 +205,7 @@ function buildChurch(): THREE.Group {
     for (const x of [-0.26, -0.06, 0.32]) g.add(box(0.06, 0.2, 0.02, glass, x, 0.16, side * 0.215));
   }
   g.add(box(0.02, 0.18, 0.1, std('#5b3b22'), -0.435, 0.05, 0));
-  g.userData.topY = 1.62;
+  g.userData.topY = 1.84;
   g.userData.buildingKey = 'church';
   return g;
 }

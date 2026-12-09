@@ -100,8 +100,8 @@ const LEGENDS: Record<number, LegendItem[]> = {
 };
 
 const RESOURCE_LABEL_NUDGE: Record<string, { dx: number; dy: number }> = {
-  'sx-coal': { dx: 12, dy: -16 },
-  'nm-coal': { dx: -62, dy: -8 },
+  'sx-coal': { dx: 14, dy: -22 },
+  'nm-coal': { dx: -78, dy: -4 },
   'nmg-rare': { dx: 10, dy: -14 },
   'sl-oil': { dx: 12, dy: 14 },
   'changlu': { dx: -58, dy: -4 },
