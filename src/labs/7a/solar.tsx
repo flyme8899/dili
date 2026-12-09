@@ -207,10 +207,10 @@ function SpaceStage({
                   strokeDasharray={active ? undefined : '5 7'}
                   opacity={active ? 0.95 : 0.4}
                 />
-                <text x={sun.x + ring.r - 4} y={sun.y - 6} textAnchor="end" fontSize={active ? 12 : 10} fill={active ? '#ffe9b0' : '#aeb8c8'}>
+                <text x={sun.x + ring.r + 8} y={sun.y - 52 + index * 28} textAnchor="start" fontSize={active ? 12 : 10} fill={active ? '#ffe9b0' : '#aeb8c8'}>
                   {ring.name}
                 </text>
-                <text x={sun.x + ring.r - 4} y={sun.y + 8} textAnchor="end" fontSize={8} fill="#8794a8">
+                <text x={sun.x + ring.r + 8} y={sun.y - 40 + index * 28} textAnchor="start" fontSize={8} fill="#8794a8">
                   {ring.note}
                 </text>
               </g>

@@ -3,6 +3,9 @@
  * 3D 联动：boundaryFocus · subregion · showLatBands · view(asia|ural|suez|bering)
  */
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+import land110m from 'world-atlas/land-110m.json';
+import { feature } from 'topojson-client';
+import type { GeometryCollection, Topology } from 'topojson-specification';
 import type { LegendItem, TheaterViewOption } from '@/contracts/scene3d';
 import { ControlSection, PresetPills, Readout, ToggleSwitch } from '@/components/lab/ConsolePanel';
 import { pageBySlug } from '@/data/catalog';
@@ -62,10 +65,17 @@ const STEP_VIEWS: Record<number, string> = {
   3: 'asia',
 };
 
-function ellPath(cx: number, cy: number, rx: number, ry: number, sx = 1): string {
-  const rxs = rx * sx;
-  return `M ${cx - rxs} ${cy} a ${rxs} ${ry} 0 1 0 ${rxs * 2} 0 a ${rxs} ${ry} 0 1 0 ${-rxs * 2} 0`;
+function ellPath(cx: number, cy: number, rx: number, ry: number): string {
+  return `M ${cx - rx} ${cy} a ${rx} ${ry} 0 1 0 ${rx * 2} 0 a ${rx} ${ry} 0 1 0 ${-rx * 2} 0`;
 }
+
+const LAND_D =
+  worldPath(
+    feature(
+      land110m as unknown as Topology,
+      (land110m as unknown as { objects: { land: GeometryCollection } }).objects.land,
+    ) as never,
+  ) ?? '';
 
 const CONTINENT_KEYS = CONTINENT_SHAPES.map((c) => c.key);
 const BOUNDARY_KEYS = ASIA_BOUNDARIES.map((b) => b.key);
@@ -140,14 +150,13 @@ export default function AsiaLab() {
   const showLatBands = boolOf(state, 'showLatBands', true);
 
   const overlays = useMemo(() => {
-    const scale = 0.42;
-    const base = 360;
-    const cy = 220;
+    const deg = (WORLD_PROJ.scale() * Math.PI) / 180;
     return CONTINENT_SHAPES.map((c) => {
       const paths = c.ell.map(([lon, lat, rx, ry]) => {
         const p = projectXY(WORLD_PROJ, lon, lat);
         if (!p) return '';
-        return ellPath(base, cy, rx * scale, ry * scale, Math.cos((lat * Math.PI) / 180) * 0.9 + 0.15);
+        const cos = Math.max(0.28, Math.cos((lat * Math.PI) / 180));
+        return ellPath(p[0], p[1], rx * deg * cos, ry * deg);
       });
       return { ...c, d: paths.join(' ') };
     });
@@ -168,6 +177,7 @@ export default function AsiaLab() {
       <svg viewBox="0 0 720 400" role="img" aria-label="亚洲位置与范围">
         <rect x="0" y="0" width="720" height="400" fill="var(--cream, #f3ead7)" rx="8" />
         <path d={worldPath({ type: 'Sphere' }) ?? ''} fill={BLUE} opacity="0.35" stroke={INK} strokeWidth="0.6" />
+        <path d={LAND_D} fill="#e7dcc4" stroke="#6f6150" strokeWidth="0.45" />
         {state.step === 0 ? (
           <>
             {overlays.map((c) => (
@@ -214,7 +224,7 @@ export default function AsiaLab() {
                 <text x="600" y="370" fontSize="10" fill={GOLD} style={svgLabel}>
                   11°S
                 </text>
-                <text x="560" y="205" fontSize="10" fill={RED} style={svgLabel}>
+                <text x="560" y="186" fontSize="10" fill={RED} style={svgLabel}>
                   169°W 最东
                 </text>
               </>

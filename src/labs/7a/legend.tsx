@@ -538,7 +538,7 @@ export default function LegendLab() {
               <text x="12" y="44" fontSize="8.5" fill="#4a3f34">路线：向东 5 格，再向北 3 格</text>
               <g transform="translate(12 58)">
                 {routeSteps.map((key, index) => (
-                  <g key={`${key}-${index}`} transform={`translate(${(index % 4) * 66} ${Math.floor(index / 4) * 32} 0)`}>
+                  <g key={`${key}-${index}`} transform={`translate(${(index % 4) * 66} ${Math.floor(index / 4) * 32})`}>
                     <rect x="0" y="0" width="56" height="26" rx="6" fill={walkIndex > index ? '#b23a38' : '#fffdf6'} stroke={walkIndex > index ? '#b23a38' : '#cdbfa8'} />
                     <text x="28" y="17" textAnchor="middle" fontSize="8.5" fill={walkIndex > index ? '#fff8ec' : '#4a3f34'}>{dirLabel(key)}</text>
                   </g>

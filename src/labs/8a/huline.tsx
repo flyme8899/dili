@@ -272,13 +272,22 @@ function GrowthChart({ year, onYear }: { year: number; onYear: (year: number) =>
             stroke={RED}
             strokeWidth="1.6"
           />
-          <text x={x(item.year)} y={y(item.popYi) - 10} fontSize="10" fill={INK} textAnchor="middle" className="cn8-label cn8-plain">
-            {item.popYi}
-          </text>
+          {item.year === year ? null : (
+            <text x={x(item.year)} y={y(item.popYi) - 10} fontSize="10" fill={INK} textAnchor="middle" className="cn8-label cn8-plain">
+              {item.popYi}
+            </text>
+          )}
         </g>
       ))}
       <line x1={x(year)} y1={top} x2={x(year)} y2={bottom} stroke={BLUE} strokeWidth="1.2" strokeDasharray="4 4" />
-      <text x={Math.min(x(year) - 6, right - 4)} y={top + 12} fontSize="11" fill={BLUE} textAnchor="end" className="cn8-label cn8-plain">
+      <text
+        x={x(year) - 12}
+        y={y(currentPop) - 12}
+        fontSize="11"
+        fill={BLUE}
+        textAnchor="end"
+        className="cn8-label cn8-plain"
+      >
         {year} 年 · 约 {currentPop.toFixed(2)} 亿
       </text>
 

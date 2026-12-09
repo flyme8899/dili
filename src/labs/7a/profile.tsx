@@ -86,7 +86,8 @@ function sampleProfile(a: P2, b: P2, count = 121): Sample[] {
     const t = index / (count - 1);
     const u = a.u + (b.u - a.u) * t;
     const v = a.v + (b.v - a.v) * t;
-    return { t, u, v, h: islandHeight(u, v) };
+    // 海面以外的解析挖空会落到海平面以下，剖面图按海平面 0 米截断
+    return { t, u, v, h: Math.max(0, islandHeight(u, v)) };
   });
 }
 

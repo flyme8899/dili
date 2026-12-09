@@ -468,7 +468,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
       const moved = Math.abs(lastRebuildExag - terrainExag);
       // 夸张系数连续插值时不要每帧重算法线，按可见步长更新顶点
       if (moved > 0.35 || (settled && moved > 1e-3)) {
-        rebuildTerrainHeights(terrainExag, settled || moved > 1.2);
+        rebuildTerrainHeights(terrainExag, true);
         lastRebuildExag = terrainExag;
       }
 
