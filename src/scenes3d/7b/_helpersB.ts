@@ -78,7 +78,7 @@ export const RUSSIA_REG: RegionalBounds = {
   lat1: 74,
   worldW: 26,
   worldD: fitDepth(26, aspectOf(28, 142, 50, 74)),
-  hScale: 0.00095,
+  hScale: 0.00185,
 };
 export const MIDEAST_REG: RegionalBounds = {
   lon0: 24,
@@ -354,9 +354,9 @@ export function buildRegionalTerrain(
     cMid.set('#a89060');
     cHigh.set('#8a7858');
   } else if (tint === 'polar') {
-    cLow.set('#b8c8d0');
-    cMid.set('#98a8b0');
-    cHigh.set('#e8eef2');
+    cLow.set('#6e8a58');
+    cMid.set('#8a9470');
+    cHigh.set('#c5cdd0');
   } else if (tint === 'lush') {
     cLow.set('#8aba62');
     cMid.set('#6a9a48');

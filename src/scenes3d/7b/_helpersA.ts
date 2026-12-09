@@ -185,7 +185,7 @@ export function applySandboxTheme(
 export function createBasePlate(y = -0.12): THREE.Mesh {
   const mesh = new THREE.Mesh(
     new THREE.BoxGeometry(ASIA_W + 1.4, 0.16, ASIA_D + 1.4),
-    new THREE.MeshStandardMaterial({ color: '#c4a57a', roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ color: '#3e6d84', roughness: 0.9 }),
   );
   mesh.position.y = y;
   mesh.receiveShadow = true;

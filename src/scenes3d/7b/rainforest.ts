@@ -113,21 +113,41 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
   canopy.add(sliceWall);
 
   const layers = [
-    { name: '乔木层', y: 4.2, color: '#1a4828', h: 0.8 },
-    { name: '树冠层', y: 3.2, color: '#2a6838', h: 0.6 },
-    { name: '灌木层', y: 1.8, color: '#3a7848', h: 0.5 },
-    { name: '地表', y: 0.5, color: '#4a5838', h: 0.3 },
+    { name: '乔木层', y: 4.2, color: '#1a4828', h: 0.55 },
+    { name: '树冠层', y: 3.2, color: '#2a6838', h: 0.45 },
+    { name: '灌木层', y: 1.6, color: '#3a7848', h: 0.4 },
+    { name: '地表', y: 0.35, color: '#4a5838', h: 0.28 },
   ];
   const layerMeshes: THREE.Mesh[] = [];
   for (const L of layers) {
-    const slab = new THREE.Mesh(
-      new THREE.BoxGeometry(5, L.h, 5.5),
-      new THREE.MeshStandardMaterial({ color: L.color, transparent: true, opacity: 0.88 }),
+    // 分层画在剖面上，不再用几块横板把林子盖住
+    const band = new THREE.Mesh(
+      new THREE.BoxGeometry(0.1, L.h, 5.4),
+      new THREE.MeshStandardMaterial({ color: L.color, roughness: 0.8 }),
     );
-    slab.position.set(0.5, L.y, 0);
-    slab.userData.layerName = L.name;
-    canopy.add(slab);
-    layerMeshes.push(slab);
+    band.position.set(-2.42, L.y, 0);
+    band.userData.layerName = L.name;
+    canopy.add(band);
+    layerMeshes.push(band);
+  }
+  const trunkGeo = new THREE.CylinderGeometry(0.05, 0.08, 1, 6);
+  const crownGeo = new THREE.SphereGeometry(0.42, 8, 6);
+  const trunkMat = new THREE.MeshStandardMaterial({ color: '#5a4030', roughness: 0.9 });
+  const crownMat = new THREE.MeshStandardMaterial({ color: '#1f6a38', roughness: 0.82 });
+  for (let i = 0; i < 16; i += 1) {
+    const col = i % 4;
+    const row = Math.floor(i / 4);
+    const height = 1.6 + (i % 5) * 0.55;
+    const tree = new THREE.Group();
+    const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+    trunk.scale.y = height;
+    trunk.position.y = height / 2;
+    const crown = new THREE.Mesh(crownGeo, crownMat);
+    crown.position.y = height + 0.15;
+    crown.scale.set(0.7 + (i % 3) * 0.2, 0.55 + (i % 4) * 0.12, 0.7);
+    tree.add(trunk, crown);
+    tree.position.set(-0.8 + col * 1.15, 0.08, -1.8 + row * 1.2);
+    canopy.add(tree);
   }
 
   const beamGeo = new THREE.CylinderGeometry(0.15, 0.4, 4.5, 8, 1, true);
@@ -176,7 +196,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
     pose(state, viewKey) {
       const mode = resolveMode(state, viewKey);
       if (mode === 'canopy') {
-        return { target: new THREE.Vector3(7.5, 2.2, -0.5), az: 15, el: 25, dist: 9 };
+        return { target: new THREE.Vector3(7.5, 2.4, 0), az: 20, el: 24, dist: 13 };
       }
       if (mode === 'brazil') {
         return poseAtRegion(BRAZIL_BOX, -58, -12, terrain.sampleY, { az: -25, el: 44, dist: 22 });

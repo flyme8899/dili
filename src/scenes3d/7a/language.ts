@@ -302,7 +302,7 @@ const POSES: Record<string, { az: number; el: number; dist: number; target: [num
   globe: { az: 0, el: 12, dist: 5.6, target: [-2.3, 0.12, 0] },
   globeTilt: { az: 28, el: 28, dist: 5.8, target: [-2.3, 0.12, 0] },
   globeTop: { az: 0, el: 70, dist: 6.2, target: [-2.3, 0.12, 0] },
-  church: { az: 22, el: 18, dist: 3.6, target: [1.1, -0.4, -0.8] },
+  church: { az: 22, el: 16, dist: 5.4, target: [1.1, 0.35, -0.8] },
   mosque: { az: -20, el: 18, dist: 3.6, target: [3.7, -0.45, -0.75] },
   temple: { az: 12, el: 20, dist: 3.6, target: [2.4, -0.45, 1.2] },
 };

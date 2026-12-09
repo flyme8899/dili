@@ -434,7 +434,7 @@ export function SouthSeaInset({
   const dashes = useMemo(() => NINE_DASH.map((seg) => pointsToPath(proj, seg)), [proj]);
   const marks = useMemo(
     () =>
-      ISLAND_MARKS.filter((m) => m.lon >= 105 && m.lon <= 123 && m.lat >= 3 && m.lat <= 23).map((m) => ({
+      ISLAND_MARKS.filter((m) => ['hainan', 'dongsha', 'xisha', 'zhongsha', 'nansha', 'zengmu'].includes(m.key)).map((m) => ({
         mark: m,
         at: proj.project(m.lon, m.lat),
       })),
@@ -450,7 +450,7 @@ export function SouthSeaInset({
       </defs>
       <rect x={x} y={y} width={w} height={h} rx="4" fill={SEA} stroke={INK} strokeWidth="0.9" />
       <g clipPath={`url(#${clipId})`}>
-        <path d={mainland} fill={LAND} stroke="#6b5a44" strokeWidth="0.6" />
+        <path d={mainland} fill="none" stroke="#6b5a44" strokeWidth="0.9" />
         {islands.map((d, index) => (
           <path key={index} d={d} fill={LAND} stroke="#6b5a44" strokeWidth="0.5" />
         ))}

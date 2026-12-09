@@ -25,11 +25,13 @@ import {
   type ProvinceDef,
   type ProvGroup,
   bool,
+  buildChinaBaseMesh,
   disposeObject,
   extrudeLonLatRing,
   isDarkTheme,
   lonLatToSand,
   str,
+  type LonLat,
 } from './_helpersA';
 
 type FilterGroup =
@@ -121,6 +123,25 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+/** 数据里的省界是绕行政中心的小环，原样挤出就像一堆小圆。按面积从质心放大，铺成中国布局。 */
+function enlargedRing(def: ProvinceDef): LonLat[] {
+  const ring = def.ring;
+  let lon = 0;
+  let lat = 0;
+  for (const [x, y] of ring) {
+    lon += x;
+    lat += y;
+  }
+  lon /= ring.length;
+  lat /= ring.length;
+  const cos = Math.cos((lat * Math.PI) / 180);
+  let radius = 0.25;
+  for (const [x, y] of ring) radius = Math.max(radius, Math.hypot((x - lon) * cos, y - lat));
+  const target = Math.min(6.4, Math.max(1.05, Math.sqrt(Math.max(def.area, 0.4)) * 0.55));
+  const scale = target / radius;
+  return ring.map(([x, y]) => [lon + (x - lon) * scale, lat + (y - lat) * scale] as LonLat);
+}
+
 function makeStampTexture(abbr: string, name: string): THREE.CanvasTexture {
   const size = 256;
   const canvas = document.createElement('canvas');
@@ -174,7 +195,7 @@ interface ProvTile {
 
 function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> {
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0xe8dfd0, 0.012);
+  scene.fog = new THREE.FogExp2(0xe8dfd0, 0.006);
 
   const hemi = new THREE.HemisphereLight(0xfff6e8, 0x6a7a68, 0.85);
   scene.add(hemi);
@@ -219,13 +240,16 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
 
   const root = new THREE.Group();
   scene.add(root);
+  const chinaBase = buildChinaBaseMesh(0.08, '#d9c7a4');
+  chinaBase.position.y = -0.16;
+  root.add(chinaBase);
 
   const tiles: ProvTile[] = [];
   const pickables: THREE.Object3D[] = [];
   const byId = new Map<string, ProvTile>();
 
   for (const def of PROVINCES) {
-    const geo = extrudeLonLatRing(def.ring, TILE_DEPTH, 0.025);
+    const geo = extrudeLonLatRing(enlargedRing(def), TILE_DEPTH, 0.012);
     const material = new THREE.MeshStandardMaterial({
       color: def.color,
       roughness: 0.78,
@@ -288,7 +312,7 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
     themeDark = dark;
     if (scene.fog instanceof THREE.FogExp2) {
       scene.fog.color.set(dark ? 0x12161c : 0xe8dfd0);
-      scene.fog.density = dark ? 0.018 : 0.012;
+      scene.fog.density = dark ? 0.01 : 0.006;
     }
     hemi.intensity = dark ? 0.55 : 0.85;
     sun.intensity = dark ? 0.75 : 1.15;

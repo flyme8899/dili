@@ -117,11 +117,11 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RussiaState
   const iceCap = new THREE.Mesh(
     new THREE.PlaneGeometry(RUSSIA_REG.worldW + 0.5, RUSSIA_REG.worldD * 0.35, 1, 1),
     new THREE.MeshStandardMaterial({
-      color: '#e8f0f8',
-      roughness: 0.25,
+      color: '#d5e4ee',
+      roughness: 0.35,
       metalness: 0.05,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.42,
     }),
   );
   iceCap.rotation.x = -Math.PI / 2;

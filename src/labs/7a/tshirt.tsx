@@ -3,6 +3,7 @@ import { geoEquirectangular, geoPath, type GeoPermissibleObjects } from 'd3-geo'
 import { feature } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
 import land110m from 'world-atlas/land-110m.json';
+import { countryFeature } from '@/data/geo/countryOutlines';
 import type { TheaterViewOption } from '@/contracts/scene3d';
 import { pageBySlug } from '@/data/catalog';
 import {
@@ -52,6 +53,25 @@ const MODES = [
   { key: 'rail', label: '中欧班列', icon: '🚂', cost: '中', time: '12–18 天' },
   { key: 'air', label: '空运', icon: '✈️', cost: '高', time: '2–4 天' },
 ] as const;
+
+/** 发展水平填色：沿国界，不再用矩形色块。 */
+const HDI_FILLS: readonly (readonly [string, string])[] = [
+  ['840', '#1f6fb8'],
+  ['124', '#1f6fb8'],
+  ['826', '#1f6fb8'],
+  ['276', '#1f6fb8'],
+  ['250', '#1f6fb8'],
+  ['036', '#1f6fb8'],
+  ['392', '#1f6fb8'],
+  ['156', '#f0c36a'],
+  ['076', '#f0c36a'],
+  ['643', '#f0c36a'],
+  ['484', '#f0c36a'],
+  ['356', '#d9633a'],
+  ['360', '#d9633a'],
+  ['710', '#b23a38'],
+  ['566', '#b23a38'],
+];
 
 const HDI_COUNTRIES = [
   { key: 'cn', zh: '中国', hdi: 0.79, tier: '高', color: '#f0c36a', gdp: '1.27 万美元', industry: '制造业大国' },
@@ -179,6 +199,15 @@ export default function TshirtLab() {
   );
   const path = useMemo(() => geoPath(projection), [projection]);
   const landPath = useMemo(() => path(landFeature) ?? '', [path]);
+  const hdiPaths = useMemo(
+    () =>
+      HDI_FILLS.map(([id, color]) => {
+        const item = countryFeature(id);
+        const d = item ? path(item as unknown as GeoPermissibleObjects) ?? '' : '';
+        return { id, color, d };
+      }).filter((item) => item.d),
+    [path],
+  );
 
   const startJourney = () => {
     patch({ supplyStep: 0 });
@@ -294,16 +323,10 @@ export default function TshirtLab() {
           <rect x="10" y="10" width={MAP_W - 20} height={MAP_H - 20} rx="12" fill="#e3edf0" stroke="#b7a98f" />
           <path d={landPath} fill="#efe4c8" stroke="#6f6150" strokeWidth="0.9" strokeLinejoin="round" />
           {step === 0 && showHdi ? (
-            <g clipPath="url(#ts-land)" opacity="0.82">
-              <rect x="70" y="90" width="130" height="100" fill="#1f6fb8" />
-              <rect x="290" y="82" width="92" height="70" fill="#1f6fb8" />
-              <rect x="468" y="118" width="44" height="30" fill="#1f6fb8" />
-              <rect x="170" y="70" width="130" height="60" fill="#f0c36a" />
-              <rect x="300" y="160" width="85" height="60" fill="#f0c36a" />
-              <rect x="396" y="104" width="70" height="60" fill="#f0c36a" />
-              <rect x="330" y="110" width="54" height="48" fill="#d9633a" />
-              <rect x="180" y="200" width="120" height="86" fill="#b23a38" />
-              <rect x="402" y="196" width="52" height="35" fill="#d9633a" />
+            <g clipPath="url(#ts-land)" opacity="0.86">
+              {hdiPaths.map((item) => (
+                <path key={item.id} d={item.d} fill={item.color} />
+              ))}
             </g>
           ) : null}
           {step === 1

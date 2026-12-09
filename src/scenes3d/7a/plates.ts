@@ -1197,7 +1197,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
     if (view === 'top' || view === 'flat') return { target: poseGlobe, az: 0, el: 86, dist: 19 };
     if (view === 'tilt') return { target: poseGlobe, az: flat ? 18 : -72, el: flat ? 52 : 30, dist: flat ? 18 : 13 };
     if (view === 'section' || view === 'crust') return { target: poseGlobe, az: 0, el: 4, dist: 20 };
-    return { target: poseGlobe, az: flat ? 0 : -90, el: flat ? 62 : 16, dist: flat ? 17 : 11.5 };
+    return { target: poseGlobe, az: flat ? 0 : -90, el: flat ? 58 : 22, dist: flat ? 18 : 13.5 };
   };
 
   const definition: World3DDefinition<PlatesState> = {

@@ -8,7 +8,8 @@ import { ControlSection, PresetPills, Readout, TickSlider } from '@/components/l
 import { InteractiveQuiz } from '@/components/lab/InteractiveQuiz';
 import { pageBySlug } from '@/data/catalog';
 import type { LabEngineState } from '../shared/useLabEngine';
-import { BRAZIL_BOUNDS, BRAZIL_CROPS, BRAZIL_LAND, RAINFOREST_LAYERS, round1 } from './_dataC';
+import { countryOuterRings, ringsInBox } from '@/data/geo/countryOutlines';
+import { BRAZIL_BOUNDS, BRAZIL_CROPS, RAINFOREST_LAYERS, round1 } from './_dataC';
 import {
   MapLegend,
   MapReadout,
@@ -108,7 +109,12 @@ const AMAZON: readonly [number, number][] = [
 ];
 
 export default function RainforestLab() {
-  const landPath = useMemo(() => ringPath(BRAZIL_LAND, createProj(BRAZIL_BOUNDS, 960, 640)), []);
+  const landPath = useMemo(() => {
+    const proj = createProj(BRAZIL_BOUNDS, 960, 640);
+    return ringsInBox(countryOuterRings('076'), BRAZIL_BOUNDS)
+      .map((ring) => ringPath(ring, proj))
+      .join(' ');
+  }, []);
 
   const labRt = useWorld7bLab({
     page,
@@ -148,11 +154,15 @@ export default function RainforestLab() {
                 <text x={proj.x(-55)} y={proj.y(2)} fontSize="14" fill="#2f261e" fontWeight="600">
                   西半球 · 南半球
                 </text>
+                <clipPath id="br-land-clip">
+                  <path d={landPath} />
+                </clipPath>
                 <ellipse
-                  cx={proj.x(-48)}
-                  cy={proj.y(-15)}
-                  rx={Math.abs(proj.x(-38) - proj.x(-58))}
-                  ry={Math.abs(proj.y(-8) - proj.y(-22))}
+                  clipPath="url(#br-land-clip)"
+                  cx={proj.x(-58)}
+                  cy={proj.y(-8)}
+                  rx={Math.abs(proj.x(-50) - proj.x(-66))}
+                  ry={Math.abs(proj.y(-2) - proj.y(-15))}
                   fill="none"
                   stroke="#38a050"
                   strokeWidth={2.5}

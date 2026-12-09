@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, World3DLabelHelper } from '@/contracts/scene3d';
 import { createWorldSceneModule, releaseWorldResources, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
-import { Y0, addLights, buildGlobeRig, buildRoom, canvas2d, clamp } from '@/components/three/room3d';
+import { addLights, buildGlobeRig, buildRoom, canvas2d, clamp } from '@/components/three/room3d';
 import { DEG, createEarthTexture, lonLatToVec3, vec3ToLonLat, wrapLon } from '@/components/three/globeUtils';
 import { valueNoise } from '@/components/three/terrainUtils';
 import { boolOf, isDarkTheme, strOf } from './_helpersA';
@@ -146,16 +146,17 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AsiaState> 
     poseKey: (s) => `${s.view}`,
     pose(state, view) {
       const v = view || state.view || 'asia';
-      const target = new THREE.Vector3(0, Y0, 0);
+      // 地球在 y=0，Y0 是底座。对准底座会把北半球裁出画面，只剩南半球。
+      const target = new THREE.Vector3(0, -0.15, 0);
       switch (v) {
         case 'ural':
-          return { target, az: 12, el: 38, dist: 5.2 };
+          return { target, az: 12, el: 28, dist: 7.6 };
         case 'suez':
-          return { target, az: -8, el: 28, dist: 5.4 };
+          return { target, az: -8, el: 22, dist: 7.8 };
         case 'bering':
-          return { target, az: 18, el: 52, dist: 5.6 };
+          return { target, az: 18, el: 36, dist: 8 };
         default:
-          return { target, az: 0, el: 22, dist: 6.2 };
+          return { target, az: 0, el: 16, dist: 8.4 };
       }
     },
     update(state, dt) {

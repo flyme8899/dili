@@ -108,9 +108,9 @@ export type { RasterColor, StageProj };
 const STYLE_ID = 'cc8b-stage-style';
 
 const CSS = `
-.cc-stage{position:relative;z-index:2;flex:1;display:flex;flex-direction:column;gap:8px;min-height:0;padding:6px 6px 12px;user-select:none}
+.cc-stage{position:relative;z-index:2;flex:1;display:flex;flex-direction:column;gap:8px;min-height:0;padding:6px 6px 12px;user-select:none;overflow-y:auto}
 .cc-stage.paused{opacity:.5;filter:blur(1px)}
-.cc-map{position:relative;width:100%;max-width:940px;margin:0 auto;overflow:hidden}
+.cc-map{position:relative;width:min(100%,680px);max-height:min(340px,46vh);margin:0 auto;overflow:hidden;flex:0 0 auto}
 .cc-raster{position:absolute;inset:0;width:100%;height:100%;display:block;border-radius:6px}
 .cc-svg{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:hidden}
 .cc-svg.cc-static{position:static;height:auto;width:100%}
@@ -212,8 +212,9 @@ const ELEV_STOPS: ReadonlyArray<readonly [number, readonly [number, number, numb
   [1500, [214, 184, 140]],
   [2500, [196, 162, 122]],
   [3500, [176, 142, 112]],
-  [4500, [198, 188, 182]],
-  [5500, [246, 246, 250]],
+  [4500, [186, 156, 122]],
+  [5200, [214, 206, 196]],
+  [6200, [246, 246, 250]],
 ];
 
 /** 海拔（米）→ 纸面分层设色 */

@@ -84,9 +84,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
     }),
   );
 
-  // 东西向竖直剖面（宽 = 沙盘宽，高 1.8），不再用水平巨板盖住全非
+  // 只在裂谷附近留一条窄剖面，避免整块大陆立成一面墙
   const slicePlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(AFRICA_BOX.worldW * 1.05, 1.8),
+    new THREE.PlaneGeometry(2.2, 1.15),
     new THREE.MeshStandardMaterial({
       color: '#88b8d8',
       transparent: true,

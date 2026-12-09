@@ -73,7 +73,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<Asiarivers
   const sun = addSandboxLights(scene);
   scene.add(createBasePlate());
   scene.add(createOceanPlane());
-  const terrain = createAsiaTerrain(76);
+  const terrain = createAsiaTerrain(168);
   scene.add(terrain.mesh);
 
   const riverGroup = new THREE.Group();

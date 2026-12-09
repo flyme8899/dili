@@ -17,7 +17,6 @@ import {
   buildRegionalTube,
   clamp,
   disposeMeshes,
-  lonClipConstant,
   lonLatToXZ,
   numOf,
   poseAtRegion,
@@ -51,8 +50,6 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<WestEuropeS
   const terrain = buildRegionalTerrain(WEUROPE_REG, westEuropeElevM, westEuropeLandMask, 'lush');
   scene.add(terrain.root);
 
-  const clipPlane = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0);
-  terrain.material.clippingPlanes = [clipPlane];
   const agriGreen = new THREE.Color('#4a8848');
   const agriGold = new THREE.Color('#b8a040');
 
@@ -161,11 +158,9 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<WestEuropeS
     },
     update(state, _dt, elapsed) {
       applyTheme(document.documentElement.dataset.theme === 'dark');
-      clipPlane.constant = -lonClipConstant(WEUROPE_REG, numOf(state, 'sectionLon', 5));
-      // 只在「经线剖面」视角开剖剪并隐藏遮挡切口的托盘（worldHost 挂载时会复位 localClippingEnabled）
-      const slicing = strOf(state, 'view', 'overview') === 'slice';
-      host.renderer.localClippingEnabled = slicing;
-      terrain.tray.visible = !slicing;
+      // 剖切面不再裁地形：陡坡被平面切开后，切口会变成一块巨大的绿色三角墙
+      host.renderer.localClippingEnabled = false;
+      terrain.tray.visible = true;
       syncViewPriority(state);
 
       const west = clamp(numOf(state, 'westerlyStrength', 0.85), 0, 1.5);

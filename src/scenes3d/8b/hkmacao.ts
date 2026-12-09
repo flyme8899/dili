@@ -181,7 +181,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<HkmacaoSta
   const setMode = (mode: HkMode): void => {
     pearlRoot.visible = mode === 'pearlRiver' || mode === 'bridgeTunnel';
     harborRoot.visible = mode === 'victoriaHarbor';
-    hzmb.position.y = mode === 'bridgeTunnel' ? 0.2 : 0.12;
+    // 桥隧 / 维港是局部沙盘，整张中国地形会把镜头糊成一片浅绿
+    terrain.root.visible = mode === 'pearlRiver';
+    hzmb.position.y = mode === 'bridgeTunnel' ? 0.35 : 0.12;
     (tunnel.material as THREE.MeshStandardMaterial).opacity = mode === 'bridgeTunnel' ? 0.72 : 0.45;
   };
 
@@ -204,7 +206,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<HkmacaoSta
         return { target: new THREE.Vector3(11.2, 0.9, 2.4), az: -22, el: 32, dist: 8.5 };
       }
       if (mode === 'bridgeTunnel') {
-        return { target: new THREE.Vector3(11.5, 0.35, -0.5), az: 5, el: 18, dist: 5.8 };
+        return { target: new THREE.Vector3(11.5, 0.7, -0.5), az: 28, el: 28, dist: 12 };
       }
       const t = numOf(state, 'driveProgress', 0);
       if (t > 0.3 && t < 0.85) {

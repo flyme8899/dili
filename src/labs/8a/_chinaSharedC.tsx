@@ -474,6 +474,7 @@ export function PointLabel({
   size,
   dot,
   dy = -6,
+  dx = 0,
   anchor = 'middle',
   onClick,
   active,
@@ -486,6 +487,7 @@ export function PointLabel({
   size?: number;
   dot?: string;
   dy?: number;
+  dx?: number;
   anchor?: 'start' | 'middle' | 'end';
   onClick?: () => void;
   active?: boolean;
@@ -501,7 +503,7 @@ export function PointLabel({
         stroke="#fff"
         strokeWidth={active ? 1.6 : 1}
       />
-      <MapLabel x={x} y={y} text={text} color={color} size={size} anchor={anchor} dy={dy} weight={active ? 700 : 500} />
+      <MapLabel x={x} y={y} text={text} color={color} size={size} anchor={anchor} dx={dx} dy={dy} weight={active ? 700 : 500} />
     </g>
   );
 }

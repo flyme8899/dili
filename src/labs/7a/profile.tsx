@@ -249,7 +249,7 @@ export default function ProfileLab() {
           </g>
           <g>
             <text x={MAP_X + 8} y={MAP_Y + 16} fontSize="8" fill="#6f6150">等高距 100 m</text>
-            <text x={MAP_X + 8} y={MAP_Y + 30} fontSize="7" fill="#8a7c68">1∶{Math.round((8000 / MAP_W) * 100)} 000</text>
+            <text x={MAP_X + 8} y={MAP_Y + 30} fontSize="7" fill="#8a7c68">1∶{((Math.round((8000 / MAP_W) * 100) * 1000).toLocaleString('zh-CN'))}</text>
           </g>
         </g>
 
