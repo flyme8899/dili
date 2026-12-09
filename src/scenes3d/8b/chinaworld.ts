@@ -217,6 +217,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<ChinaworldS
   const groundLights = addWorldLights(scene, '#fff4d8');
 
   let themeDark = isDarkTheme();
+  const chinaLabelPos = new THREE.Vector3();
   const resolveMode = (state: ChinaworldState, viewKey?: string): 'earth' | 'shenzhen' | 'saihanba' => {
     const v = viewKey ?? strOf(state, 'view', '');
     if (v === 'earth' || v === 'shenzhen' || v === 'saihanba') return v;
@@ -308,8 +309,8 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<ChinaworldS
         return;
       }
       helper.hand('cw', '中国力量 · 北斗 · 远洋航线 · 维和', helper.VW * 0.5, helper.VH * 0.06, { color: '#90b8e8', size: 0.9, op: alpha });
-      const china = lonLatToVec3(105, 35, new THREE.Vector3(), EARTH_R * 1.05);
-      const scr = helper.scr(china);
+      lonLatToVec3(105, 35, chinaLabelPos, EARTH_R * 1.05);
+      const scr = helper.scr(chinaLabelPos);
       if (scr) helper.tag('china', '中国', scr.x, scr.y, { key: '#e04040', op: alpha, size: 0.85 });
     },
     pick(_r, state, engine: LabEngine3DBridge<ChinaworldState>) {

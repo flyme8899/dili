@@ -5,7 +5,7 @@
  * - `createWorldPanZoom`：用于全部区域/地形/微缩沙盘（Pattern B），支持轨道旋转、地面/屏幕平移、
  *   朝鼠标落点缩放、双指捏合、Safari 触控板手势、双击复位与阻尼惯性。
  */
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import type { World3DCameraSpec } from '@/contracts/scene3d';
 
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
@@ -145,6 +145,14 @@ export function createWorldPanZoom(options: WorldPanZoomOptions): WorldPanZoom {
   let pinchDist = 0;
   let pinchMid = { x: 0, y: 0 };
   let panGrab: { point: THREE.Vector3; target: THREE.Vector3 } | null = null;
+  const scratchOrigin = new THREE.Vector3();
+  const scratchDir = new THREE.Vector3();
+  const scratchUnproject = new THREE.Vector3();
+  const scratchHit = new THREE.Vector3();
+  const scratchDelta = new THREE.Vector3();
+  const scratchPanDelta = new THREE.Vector3();
+  const scratchRight = new THREE.Vector3();
+  const scratchUp = new THREE.Vector3();
   const listeners: Array<() => void> = [];
   const controller = new AbortController();
   if (options.signal) {
@@ -165,21 +173,20 @@ export function createWorldPanZoom(options: WorldPanZoomOptions): WorldPanZoom {
 
   const rayFromScreen = (clientX: number, clientY: number): { origin: THREE.Vector3; dir: THREE.Vector3 } => {
     const rect = canvas.getBoundingClientRect();
-    const ndc = {
-      x: ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
-      y: 1 - ((clientY - rect.top) / Math.max(1, rect.height)) * 2,
-    };
-    const origin = camera.position.clone();
-    const dir = camera.position.clone().set(ndc.x, ndc.y, 0.5).unproject(camera).sub(origin).normalize();
-    return { origin, dir };
+    const ndcX = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+    const ndcY = 1 - ((clientY - rect.top) / Math.max(1, rect.height)) * 2;
+    scratchOrigin.copy(camera.position);
+    scratchDir.copy(scratchUnproject.set(ndcX, ndcY, 0.5).unproject(camera)).sub(scratchOrigin).normalize();
+    return { origin: scratchOrigin, dir: scratchDir };
   };
 
   const groundPoint = (clientX: number, clientY: number): THREE.Vector3 | null => {
-    const { origin, dir } = rayFromScreen(clientX, clientY);
-    if (Math.abs(dir.y) < 1e-4) return null;
-    const t = (groundY - origin.y) / dir.y;
+    rayFromScreen(clientX, clientY);
+    if (Math.abs(scratchDir.y) < 1e-4) return null;
+    const t = (groundY - scratchOrigin.y) / scratchDir.y;
     if (t <= 0) return null;
-    return origin.addScaledVector(dir, t);
+    scratchHit.copy(scratchOrigin).addScaledVector(scratchDir, t);
+    return scratchHit;
   };
 
   const applyCamera = (): void => {
@@ -201,14 +208,15 @@ export function createWorldPanZoom(options: WorldPanZoomOptions): WorldPanZoom {
     const hit = groundPoint(clientX, clientY);
     goal.dist = next;
     if (hit) {
-      goal.target.copy(hit).addScaledVector(goal.target.clone().sub(hit), k);
+      scratchDelta.copy(goal.target).sub(hit);
+      goal.target.copy(hit).addScaledVector(scratchDelta, k);
     }
     dirty = true;
   };
 
   const startPan = (clientX: number, clientY: number): void => {
     const point = groundPoint(clientX, clientY);
-    panGrab = point ? { point, target: goal.target.clone() } : null;
+    panGrab = point ? { point: scratchHit.clone(), target: goal.target.clone() } : null;
   };
 
   const movePan = (clientX: number, clientY: number): void => {
@@ -216,15 +224,15 @@ export function createWorldPanZoom(options: WorldPanZoomOptions): WorldPanZoom {
     if (spec.panMode === 'screen') {
       const rect = canvas.getBoundingClientRect();
       const k = (2 * goal.dist * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, rect.height);
-      const right = camera.position.clone().setFromMatrixColumn(camera.matrixWorld, 0);
-      const up = camera.position.clone().setFromMatrixColumn(camera.matrixWorld, 1);
+      scratchRight.setFromMatrixColumn(camera.matrixWorld, 0);
+      scratchUp.setFromMatrixColumn(camera.matrixWorld, 1);
       const dx = clientX - dragStart.x;
       const dy = clientY - dragStart.y;
-      goal.target.copy(panGrab.target).addScaledVector(right, -dx * k).addScaledVector(up, dy * k);
+      goal.target.copy(panGrab.target).addScaledVector(scratchRight, -dx * k).addScaledVector(scratchUp, dy * k);
     } else {
       const point = groundPoint(clientX, clientY);
       if (!point) return;
-      goal.target.copy(panGrab.target).add(point.sub(panGrab.point));
+      goal.target.copy(panGrab.target).add(scratchPanDelta.copy(point).sub(panGrab.point));
     }
     dirty = true;
   };
@@ -383,9 +391,9 @@ export function createWorldPanZoom(options: WorldPanZoomOptions): WorldPanZoom {
       pose.az = step(pose.az, goal.az);
       pose.el = step(pose.el, goal.el);
       pose.dist = step(pose.dist, goal.dist);
-      const targetDelta = goal.target.clone().sub(pose.target);
-      if (targetDelta.lengthSq() > 1e-8) {
-        pose.target.addScaledVector(targetDelta, k);
+      scratchPanDelta.copy(goal.target).sub(pose.target);
+      if (scratchPanDelta.lengthSq() > 1e-8) {
+        pose.target.addScaledVector(scratchPanDelta, k);
         moved = true;
       }
       if (spec.pan) {

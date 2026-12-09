@@ -224,6 +224,11 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RiversStat
   applySandboxTheme(scene, themeDark, { sun, hemi });
   terrain.material.uniforms.uDark.value = themeDark ? 1 : 0;
   let boatTLocal = 0;
+  const boatLift = new THREE.Vector3(0, 0.08, 0);
+  const labelLift = new THREE.Vector3(0, 0.2, 0);
+  const boatTagLift = new THREE.Vector3(0, 0.25, 0);
+  const scrV = new THREE.Vector3();
+  const scrOff = new THREE.Vector3();
 
   return {
     scene,
@@ -275,7 +280,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RiversStat
       const curve = river === 'huanghe' ? hhCurve : cjCurve;
       const pos = curve.getPointAt(THREE.MathUtils.clamp(t, 0, 1));
       const tan = curve.getTangentAt(THREE.MathUtils.clamp(t, 0, 1));
-      boat.position.copy(pos).add(new THREE.Vector3(0, 0.08, 0));
+      boat.position.copy(pos).add(boatLift);
       boat.rotation.y = Math.atan2(tan.x, tan.z);
       boat.visible = !hanging;
 
@@ -300,8 +305,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RiversStat
           size: 0.9,
           op: alpha,
         });
-        const a = helper.scr(new THREE.Vector3(0, 1.1, 0));
-        const b = helper.scr(new THREE.Vector3(-2, 0.4, 1.35));
+        const a = helper.scr(scrV.set(0, 1.1, 0));
+        const b = helper.scr(scrV.set(-2, 0.4, 1.35));
         if (a) helper.tag('bed', '悬河河床', a.x, a.y, { key: '#c2a06a', op: alpha, size: 0.85 });
         if (b) helper.tag('kaifeng', '开封城房屋', b.x, b.y, { op: alpha * 0.9, size: 0.8 });
         helper.hand('silt', `含沙量示意 ${(numOf(state, 'siltLoad', 0.6) * 100).toFixed(0)}% · 束水攻沙`, helper.VW * 0.5, helper.VH * 0.93, {
@@ -324,10 +329,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RiversStat
         ['mouth-hh', '黄河口', hhPts[hhPts.length - 1]],
       ];
       for (const [id, text, p] of tags) {
-        const scr = helper.scr(p.clone().add(new THREE.Vector3(0, 0.2, 0)));
+        const scr = helper.scr(scrOff.copy(p).add(labelLift));
         if (scr) helper.tag(id, text, scr.x, scr.y, { op: alpha * 0.88, size: 0.78 });
       }
-      const bp = helper.scr(boat.position.clone().add(new THREE.Vector3(0, 0.25, 0)));
+      const bp = helper.scr(scrOff.copy(boat.position).add(boatTagLift));
       if (bp) helper.tag('boat', '小船', bp.x, bp.y, { key: '#c0392b', op: alpha, size: 0.85 });
     },
     pick(raycaster, state, engine: LabEngine3DBridge<RiversState>) {

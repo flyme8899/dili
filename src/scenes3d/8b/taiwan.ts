@@ -151,6 +151,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TaiwanStat
 
   let themeDark = isDarkTheme();
   let time = 0;
+  const scrV = new THREE.Vector3();
 
   const definition: ThemedWorld3DDefinition<TaiwanState> = {
     scene,
@@ -228,11 +229,11 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TaiwanStat
       });
       tagLonLat(helper, 'ys', '玉山 3952m', 120.95, 23.47, () => heightToY(3952), { size: 0.88, op: alpha, key: '#eef2f6' });
       const seaM = numOf(state, 'seaLevelM', 0);
-      const anchor = helper.scr(new THREE.Vector3(slicePlane.position.x, heightToY(1200), slicePlane.position.z));
+      const anchor = helper.scr(scrV.set(slicePlane.position.x, heightToY(1200), slicePlane.position.z));
       if (anchor) {
         helper.hand('slice', `东西剖切 ${Math.round(sx * 100)}%`, anchor.x, anchor.y, { color: '#8ab0ff', size: 0.85, op: alpha });
       }
-      const s = helper.scr(new THREE.Vector3(straitPos.x, waterLabelY(seaM), straitPos.z));
+      const s = helper.scr(scrV.set(straitPos.x, waterLabelY(seaM), straitPos.z));
       if (s) {
         helper.tag('sea', `海平面 ${seaM} m${seaM < -30 ? ' · 海峡成陆' : ''}`, s.x, s.y, {
           key: '#4a90b8',
@@ -242,7 +243,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TaiwanStat
       }
       const period = strOf(state, 'econPeriod', '');
       if (period) {
-        const p = helper.scr(new THREE.Vector3(yp.x, heightToY(2000), yp.z));
+        const p = helper.scr(scrV.set(yp.x, heightToY(2000), yp.z));
         if (p) helper.note('econ', p.x, p.y - 12, p.x, p.y - 36, `外向型经济 · ${period}`, { op: alpha * 0.9 });
       }
     },

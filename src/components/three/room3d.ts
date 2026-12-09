@@ -544,13 +544,15 @@ export interface StudioLights {
 
 /** 影棚 5 灯：天光 + 主光（投影）+ 冷补光 + 暖轮廓光 + 室内顶灯，外加动态相机补光 */
 export function addLights(scene: THREE.Scene): StudioLights {
+  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  const shadowSize = coarse ? 1024 : 2048;
   const hemi = new THREE.HemisphereLight(0xe8eff6, 0x4a3120, 0.5);
   scene.add(hemi);
   const key = new THREE.SpotLight(0xffe0b2, 3.5, 0, 0.6, 1, 0);
   key.position.set(-5.2, 7.6, 6.4);
   key.target.position.set(0.2, -0.7, -0.9);
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.set(shadowSize, shadowSize);
   key.shadow.radius = 7;
   key.shadow.blurSamples = 16;
   key.shadow.bias = -6e-4;

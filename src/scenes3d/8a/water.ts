@@ -236,6 +236,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<WaterState
   let lastFlow = 1;
   let pulseT = 0;
   let animMonth = 7;
+  const pathScratch = new THREE.Vector3();
+  const scrV = new THREE.Vector3();
 
   const definition: ThemedWorld3DDefinition<WaterState> = {
     scene,
@@ -307,7 +309,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<WaterState
         line === 'east' ? SNWD.east : line === 'west' ? SNWD.west : line === 'mid' || line === 'middle' ? SNWD.mid : SNWD.mid;
       for (let i = 0; i < droplets.length; i += 1) {
         const t = (pulseT * 0.12 + i / droplets.length) % 1;
-        droplets[i].position.copy(pointOnLonLatPath(activePath, t, terrain.sampleY, 0.18));
+        droplets[i].position.copy(pointOnLonLatPath(activePath, t, terrain.sampleY, 0.18, pathScratch));
         droplets[i].visible = line !== 'none';
       }
 
@@ -324,7 +326,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<WaterState
       const month = numOf(state, 'month', 7);
       const line = strOf(state, 'transferLine', 'all');
       const lineZh = line === 'east' ? '东线' : line === 'west' ? '西线' : line === 'mid' || line === 'middle' ? '中线' : '三线并输';
-      const anchor = helper.scr(new THREE.Vector3(0, 2.2, 0));
+      const anchor = helper.scr(scrV.set(0, 2.2, 0));
       if (anchor) {
         helper.hand('meta', `${month} 月径流 · 南水北调${lineZh}`, anchor.x, anchor.y, {
           color: '#2b67a3',

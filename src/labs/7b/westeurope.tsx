@@ -334,7 +334,7 @@ export default function WesteuropeLab() {
         onToggleThink={() => rt.setThinkOpen(!rt.thinkOpen)}
       >
         {rt.state.step === 0 ? (
-          <ControlSection title="经线剖面 sectionLon" note="与 3D 剖切联动">
+          <ControlSection title="经线剖面" note="与 3D 剖切联动">
             <TickSlider label="经度" min={-5} max={20} step={0.5} value={extra.sectionLon} unit={` · ${formatLon(extra.sectionLon)}`} onChange={(v) => rt.patch({ sectionLon: v })} />
             <TerrainProfile samples={westEuropeProfile(extra.sectionLon)} cut={0.55} />
             <PresetPills items={viewPillItems(VIEWS)} active={rt.state.view} onSelect={rt.setView} />
@@ -366,7 +366,7 @@ export default function WesteuropeLab() {
 
         {rt.state.step === 2 ? (
           <>
-            <ControlSection title="西风强度 westerlyStrength" note="0–150% · 与暖流/牧草联动">
+            <ControlSection title="西风强度" note="0–150% · 与暖流/牧草联动">
               <TickSlider label="西风" min={0} max={1.5} step={0.05} value={extra.westerlyStrength} unit="%" onChange={(v) => rt.patch({ westerlyStrength: v })} />
             </ControlSection>
             <PresetPills items={pillItems(AGRI_MODES)} active={extra.agriMode} onSelect={(k) => rt.patch({ agriMode: k })} />

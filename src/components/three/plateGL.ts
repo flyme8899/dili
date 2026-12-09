@@ -219,6 +219,8 @@ interface BuiltScene {
 
 const sceneCache = new Map<string, BuiltScene>();
 
+const isCoarsePointer = (): boolean => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
 function buildScene(model: PlateGLModelSpec): BuiltScene {
   const scene = new THREE.Scene();
   const disposables: Array<{ dispose: () => void }> = [];
@@ -230,7 +232,8 @@ function buildScene(model: PlateGLModelSpec): BuiltScene {
   const sunLight = new THREE.DirectionalLight(look.sunColor ?? '#fff4e0', look.sun ?? 2.4);
   sunLight.position.copy(sun).multiplyScalar(30);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
+  const shadowSize = isCoarsePointer() ? 1024 : 2048;
+  sunLight.shadow.mapSize.set(shadowSize, shadowSize);
   const span = look.shadowSpan ?? 18;
   sunLight.shadow.camera.left = -span;
   sunLight.shadow.camera.right = span;
@@ -378,7 +381,7 @@ function getScene(model: PlateGLModelSpec): BuiltScene | null {
   return built;
 }
 
-function renderToCanvas(model: PlateGLModelSpec, width: number, height: number, dpr: number, ink: boolean): {
+function renderToCanvas(model: PlateGLModelSpec, width: number, height: number, dprIn: number, ink: boolean): {
   canvas: HTMLCanvasElement;
   project: (worldPt: readonly [number, number, number]) => readonly [number, number, number];
   sunXY: readonly [number, number, number];
@@ -388,6 +391,7 @@ function renderToCanvas(model: PlateGLModelSpec, width: number, height: number, 
   const built = getScene(model);
   const target = getOffscreen();
   if (!built || !target) return null;
+  const dpr = Math.min(Math.max(dprIn, 1), 2);
   const { renderer, canvas } = target;
   const pixelWidth = Math.max(2, Math.round(width * dpr));
   const pixelHeight = Math.max(2, Math.round(height * dpr));

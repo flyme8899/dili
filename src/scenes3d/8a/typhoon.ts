@@ -331,6 +331,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TyphoonSta
 
   let themeDark = isDarkTheme();
   let time = 0;
+  const scrV = new THREE.Vector3();
+  const poseT = new THREE.Vector3();
 
   const setMode = (mode: string): void => {
     mapRoot.visible = mode === 'disasterMap' || mode === '';
@@ -355,16 +357,16 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TyphoonSta
     cam: { ...DEFAULT_CAM, dist: [8, 40] },
 
     poseKey(state) {
-      return `${resolveMode(state)}|${strOf(state, 'view', '')}|${numOf(state, 'typhoonProgress', 0.4).toFixed(2)}`;
+      return `${resolveMode(state)}|${strOf(state, 'view', '')}`;
     },
 
     pose(state, viewKey) {
       const mode = resolveMode(state, viewKey);
       if (mode === 'dujiangyan') {
-        return { target: new THREE.Vector3(11.5, 0.8, -1), az: -15, el: 40, dist: 8 };
+        return { target: poseT.set(11.5, 0.8, -1), az: -15, el: 40, dist: 8 };
       }
       if (mode === 'valleyTown') {
-        return { target: new THREE.Vector3(11.5, 0.9, 2.5), az: 25, el: 35, dist: 8.5 };
+        return { target: poseT.set(11.5, 0.9, 2.5), az: 25, el: 35, dist: 8.5 };
       }
       if (viewKey === 'coast') {
         return poseAt(119.5, 24.5, terrain.sampleY, { az: -45, el: 38, dist: 14 });
@@ -476,20 +478,20 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TyphoonSta
     labels(helper: World3DLabelHelper, state, alpha) {
       const mode = resolveMode(state);
       if (mode === 'dujiangyan') {
-        const p = helper.scr(new THREE.Vector3(11.5, 1.8, -1));
+        const p = helper.scr(scrV.set(11.5, 1.8, -1));
         if (p) helper.tag('djy', '都江堰 · 鱼嘴分水', p.x, p.y, { key: '#3a8ec0', size: 0.95, op: alpha });
-        const a = helper.scr(new THREE.Vector3(11.5, 0.9, -0.8));
+        const a = helper.scr(scrV.set(11.5, 0.9, -0.8));
         if (a) helper.hand('fs', '飞沙堰排沙 · 宝瓶口控流', a.x, a.y + 18, { color: '#8a7a68', size: 0.8, op: alpha });
-        const b = helper.scr(new THREE.Vector3(10.0, 0.7, -3.2));
+        const b = helper.scr(scrV.set(10.0, 0.7, -3.2));
         if (b) helper.tag('plain', '成都平原', b.x, b.y, { key: '#6f9a4a', size: 0.82, op: alpha });
         return;
       }
       if (mode === 'valleyTown') {
-        const p = helper.scr(new THREE.Vector3(11.5, 2.2, 2.5));
+        const p = helper.scr(scrV.set(11.5, 2.2, 2.5));
         if (p) helper.tag('vt', '山谷小镇 · 避险演练', p.x, p.y, { key: '#ffb84a', size: 0.95, op: alpha });
-        const h = helper.scr(new THREE.Vector3(13.1, 1.0, 3.3));
+        const h = helper.scr(scrV.set(13.1, 1.0, 3.3));
         if (h) helper.tag('high', '高地避险点', h.x, h.y, { key: '#8aaa6a', size: 0.85, op: alpha });
-        const l = helper.scr(new THREE.Vector3(11.5, 0.6, 3.7));
+        const l = helper.scr(scrV.set(11.5, 0.6, 3.7));
         if (l) helper.hand('low', '低洼聚落 · 泥石流通道', l.x, l.y, { color: '#8a4a28', size: 0.8, op: alpha });
         return;
       }
@@ -505,7 +507,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TyphoonSta
         tagLonLat(helper, 'qb', '南北地震带', 103, 33, terrain.sampleY, { key: '#ff6a3a', size: 0.82, op: alpha });
       }
       const level = progress < 0.35 ? '蓝色' : progress < 0.5 ? '黄色' : progress < 0.7 ? '橙色' : '红色';
-      const anchor = helper.scr(new THREE.Vector3(0, 2.5, 0));
+      const anchor = helper.scr(scrV.set(0, 2.5, 0));
       if (anchor) {
         helper.hand('warn', `台风预警 · ${level}`, anchor.x, anchor.y, {
           color: progress < 0.5 ? '#e0c040' : '#e05030',

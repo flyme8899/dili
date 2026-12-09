@@ -344,6 +344,8 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<HulineState
   applyTheme(themeDark);
 
   const tmpV = new THREE.Vector3();
+  const tmpCmp = new THREE.Vector3();
+  const poseT = new THREE.Vector3();
 
   return {
     scene,
@@ -355,7 +357,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<HulineState
     pose: (_state, view) => {
       const p = POSES[view] ?? POSES.overview;
       return {
-        target: new THREE.Vector3(...p.target),
+        target: poseT.set(p.target[0], p.target[1], p.target[2]),
         az: p.az,
         el: p.el,
         dist: p.dist,
@@ -464,8 +466,12 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<HulineState
         if (pa && pb) {
           const da = popDensity(pa.lon, pa.lat, year);
           const db = popDensity(pb.lon, pb.lat, year);
-          const sa = helper.scr(compareA.position.clone().setY(compareA.position.y + compareA.scale.y * 0.55));
-          const sb = helper.scr(compareB.position.clone().setY(compareB.position.y + compareB.scale.y * 0.55));
+          const sa = helper.scr(
+            tmpCmp.copy(compareA.position).setY(compareA.position.y + compareA.scale.y * 0.55),
+          );
+          const sb = helper.scr(
+            tmpV.copy(compareB.position).setY(compareB.position.y + compareB.scale.y * 0.55),
+          );
           if (sa) {
             helper.tag('cmp-a', `${pa.name} · ${Math.round(da)}人/km²`, sa.x, sa.y - 10, {
               key: '#d94a2a',

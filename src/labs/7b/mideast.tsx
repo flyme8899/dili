@@ -284,7 +284,7 @@ export default function MideastLab() {
       >
         {rt.state.step === 0 ? (
           <>
-            <ControlSection title="海峡焦点 straitFocus" note="与 3D 机位联动">
+            <ControlSection title="海峡焦点" note="与 3D 机位联动">
               <PresetPills
                 items={pillItems(MIDEAST_STRAITS.map((s) => [s.key, s.label] as const))}
                 active={extra.straitFocus}
@@ -302,7 +302,7 @@ export default function MideastLab() {
               active={extra.oilRoute}
               onSelect={(k) => rt.patch({ oilRoute: k })}
             />
-            <ControlSection title="油轮进度 tankerT" note="沿当前航线移动">
+            <ControlSection title="油轮航行进度" note="沿当前航线移动">
               <TickSlider label="油轮" min={0} max={1} step={0.02} value={extra.tankerT} unit="%" onChange={(v) => rt.patch({ tankerT: v })} />
             </ControlSection>
             <div className="r7b-panel">
@@ -323,7 +323,7 @@ export default function MideastLab() {
 
         {rt.state.step === 2 ? (
           <>
-            <ControlSection title="淡化输水 desalFlow" note="与 3D 滴灌绿洲联动">
+            <ControlSection title="淡化输水流量" note="与 3D 滴灌绿洲联动">
               <TickSlider label="滴灌流量" min={0} max={1} step={0.05} value={extra.desalFlow} unit="%" onChange={(v) => rt.patch({ desalFlow: v })} />
               <ToggleSwitch
                 checked={extra.showWaterStress}

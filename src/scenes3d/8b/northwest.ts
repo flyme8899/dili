@@ -194,6 +194,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NorthwestS
 
   let themeDark = isDarkTheme();
   let time = 0;
+  const scrV = new THREE.Vector3();
+  const vegCol = new THREE.Color();
 
   const setMode = (mode: NwMode): void => {
     const karez = mode === 'karez' || mode === 'karezCut';
@@ -215,9 +217,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NorthwestS
     poseKey(state) {
       const mode = resolveSceneMode(state, 'sceneMode', state.view, NW_MODES, 'nwMap');
       if (mode === 'nwMap') {
-        return `${mode}|${numOf(state, 'cloudLon', 115).toFixed(1)}|${strOf(state, 'agriRegion', 'hexi')}`;
+        const lonBand = Math.round(numOf(state, 'cloudLon', 115) / 5) * 5;
+        return `${mode}|${lonBand}|${strOf(state, 'agriRegion', 'hexi')}`;
       }
-      return `${mode}|${numOf(state, 'cloudLon', 115).toFixed(1)}`;
+      return mode;
     },
 
     pose(state, viewKey) {
@@ -266,7 +269,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NorthwestS
       for (const p of overlayVerts) {
         const baseLon = typeof p.userData.patchLon === 'number' ? p.userData.patchLon : cloudLon;
         const near = Math.abs(p.position.x - x) < 1.4;
-        (p.material as THREE.MeshStandardMaterial).color.copy(nwVegetationColor(near ? cloudLon : baseLon));
+        (p.material as THREE.MeshStandardMaterial).color.copy(nwVegetationColor(near ? cloudLon : baseLon, vegCol));
       }
 
       jiuquan.scale.y = 1 + Math.sin(time * 2) * 0.05;
@@ -287,9 +290,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NorthwestS
     labels(helper: World3DLabelHelper, state, alpha) {
       const mode = resolveSceneMode(state, 'sceneMode', state.view, NW_MODES, 'nwMap');
       if (mode === 'karez' || mode === 'karezCut') {
-        const p = helper.scr(new THREE.Vector3(11.4, 2.0, 1.2));
+        const p = helper.scr(scrV.set(11.4, 2.0, 1.2));
         if (p) helper.tag('kz', '坎儿井 · 暗渠防蒸发', p.x, p.y, { key: '#4ac0ff', size: 0.94, op: alpha });
-        const s = helper.scr(new THREE.Vector3(9.5, 0.85, 1.5));
+        const s = helper.scr(scrV.set(9.5, 0.85, 1.5));
         if (s) helper.hand('shaft', '竖井 → 暗渠 → 涝坝', s.x, s.y, { color: '#6a5a48', size: 0.82, op: alpha });
         return;
       }

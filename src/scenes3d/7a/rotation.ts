@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import type { BaseLab3DState, LabEngine3DBridge, Scene3DModule, World3DDefinition } from '@/contracts/scene3d';
 import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import { buildGlobeRig, buildRoom, clamp, lerp } from '@/components/three/room3d';
-import { createEarthTexture, DEG, lonLatToVec3 } from '@/components/three/globeUtils';
+import { canvasAspect, createEarthTexture, DEG, lonLatToVec3 } from '@/components/three/globeUtils';
 
 const V3 = THREE.Vector3;
 
@@ -405,7 +405,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       camPos.copy(position);
       const canvas = renderer.domElement;
       proxyCamera.fov = 30;
-      proxyCamera.aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
+      proxyCamera.aspect = canvasAspect(canvas);
       proxyCamera.position.copy(position);
       proxyCamera.lookAt(target);
       proxyCamera.updateProjectionMatrix();

@@ -233,6 +233,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IndustrySt
   let themeDark = isDarkTheme();
   let time = 0;
 
+  const scrV = new THREE.Vector3();
+
   const definition: ThemedWorld3DDefinition<IndustryState> = {
     scene,
     exposure: 0.9,
@@ -331,7 +333,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IndustrySt
             op: alpha * 0.9,
           }, 0.5);
         }
-        const anchor = helper.scr(new THREE.Vector3(0, 2.6, 0));
+        const anchor = helper.scr(scrV.set(0, 2.6, 0));
         if (anchor) {
           helper.hand('edw', '东数西算 · 八大算力枢纽', anchor.x, anchor.y, {
             color: '#5ec8ff',
@@ -341,7 +343,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IndustrySt
         }
       }
       const year = numOf(state, 'lowCarbonYear', 2020);
-      const p = helper.scr(new THREE.Vector3(-8, 2.0, -6));
+      const p = helper.scr(scrV.set(-8, 2.0, -6));
       if (p) helper.note('lc', p.x, p.y, p.x + 20, p.y - 28, `低碳转型 ${year}`, { key: '#7dffb0', op: alpha });
     },
 

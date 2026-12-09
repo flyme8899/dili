@@ -116,6 +116,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsSta
 
   let themeDark = isDarkTheme();
   let dividerLat = 34;
+  const patchCol = new THREE.Color();
+  const scrV = new THREE.Vector3();
 
   const definition: ThemedWorld3DDefinition<RegionsState> = {
     scene,
@@ -125,7 +127,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsSta
     cam: DEFAULT_CAM,
 
     poseKey(state) {
-      return `${strOf(state, 'view', 'china')}|${overlayOf(state)}|${dividerLatOf(state).toFixed(2)}|${numOf(state, 'quizStep', 0)}`;
+      return `${strOf(state, 'view', 'china')}|${overlayOf(state)}|${numOf(state, 'quizStep', 0)}`;
     },
 
     pose(state, viewKey) {
@@ -148,7 +150,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsSta
       const selected = strOf(state, 'selectedRegion', '');
 
       for (const p of patches) {
-        const col = regionColorFor(p.lon, p.lat, dividerLat, overlay);
+        const col = regionColorFor(p.lon, p.lat, dividerLat, overlay, patchCol);
         if (selected) {
           const r = geoRegionAt(p.lon, p.lat, dividerLat);
           const dim = r !== selected;
@@ -189,7 +191,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsSta
         rain: '降水量示意',
         temp: '1 月气温示意',
       };
-      const anchor = helper.scr(new THREE.Vector3(0, 2.4, 0));
+      const anchor = helper.scr(scrV.set(0, 2.4, 0));
       if (anchor) {
         helper.hand('mode', `${names[overlay]} · 秦岭—淮河 ${dividerLatOf(state).toFixed(1)}°N`, anchor.x, anchor.y, {
           color: '#e07830',
@@ -204,7 +206,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsSta
       }, 0.45);
       const qs = Math.max(0, Math.min(REGION_QUIZ.length - 1, Math.round(numOf(state, 'quizStep', 0))));
       const quiz = REGION_QUIZ[qs];
-      const quizAnchor = helper.scr(new THREE.Vector3(-6, 2.1, 4));
+      const quizAnchor = helper.scr(scrV.set(-6, 2.1, 4));
       if (quiz && quizAnchor) {
         helper.hand('quiz', `闯关 ${qs + 1}/${REGION_QUIZ.length} · ${quiz.q.slice(0, 18)}…`, quizAnchor.x, quizAnchor.y, {
           color: '#5a8a4a',

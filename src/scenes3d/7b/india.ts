@@ -60,6 +60,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<IndiaState>
 
   const clipPlane = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0);
   terrain.material.clippingPlanes = [clipPlane];
+  const wetCropColor = new THREE.Color('#2f8a48');
 
   // 季风粒子
   const WIND_N = 160;
@@ -178,11 +179,10 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<IndiaState>
       windPts.visible = month >= 5 && month <= 10;
 
       const stress = floodStress(month, strength);
-      const wetColor = new THREE.Color('#2f8a48');
       for (const m of cropMeshes) {
         const c = (m.material as THREE.MeshStandardMaterial);
         // 保留稻 / 麦底色（旧写法把所有作物都刷成同一个干—湿渐变色，稻麦分不出来）
-        c.color.copy(m.userData.base as THREE.Color).lerp(wetColor, stress * 0.45);
+        c.color.copy(m.userData.base as THREE.Color).lerp(wetCropColor, stress * 0.45);
       }
 
       const layer = strOf(state, 'cropLayer', 'both');

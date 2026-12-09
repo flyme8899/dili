@@ -70,8 +70,8 @@ export interface LabelLayer {
   esc: (value: string) => string;
   /** 判断矩形是否被 UI 遮挡 */
   underUi: (x0: number, y0: number, x1: number, y1: number) => boolean;
-  /** 每帧开始：fs 字号基准、vw 视口宽、center 场景中心 [x, y, 半径] */
-  begin: (fs: number, vw: number, center?: readonly [number, number, number]) => void;
+  /** 每帧开始：fs 字号基准、vw 视口宽、center 场景中心 [x, y, 半径]、可选 vh 避免读 layout */
+  begin: (fs: number, vw: number, center?: readonly [number, number, number], vh?: number) => void;
   /** 标记本帧仍在动画中（用于跳过重复渲染） */
   busy: () => void;
   /** 每帧结束：隐藏本帧未使用的节点，返回本帧是否仍在动画 */
@@ -108,9 +108,8 @@ const DEG = Math.PI / 180;
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
 
 export function createLabelLayer({ layer, svg }: { layer: HTMLElement; svg: SVGSVGElement }): LabelLayer {
-  const resolveWin = (): HTMLElement | null => layer.closest<HTMLElement>('.th-win');
-  const winInit = resolveWin();
-  let vw = winInit?.clientWidth || layer.clientWidth || (typeof innerWidth === 'number' ? innerWidth : 1280);
+  const winEl = layer.closest<HTMLElement>('.th-win');
+  let vw = winEl?.clientWidth || layer.clientWidth || (typeof innerWidth === 'number' ? innerWidth : 1280);
   const divs = new Map<string, PooledDiv>();
   const shapes = new Map<string, PooledShape>();
   const used = new Set<string>();
@@ -172,7 +171,7 @@ export function createLabelLayer({ layer, svg }: { layer: HTMLElement; svg: SVGS
   let center: readonly [number, number, number] = [0, 0, 1];
   let busyFlag = false;
   let fs = 16;
-  let vh = winInit?.clientHeight || layer.clientHeight || (typeof innerHeight === 'number' ? innerHeight : 720);
+  let vh = winEl?.clientHeight || layer.clientHeight || (typeof innerHeight === 'number' ? innerHeight : 720);
   const placed: Box[] = [];
   let uiBoxes: Box[] = [];
   let lastUiRefresh = -1e9;
@@ -191,7 +190,11 @@ export function createLabelLayer({ layer, svg }: { layer: HTMLElement; svg: SVGS
       return;
     }
     if (theater.classList.contains('idle')) return;
-    const host = resolveWin() ?? layer;
+    if (winEl) {
+      vw = winEl.clientWidth || vw;
+      vh = winEl.clientHeight || vh;
+    }
+    const host = winEl ?? layer;
     const base = host.getBoundingClientRect();
     const boxes: Box[] = [];
     for (const node of theater.querySelectorAll(UI_SELECTOR)) {
@@ -425,15 +428,14 @@ export function createLabelLayer({ layer, svg }: { layer: HTMLElement; svg: SVGS
     underUi(x0, y0, x1, y1) {
       return hits([x0, y0, x1, y1], uiBoxes);
     },
-    begin(nextFs, nextVw, nextCenter) {
+    begin(nextFs, nextVw, nextCenter, nextVh) {
       used.clear();
       placed.length = 0;
       busyFlag = false;
       fs = nextFs;
-      const win = resolveWin();
-      vw = win?.clientWidth || nextVw || layer.clientWidth || innerWidth;
+      vw = nextVw > 0 ? nextVw : layer.clientWidth || innerWidth;
+      vh = nextVh && nextVh > 0 ? nextVh : vh;
       if (nextCenter) center = nextCenter;
-      vh = win?.clientHeight || layer.clientHeight || innerHeight;
       refreshUi();
     },
     busy() {

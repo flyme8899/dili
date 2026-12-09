@@ -15,7 +15,7 @@ import land110m from 'world-atlas/land-110m.json';
 import type { BaseLab3DState, LabEngine3DBridge, World3DDefinition } from '@/contracts/scene3d';
 import { createWorldSceneModule, type ThemedWorld3DDefinition, type WorldHostContext } from '@/components/three/worldHost';
 import { canvas2d, clamp, lerp, rng, smooth } from '@/components/three/room3d';
-import { createEarthTexture, DEG } from '@/components/three/globeUtils';
+import { canvasAspect, createEarthTexture, DEG } from '@/components/three/globeUtils';
 
 const V3 = THREE.Vector3;
 
@@ -516,6 +516,11 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
     }
   };
 
+  let lastCurlProp: number | undefined;
+  let lastViewKey = '';
+  let lastViewSeq = -1;
+  let viewCurlWins = false;
+
   const world: ThemedWorld3DDefinition<BaseLab3DState> = {
     scene,
     exposure: 1,
@@ -532,9 +537,9 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
       const view = str(viewKey, 'overview');
       const target = new V3(0, 0, 0);
       // 平面地图宽 2π、高 π：按视口宽高比自适应相机距离，保证整张地图完整入镜
-      const aspect = renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight);
+      const aspect = canvasAspect(renderer.domElement);
       const tanHalf = Math.tan((34 * DEG) / 2);
-      const flatDist = Math.max(3.55 / (tanHalf * aspect), 1.9 / tanHalf);
+      const flatDist = clamp(Math.max(3.55 / (tanHalf * aspect), 1.9 / tanHalf), 3.2, 15);
       const sel = str(state.selectedContinent, '') || str(state.selectedOcean, '');
       const def = [...CONTINENTS, ...OCEANS].find((item) => item.key === sel);
       const focusAz = def && viewCurl(view) > 0.5 ? Math.atan2(Math.sin(def.center[0] * DEG), Math.cos(def.center[0] * DEG)) / DEG : null;
@@ -557,7 +562,20 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
     update(state, dt, elapsed) {
       const dark = isDark();
       const view = str(state.view, 'overview');
-      const target = typeof state.curlProgress === 'number' ? clamp(state.curlProgress, 0, 1) : viewCurl(view);
+      const curlProp = typeof state.curlProgress === 'number' ? clamp(state.curlProgress, 0, 1) : undefined;
+      if (view !== lastViewKey || state.viewSeq !== lastViewSeq) {
+        lastViewKey = view;
+        lastViewSeq = state.viewSeq;
+        viewCurlWins = true;
+      }
+      if (curlProp !== lastCurlProp) {
+        lastCurlProp = curlProp;
+        if (lastViewSeq >= 0 && view === 'overview') viewCurlWins = false;
+        else if (curlProp !== undefined && Math.abs(curlProp - viewCurl(view)) > 0.01 && lastViewKey === view) {
+          viewCurlWins = false;
+        }
+      }
+      const target = !viewCurlWins && curlProp !== undefined ? curlProp : viewCurl(view);
       curl = lerp(curl, target, 1 - Math.exp(-dt / 0.35));
       sharedU.uCurl.value = curl;
       // pop：把地形浮雕与选中大洲/大洋的抬升夸张化（立体凸起 ↔ 平铺地图）

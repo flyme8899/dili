@@ -144,6 +144,7 @@ const TEMP_STOPS: ReadonlyArray<readonly [number, string]> = [
   [28, '#ea7b2d'],
   [36, '#b3261e'],
 ];
+const tempLerpColor = new THREE.Color();
 function tempColor(temperature: number, out: THREE.Color): THREE.Color {
   if (temperature <= TEMP_STOPS[0][0]) return out.set(TEMP_STOPS[0][1]);
   for (let index = 1; index < TEMP_STOPS.length; index += 1) {
@@ -151,7 +152,7 @@ function tempColor(temperature: number, out: THREE.Color): THREE.Color {
     const [t0, c0] = TEMP_STOPS[index - 1];
     if (temperature <= t1) {
       const k = (temperature - t0) / (t1 - t0);
-      return out.set(c0).lerp(new THREE.Color(c1), k);
+      return out.set(c0).lerp(tempLerpColor.set(c1), k);
     }
   }
   return out.set(TEMP_STOPS[TEMP_STOPS.length - 1][1]);
@@ -602,6 +603,11 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
   const scratchColor = new THREE.Color();
   const snowColor = new THREE.Color(SNOW_COLOR);
   const bandColors = BANDS.map((band) => new THREE.Color(band.color));
+  const poseTargetOrigin = new THREE.Vector3();
+  const poseTargetSand = new THREE.Vector3(0, 1.6, 0);
+  const poseTargetMountain = new THREE.Vector3(0, 2.6, 0);
+  const labelPoint = new THREE.Vector3();
+  const axisY = new THREE.Vector3(0, 1, 0);
 
   /**
    * 视角按钮 → 场景模式的显式锁定。
@@ -644,19 +650,18 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       const hemi = strOf(state, 'hemi', 'N');
       const az = hemi === 'S' ? 110 : -154;
       const el = hemi === 'S' ? -18 : 18;
-      if (state.view === 'top') return { target: new THREE.Vector3(), az, el: hemi === 'S' ? -78 : 78, dist: 12 };
-      return { target: new THREE.Vector3(), az, el, dist: 12 };
+      poseTargetOrigin.set(0, 0, 0);
+      if (state.view === 'top') return { target: poseTargetOrigin, az, el: hemi === 'S' ? -78 : 78, dist: 12 };
+      return { target: poseTargetOrigin, az, el, dist: 12 };
     }
     if (mode === 'sandwater') {
-      const target = new THREE.Vector3(0, 1.6, 0);
-      if (state.view === 'top') return { target, az: 0, el: 78, dist: 20 };
-      if (state.view === 'tilt') return { target, az: 34, el: 24, dist: 20 };
-      return { target, az: 10, el: 18, dist: 19 };
+      if (state.view === 'top') return { target: poseTargetSand, az: 0, el: 78, dist: 20 };
+      if (state.view === 'tilt') return { target: poseTargetSand, az: 34, el: 24, dist: 20 };
+      return { target: poseTargetSand, az: 10, el: 18, dist: 19 };
     }
-    const target = new THREE.Vector3(0, 2.6, 0);
-    if (state.view === 'top') return { target, az: 0, el: 76, dist: 28 };
-    if (state.view === 'tilt') return { target, az: 42, el: 30, dist: 27 };
-    return { target, az: 24, el: 14, dist: 26 };
+    if (state.view === 'top') return { target: poseTargetMountain, az: 0, el: 76, dist: 28 };
+    if (state.view === 'tilt') return { target: poseTargetMountain, az: 42, el: 30, dist: 27 };
+    return { target: poseTargetMountain, az: 24, el: 14, dist: 26 };
   };
 
   const repaintTerrain = (snowline: number): void => {
@@ -854,13 +859,13 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
           tag('snowline', `雪线 ≈ ${Math.round(snowline)} 米（0°C）`, scratch, '#7fb3d5', 0.9);
         }
         const temperature = baseTemp - (LAPSE * climberMeters) / 100;
-        tag('climber', `登山者 海拔 ${Math.round(climberMeters)} 米 · ${temperature.toFixed(1)}°C`, new THREE.Vector3(climber.position.x, climber.position.y + 1.5, climber.position.z), '#b23a38', 0.9);
-        tag('thermo', `温度计 ${temperature.toFixed(1)}°C`, new THREE.Vector3(HALF + 1.5, 3.6, 1.2), '#c0392b');
-        tag('peak', '乞力马扎罗山（示意）', new THREE.Vector3(0, PEAK_Y + 0.6, 0), '#2f261e', 0.9);
+        tag('climber', `登山者 海拔 ${Math.round(climberMeters)} 米 · ${temperature.toFixed(1)}°C`, labelPoint.set(climber.position.x, climber.position.y + 1.5, climber.position.z), '#b23a38', 0.9);
+        tag('thermo', `温度计 ${temperature.toFixed(1)}°C`, labelPoint.set(HALF + 1.5, 3.6, 1.2), '#c0392b');
+        tag('peak', '乞力马扎罗山（示意）', labelPoint.set(0, PEAK_Y + 0.6, 0), '#2f261e', 0.9);
         return;
       }
       if (mode === 'globe') {
-        const center = helper.scr(new THREE.Vector3(0, 0, 0));
+        const center = helper.scr(labelPoint.set(0, 0, 0));
         const month = clamp(Math.round(numOf(state, 'month', 7)), 1, 12);
         for (const value of ISOTHERMS) {
           const pair = isothermLines.get(value);
@@ -868,7 +873,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
           const attribute = pair.north.geometry.attributes.position as THREE.BufferAttribute;
           const step = Math.round(((100 + 180) / 360) * ISO_STEPS);
           scratch.set(attribute.getX(step), attribute.getY(step), attribute.getZ(step));
-          scratch.applyAxisAngle(new THREE.Vector3(0, 1, 0), globe.rotation.y);
+          scratch.applyAxisAngle(axisY, globe.rotation.y);
           const projected = helper.scr(scratch);
           if (!projected) continue;
           if (center && projected.z > center.z) continue;
@@ -886,9 +891,9 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
         return;
       }
       const stepValue = clamp(Math.round(numOf(state, 'sandWaterStep', 0)), 0, SAND_WATER_STEPS.length - 1);
-      tag('sand', `沙 ${sandTemp.toFixed(1)}°C`, new THREE.Vector3(-2.7, 2.6, 0.4), '#c0392b', 0.9);
-      tag('water', `水 ${waterTemp.toFixed(1)}°C`, new THREE.Vector3(2.7, 2.6, 0.4), '#2b67a3', 0.9);
-      tag('lamp', SAND_WATER_STEPS[stepValue][0], new THREE.Vector3(0, 6.1, 0.3), '#c9771a', 0.9);
+      tag('sand', `沙 ${sandTemp.toFixed(1)}°C`, labelPoint.set(-2.7, 2.6, 0.4), '#c0392b', 0.9);
+      tag('water', `水 ${waterTemp.toFixed(1)}°C`, labelPoint.set(2.7, 2.6, 0.4), '#2b67a3', 0.9);
+      tag('lamp', SAND_WATER_STEPS[stepValue][0], labelPoint.set(0, 6.1, 0.3), '#c9771a', 0.9);
       helper.hand('sw-legend', '同样的日照：沙升温快、降温也快；水升温慢、降温慢', helper.VW * 0.5, helper.VH * 0.06, {
         color: '#2f261e',
         size: 0.84,
@@ -909,7 +914,8 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       if (mode === 'globe') {
         const hits = raycaster.intersectObject(globeMesh, false);
         if (!hits.length) return;
-        const point = hits[0].point.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -globe.rotation.y);
+        labelPoint.copy(hits[0].point).applyAxisAngle(axisY, -globe.rotation.y);
+        const point = labelPoint;
         const lon = Math.atan2(-point.z, point.x) / DEG;
         const lat = Math.asin(clamp(point.y / R, -1, 1)) / DEG;
         const month = clamp(Math.round(numOf(state, 'month', 7)), 1, 12);

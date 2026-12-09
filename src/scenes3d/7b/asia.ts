@@ -128,6 +128,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AsiaState> 
 
   let spin = 0;
   let globeRy = (-(95 + 90) * DEG);
+  const subLabelVec = new THREE.Vector3();
   const viewFocusLon: Record<string, number> = {
     asia: 95,
     ural: 60,
@@ -182,7 +183,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AsiaState> 
       });
       const sub = strOf(state, 'subregion', '');
       for (const r of SUBREGIONS) {
-        const p = lonLatToVec3(r.lon, r.lat, new THREE.Vector3(), 1.04);
+        const p = lonLatToVec3(r.lon, r.lat, subLabelVec, 1.04);
         globe.localToWorld(p);
         const scr = helper.scr(p);
         if (!scr) continue;

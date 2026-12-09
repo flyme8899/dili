@@ -243,7 +243,7 @@ export default function IndiaLab() {
         onToggleThink={() => rt.setThinkOpen(!rt.thinkOpen)}
       >
         {rt.state.step === 0 ? (
-          <ControlSection title="经线剖面 sectionLon" note="与 3D 剖切同步">
+          <ControlSection title="经线剖面" note="与 3D 剖切同步">
             <TickSlider label="经度" min={72} max={88} step={0.5} value={extra.sectionLon} unit={` · ${formatLon(extra.sectionLon)}`} onChange={(v) => rt.patch({ sectionLon: v })} />
             <TerrainProfile samples={profileForLon(extra.sectionLon)} cut={0.5} />
             <PresetPills items={viewPillItems(VIEWS)} active={rt.state.view} onSelect={rt.setView} />
@@ -272,7 +272,7 @@ export default function IndiaLab() {
 
         {rt.state.step === 2 ? (
           <>
-            <ControlSection title="季风月份" note="month">
+            <ControlSection title="季风月份" note="逐月降水与风向">
               <TickSlider label="月份" min={1} max={12} step={1} value={extra.month} unit={MONTHS[extra.month - 1]} onChange={(v) => rt.patch({ month: v })} />
             </ControlSection>
             <PresetPills
@@ -318,7 +318,7 @@ export default function IndiaLab() {
         ) : null}
 
         {rt.state.step === 3 ? (
-          <ControlSection title="世界时 hourUtc" note="班加罗尔接单窗口 0–14 UTC">
+          <ControlSection title="世界时（UTC）" note="班加罗尔接单窗口 0–14 UTC">
             <TickSlider label="UTC 小时" min={0} max={23} step={1} value={extra.hourUtc} unit=":00" onChange={(v) => rt.patch({ hourUtc: v })} />
             <ToggleSwitch checked={extra.hourUtc <= 14} onChange={() => rt.patch({ hourUtc: 6 })} label="外包高峰时段" hint="与 3D 弧线显示联动" />
           </ControlSection>

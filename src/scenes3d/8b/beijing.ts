@@ -127,6 +127,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<BeijingSta
 
   let themeDark = isDarkTheme();
   let axisT = 0;
+  const scrV = new THREE.Vector3();
+  const jmLon = 116.25;
+  const jmLat = 40.1;
+  const { x: jmX, z: jmZ } = lonLatToXZ(jmLon, jmLat);
   const resolveMode = (state: BeijingState, viewKey?: string): 'terrain' | 'oldCity' | 'axisWalk' => {
     const v = viewKey ?? strOf(state, 'view', '');
     if (v === 'oldCity' || v === 'axisWalk' || v === 'terrain') return v;
@@ -142,7 +146,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<BeijingSta
     cam: DEFAULT_CAM,
 
     poseKey(state) {
-      return `${resolveMode(state)}|${strOf(state, 'view', 'terrain')}|${numOf(state, 'axisProgress', 0).toFixed(3)}`;
+      const mode = resolveMode(state);
+      const landmark = mode === 'oldCity' || mode === 'axisWalk' ? strOf(state, 'selectedLandmark', '') : '';
+      return `${mode}|${strOf(state, 'view', 'terrain')}|${landmark}`;
     },
 
     pose(state, viewKey) {
@@ -188,18 +194,18 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<BeijingSta
       if (mode === 'oldCity' || mode === 'axisWalk') {
         const sel = strOf(state, 'selectedLandmark', '');
         const lm = AXIS_LANDMARKS.find((l) => l.key === sel) ?? AXIS_LANDMARKS[Math.min(AXIS_LANDMARKS.length - 1, Math.floor(axisT * AXIS_LANDMARKS.length))];
-        const p = helper.scr(new THREE.Vector3(5.5 + (lm ? 0 : 0), 1.2, -1 + walker.position.z));
+        const p = helper.scr(scrV.set(5.5, 1.2, -1 + walker.position.z));
         if (p && lm) {
           helper.tag('axis', `中轴线 · ${lm.name}`, p.x, p.y, { key: lm.color, size: 0.92, op: alpha });
         }
-        const note = helper.scr(new THREE.Vector3(7.5, 0.8, 2));
+        const note = helper.scr(scrV.set(7.5, 0.8, 2));
         if (note) helper.hand('tu', '凸字形旧城格局', note.x, note.y, { color: '#c89828', size: 0.82, op: alpha });
         return;
       }
       tagLonLat(helper, 'bj', '北京', 116.4, 39.9, terrain.sampleY, { key: '#c83838', size: 0.9, op: alpha });
       tagLonLat(helper, 'ym', '燕山', 116.5, 40.5, terrain.sampleY, { size: 0.78, op: alpha });
       tagLonLat(helper, 'th', '太行山', 115.2, 39.8, terrain.sampleY, { size: 0.78, op: alpha });
-      const wp = helper.scr(new THREE.Vector3(lonLatToXZ(116.25, 40.1).x, terrain.sampleY(116.25, 40.1) + 0.3, lonLatToXZ(116.25, 40.1).z));
+      const wp = helper.scr(scrV.set(jmX, terrain.sampleY(jmLon, jmLat) + 0.3, jmZ));
       if (wp) helper.hand('jm', '京密引水渠', wp.x, wp.y, { color: '#48a8d8', size: 0.8, op: alpha });
     },
 

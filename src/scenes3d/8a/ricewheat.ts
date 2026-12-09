@@ -269,6 +269,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RiceWheatS
     return m === 'greenhouse' || m === 'greenhouseInside' ? 'greenhouse' : 'chinaAgri';
   };
 
+  const scrV = new THREE.Vector3();
+  const poseT = new THREE.Vector3();
+
   const definition: ThemedWorld3DDefinition<RiceWheatState> = {
     scene,
     exposure: 0.96,
@@ -284,7 +287,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RiceWheatS
     pose(state, viewKey) {
       const mode = resolveMode(state, viewKey);
       if (mode === 'greenhouse') {
-        return { target: new THREE.Vector3(12, 1.1, 1.5), az: 20, el: 18, dist: 6.5 };
+        return { target: poseT.set(12, 1.1, 1.5), az: 20, el: 18, dist: 6.5 };
       }
       if (viewKey === 'chinaAgri') return chinaOverviewPose(terrain.sampleY);
       return poseAt(114, 33, terrain.sampleY, { az: -30, el: 48, dist: 18 });
@@ -349,7 +352,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RiceWheatS
       if (mode === 'greenhouse') {
         const temp = numOf(state, 'greenhouseTemp', 26);
         const light = numOf(state, 'greenhouseLight', 0.7);
-        const p = helper.scr(new THREE.Vector3(12, 2.6, 1.5));
+        const p = helper.scr(scrV.set(12, 2.6, 1.5));
         if (p) {
           helper.tag('gh', `智能温室 · ${temp.toFixed(0)}℃ · 光照 ${(light * 100).toFixed(0)}%`, p.x, p.y, {
             key: '#4c9a4a',
@@ -357,7 +360,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RiceWheatS
             op: alpha,
           });
         }
-        const note = helper.scr(new THREE.Vector3(14.2, 1.2, 2.9));
+        const note = helper.scr(scrV.set(14.2, 1.2, 2.9));
         if (note) helper.hand('sensor', '温湿光 / CO₂ 传感器', note.x, note.y, { color: '#4ac8ff', size: 0.8, op: alpha });
         return;
       }
@@ -371,7 +374,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RiceWheatS
         });
       }
       const month = numOf(state, 'month', 6);
-      const anchor = helper.scr(new THREE.Vector3(0, 2.3, 0));
+      const anchor = helper.scr(scrV.set(0, 2.3, 0));
       if (anchor) {
         helper.hand('cal', `${month} 月农事 · 南稻北麦`, anchor.x, anchor.y, { color: '#5a7a3a', size: 0.88, op: alpha });
       }

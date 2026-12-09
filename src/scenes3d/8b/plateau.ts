@@ -163,6 +163,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<PlateauSta
 
   let themeDark = isDarkTheme();
   let railT = 0;
+  const railPathPos = new THREE.Vector3();
   const resolveMode = (state: PlateauState, viewKey?: string): 'plateauMap' | 'lhasaDay' | 'villageSolar' => {
     const v = viewKey ?? strOf(state, 'view', '');
     if (v === 'lhasaDay' || v === 'villageSolar' || v === 'plateauMap') return v;
@@ -203,8 +204,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<PlateauSta
       let rp = numOf(state, 'railProgress', railT);
       if (state.play) rp = (rp + dt * 0.05) % 1;
       railT = rp;
-      const tpos = pointOnLonLatPath(RAIL_PATH, rp, terrain.sampleY, 0.14);
-      train.position.copy(tpos);
+      pointOnLonLatPath(RAIL_PATH, rp, terrain.sampleY, 0.14, railPathPos);
+      train.position.copy(railPathPos);
       train.rotation.y = elapsed * 0.5;
 
       const hour = numOf(state, 'hourOfDay', 12);

@@ -215,6 +215,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MonsoonSta
     }
   };
 
+  const scrV = new THREE.Vector3();
+
   return {
     scene,
     exposure: 0.92,
@@ -278,17 +280,17 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MonsoonSta
         { color: season === 'winter' ? '#4a7db8' : '#2b8f6e', size: 0.88, op: alpha },
       );
       if (boolOf(state, 'showIsohyets', true)) {
-        const a = helper.scr(new THREE.Vector3(lonToX(112), 0.6, latToZ(34)));
-        const b = helper.scr(new THREE.Vector3(lonToX(108), 0.5, latToZ(40)));
+        const a = helper.scr(scrV.set(lonToX(112), 0.6, latToZ(34)));
+        const b = helper.scr(scrV.set(lonToX(108), 0.5, latToZ(40)));
         if (a) helper.tag('iso800', '800mm', a.x, a.y, { key: '#2b67a3', op: alpha, size: 0.8 });
         if (b) helper.tag('iso400', '400mm', b.x, b.y, { key: '#c07828', op: alpha, size: 0.8 });
       }
-      const plateau = helper.scr(new THREE.Vector3(lonToX(90), elevToY(4200) + 0.4, latToZ(33)));
+      const plateau = helper.scr(scrV.set(lonToX(90), elevToY(4200) + 0.4, latToZ(33)));
       if (plateau) helper.tag('tp', '青藏高原屏障', plateau.x, plateau.y, { op: alpha * 0.9, size: 0.82 });
       for (const city of ['gz', 'wh', 'bj'] as const) {
         const c = CHINA_LABELS.find((x) => x.id === city);
         if (!c) continue;
-        const scr = helper.scr(new THREE.Vector3(lonToX(c.lon), elevToY(chinaElevM(c.lon, c.lat)) + 0.2, latToZ(c.lat)));
+        const scr = helper.scr(scrV.set(lonToX(c.lon), elevToY(chinaElevM(c.lon, c.lat)) + 0.2, latToZ(c.lat)));
         if (scr) helper.tag(`m-${c.id}`, c.name, scr.x, scr.y, { op: alpha * 0.85, size: 0.78 });
       }
       const year = numOf(state, 'rainYear', 0);

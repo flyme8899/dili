@@ -692,6 +692,8 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
   board.add(frameA, frameB);
   markDevice(board, 'board', '天气符号牌');
 
+  station.add(screen, gauge, mast, board);
+
   // 云、太阳、雾团
   const cloudMaterial = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1 });
   const clouds: THREE.Group[] = [];
@@ -884,6 +886,12 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
   const groundBase = new THREE.Color('#7fa15a');
   const groundWet = new THREE.Color('#5d7c47');
   const groundSnow = new THREE.Color('#eef3f6');
+  const poseGlobe = new THREE.Vector3(0, 0, 0);
+  const poseWind = new THREE.Vector3(2.6, 2.4, -0.6);
+  const poseTop = new THREE.Vector3(0, 1, 0);
+  const poseTilt = new THREE.Vector3(0, 1.6, 0);
+  const poseStation = new THREE.Vector3(0, 1.8, 0);
+  const labelCenter = new THREE.Vector3();
 
   const modeOf = (state: WeatherState): 'station' | 'satGlobe' => {
     const explicit = strOf(state, 'sceneMode', '');
@@ -903,15 +911,14 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
   const poseFor = (state: WeatherState): { target: THREE.Vector3; az: number; el: number; dist: number } => {
     const mode = modeOf(state);
     if (mode === 'satGlobe') {
-      const target = new THREE.Vector3(0, 0, 0);
-      if (state.view === 'top') return { target, az: -154, el: 78, dist: 12 };
-      if (state.view === 'tilt') return { target, az: -120, el: 34, dist: 12.5 };
-      return { target, az: -154, el: 20, dist: 12 };
+      if (state.view === 'top') return { target: poseGlobe, az: -154, el: 78, dist: 12 };
+      if (state.view === 'tilt') return { target: poseGlobe, az: -120, el: 34, dist: 12.5 };
+      return { target: poseGlobe, az: -154, el: 20, dist: 12 };
     }
-    if (state.view === 'wind') return { target: new THREE.Vector3(2.6, 2.4, -0.6), az: -34, el: 12, dist: 15 };
-    if (state.view === 'top') return { target: new THREE.Vector3(0, 1, 0), az: 0, el: 80, dist: 26 };
-    if (state.view === 'tilt') return { target: new THREE.Vector3(0, 1.6, 0), az: 34, el: 26, dist: 24 };
-    return { target: new THREE.Vector3(0, 1.8, 0), az: 16, el: 16, dist: 23 };
+    if (state.view === 'wind') return { target: poseWind, az: -34, el: 12, dist: 15 };
+    if (state.view === 'top') return { target: poseTop, az: 0, el: 80, dist: 26 };
+    if (state.view === 'tilt') return { target: poseTilt, az: 34, el: 26, dist: 24 };
+    return { target: poseStation, az: 16, el: 16, dist: 23 };
   };
 
   const definition: World3DDefinition<WeatherState> = {
@@ -1154,7 +1161,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
     labels(helper: World3DLabelHelper, state: WeatherState, alpha: number) {
       const mode = modeOf(state);
       if (mode === 'satGlobe') {
-        const center = helper.scr(new THREE.Vector3(0, 0, 0));
+        const center = helper.scr(labelCenter.set(0, 0, 0));
         for (const node of cityNodes) {
           scratch.copy(node.anchor).applyAxisAngle(up, globe.rotation.y);
           const projected = helper.scr(scratch);
@@ -1180,7 +1187,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       const dirs = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'];
       const windName = dirs[Math.round((((windDir % 360) + 360) % 360) / 45) % 8];
       const at = (id: string, text: string, x: number, y: number, z: number, key: string): void => {
-        const projected = helper.scr(new THREE.Vector3(x, y, z));
+        const projected = helper.scr(labelCenter.set(x, y, z));
         if (!projected) return;
         helper.tag(id, text, projected.x, projected.y, { key, op: alpha, size: 0.84 });
       };

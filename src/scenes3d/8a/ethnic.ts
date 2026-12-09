@@ -466,6 +466,11 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<EthnicStat
   };
   applyTheme(themeDark);
 
+  const scrV = new THREE.Vector3();
+  const scrOff = new THREE.Vector3();
+  const labelLift = new THREE.Vector3(0, 0.85, 0);
+  const poseT = new THREE.Vector3();
+
   return {
     scene,
     exposure: 1.0,
@@ -480,15 +485,15 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<EthnicStat
     pose(state, viewKey) {
       const mode = modeOf(state);
       if (mode === 'house' || viewKey === 'house') {
-        return { target: new THREE.Vector3(0, 0.55, 0), az: 35, el: 22, dist: 5.2 };
+        return { target: poseT.set(0, 0.55, 0), az: 35, el: 22, dist: 5.2 };
       }
       const selectedKey = str<string>(state.selectedEthnic, '');
       const selected = ETHNICS.find((e) => e.key === selectedKey) ?? (viewKey === 'focus' ? ETHNICS[0] : undefined);
       if (selected && (viewKey === 'focus' || viewKey === selected.key || (viewKey !== 'map' && selectedKey === selected.key))) {
         const p = ethnicSandPos(selected.lon, selected.lat);
-        return { target: p.clone().setY(p.y + 0.2), az: -40, el: 42, dist: 9 };
+        return { target: poseT.copy(p).setY(p.y + 0.2), az: -40, el: 42, dist: 9 };
       }
-      return { target: new THREE.Vector3(0, 0.4, 0), az: -35, el: 52, dist: 28 };
+      return { target: poseT.set(0, 0.4, 0), az: -35, el: 52, dist: 28 };
     },
 
     update(state, dt, elapsed) {
@@ -526,7 +531,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<EthnicStat
       if (mode === 'house') {
         const key = houseKeyOf(state);
         const meta = houseMeta(key);
-        const p = helper.scr(new THREE.Vector3(0, 1.7, 0));
+        const p = helper.scr(scrV.set(0, 1.7, 0));
         if (p) {
           helper.tag('house-name', `${meta.name} · ${meta.ethnic}`, p.x, p.y, {
             key: '#2b67a3',
@@ -552,8 +557,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<EthnicStat
 
       const selected = str<string>(state.selectedEthnic, '');
       for (const entry of entries) {
-        const world = entry.root.position.clone().add(new THREE.Vector3(0, 0.85, 0));
-        const scr = helper.scr(world);
+        const scr = helper.scr(scrOff.copy(entry.root.position).add(labelLift));
         if (!scr) continue;
         const active = entry.ethnic.key === selected;
         helper.tag(`e-${entry.ethnic.key}`, entry.ethnic.name, scr.x, scr.y, {

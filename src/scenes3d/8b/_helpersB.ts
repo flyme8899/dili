@@ -54,12 +54,15 @@ export function nwRainMm(lon: number): number {
   return lerp(45, 520, t);
 }
 
-export function nwVegetationColor(lon: number): THREE.Color {
+const _nwVegColor = new THREE.Color();
+
+export function nwVegetationColor(lon: number, out?: THREE.Color): THREE.Color {
+  const c = out ?? _nwVegColor;
   const rain = nwRainMm(lon);
-  if (rain >= 380) return new THREE.Color('#4f8a42');
-  if (rain >= 220) return new THREE.Color('#8aaa52');
-  if (rain >= 110) return new THREE.Color('#c4b068');
-  return new THREE.Color('#d8bc8a');
+  if (rain >= 380) return c.set('#4f8a42');
+  if (rain >= 220) return c.set('#8aaa52');
+  if (rain >= 110) return c.set('#c4b068');
+  return c.set('#d8bc8a');
 }
 
 /** 都江堰微缩沙盘（鱼嘴 / 飞沙堰 / 宝瓶口 + 粒子分水） */

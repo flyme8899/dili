@@ -184,6 +184,8 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<UsfarmState
   field.add(barn);
 
   let themeDark = isDarkTheme();
+  const labelVec = new THREE.Vector3();
+  const globeLabelVec = new THREE.Vector3();
   let spin = 0;
   let earthSpin = 0;
   const resolveMode = (state: UsfarmState, viewKey?: string): 'earth' | 'usa' | 'farm' => {
@@ -257,12 +259,13 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<UsfarmState
     labels(helper: World3DLabelHelper, state, alpha) {
       const mode = resolveMode(state);
       if (mode === 'farm') {
-        const p = helper.scr(new THREE.Vector3(9, 1.6, 0.5));
+        const p = helper.scr(labelVec.set(9, 1.6, 0.5));
         if (p) helper.tag('cf', `玉米带 · ${Math.round(numOf(state, 'month', 7))} 月`, p.x, p.y, { key: '#e8c838', op: alpha });
         return;
       }
       if (mode === 'earth') {
-        const v = lonLatToVec3(-95, 38, new THREE.Vector3(), EARTH_R * 1.05);
+        lonLatToVec3(-95, 38, globeLabelVec, EARTH_R * 1.05);
+        const v = globeLabelVec;
         globe.earth.localToWorld(v);
         const p = helper.scr(v);
         if (p) helper.tag('us', '美国本土', p.x, p.y, { key: '#60a878', size: 0.85, op: alpha });

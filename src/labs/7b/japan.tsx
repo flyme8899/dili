@@ -267,7 +267,7 @@ export default function JapanLab() {
       onToggleThink={() => rt.setThinkOpen(!rt.thinkOpen)}
     >
       {rt.state.step === 0 || rt.state.step === 1 ? (
-        <ControlSection title="本州剖面纬度" note="拖动或点地图；与 3D sectionLat 同步">
+        <ControlSection title="本州剖面纬度" note="拖动或点地图；与 3D 剖面纬度同步">
           <TickSlider
             label="剖面纬度"
             min={33}
@@ -287,7 +287,7 @@ export default function JapanLab() {
 
       {rt.state.step === 1 ? (
         <>
-          <ControlSection title="俯冲带剖面显现" note="subductProgress · 3D 板块动画">
+          <ControlSection title="俯冲带剖面显现" note="俯冲进度 · 3D 板块动画">
             <TickSlider
               label="俯冲显现"
               min={0}
@@ -337,7 +337,7 @@ export default function JapanLab() {
 
       {rt.state.step === 3 ? (
         <>
-          <ControlSection title="进口资源类型" note="resourceType">
+          <ControlSection title="进口资源类型" note="原油 / 煤炭等">
             <PresetPills
               items={pillItems(JAPAN_RESOURCES.map((r) => [r.key, r.label] as const))}
               active={extra.resourceType}

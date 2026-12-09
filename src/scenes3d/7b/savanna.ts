@@ -156,6 +156,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
   field.add(waterHole);
 
   let themeDark = isDarkTheme();
+  const labelVec = new THREE.Vector3();
   let migrateT = 0.35;
   let playPhase = 0;
   const resolveMode = (state: SavannaState, viewKey?: string): 'africa' | 'serengeti' => {
@@ -236,7 +237,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
     labels(helper: World3DLabelHelper, state, alpha) {
       const mode = resolveMode(state);
       if (mode === 'serengeti') {
-        const p = helper.scr(new THREE.Vector3(9, 1.6, -1));
+        const p = helper.scr(labelVec.set(9, 1.6, -1));
         if (p) {
           helper.tag(
             'sg',

@@ -71,7 +71,6 @@ function meltFactor(month: number): number {
 }
 
 function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<TarimState> {
-  host.renderer.localClippingEnabled = true;
   const scene = new THREE.Scene();
   const lights = addWorldLights(scene, '#ffd8a8');
 
@@ -211,6 +210,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<TarimState>
 
   let themeDark = isDarkTheme();
   let flowT = 0;
+  const flowPathPos = new THREE.Vector3();
   const resolveMode = (state: TarimState, viewKey?: string): 'basin' | 'desertRoad' | 'pipeline' => {
     const v = viewKey ?? strOf(state, 'view', '');
     if (v === 'basin' || v === 'desertRoad' || v === 'pipeline') return v;
@@ -253,9 +253,10 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<TarimState>
       basinRoot.visible = mode === 'basin';
       roadRoot.visible = mode === 'desertRoad';
       pipeRoot.visible = mode === 'pipeline';
+      host.renderer.localClippingEnabled = mode === 'basin';
 
       const sectionLon = numOf(state, 'sectionLon', 84);
-      applyClip(sectionLon);
+      if (mode === 'basin') applyClip(sectionLon);
 
       const month = numOf(state, 'month', 7);
       const mf = meltFactor(month);
@@ -284,8 +285,8 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<TarimState>
 
       if (state.play || mode === 'pipeline') flowT = (flowT + dt * 0.12) % 1;
       const activePath = gasLine === '2' ? GAS_LINE2 : GAS_LINE1;
-      const fp = pointOnLonLatPath(activePath, flowT, terrainPipe.sampleY, 0.15);
-      flowDot.position.copy(fp);
+      pointOnLonLatPath(activePath, flowT, terrainPipe.sampleY, 0.15, flowPathPos);
+      flowDot.position.copy(flowPathPos);
       flowDot.visible = mode === 'pipeline';
 
       duneGroup.rotation.y = Math.sin(elapsed * 0.15) * 0.02;

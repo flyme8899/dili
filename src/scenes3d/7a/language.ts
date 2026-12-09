@@ -329,7 +329,8 @@ const factory = (host: WorldHostContext): World3DDefinition<LanguageState> => {
   const key = new THREE.DirectionalLight('#ffe2b0', 2.8);
   key.position.set(-3.5, 7, 6.5);
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
+  const shadowSize = host.coarse ? 1024 : 2048;
+  key.shadow.mapSize.set(shadowSize, shadowSize);
   key.shadow.camera.near = 1;
   key.shadow.camera.far = 30;
   key.shadow.camera.left = -7;

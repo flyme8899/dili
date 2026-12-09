@@ -170,6 +170,14 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<HkmacaoSta
   let themeDark = isDarkTheme();
   let time = 0;
 
+  const scrV = new THREE.Vector3();
+
+  const drivePoseBand = (t: number): number => {
+    if (t < 0.3) return 0;
+    if (t < 0.85) return 1;
+    return 2;
+  };
+
   const setMode = (mode: HkMode): void => {
     pearlRoot.visible = mode === 'pearlRiver' || mode === 'bridgeTunnel';
     harborRoot.visible = mode === 'victoriaHarbor';
@@ -186,7 +194,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<HkmacaoSta
 
     poseKey(state) {
       const mode = resolveSceneMode(state, 'sceneMode', state.view, HK_MODES, 'pearlRiver');
-      return `${mode}|${state.view}|${numOf(state, 'driveProgress', 0).toFixed(2)}`;
+      const band = mode === 'pearlRiver' ? drivePoseBand(numOf(state, 'driveProgress', 0)) : 0;
+      return `${mode}|${state.view}|${band}`;
     },
 
     pose(state, viewKey) {
@@ -239,14 +248,14 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<HkmacaoSta
     labels(helper: World3DLabelHelper, state, alpha) {
       const mode = resolveSceneMode(state, 'sceneMode', state.view, HK_MODES, 'pearlRiver');
       if (mode === 'victoriaHarbor') {
-        const p = helper.scr(new THREE.Vector3(11.2, 2.0, 2.4));
+        const p = helper.scr(scrV.set(11.2, 2.0, 2.4));
         if (p) helper.tag('vh', '维多利亚港 · 上天入海', p.x, p.y, { key: '#5a8aaa', size: 0.94, op: alpha });
-        const h = helper.scr(new THREE.Vector3(9.3, 1.4, 1.6));
+        const h = helper.scr(scrV.set(9.3, 1.4, 1.6));
         if (h) helper.tag('peak', '太平山郊野公园', h.x, h.y, { key: '#4a7a42', size: 0.82, op: alpha });
         return;
       }
       if (mode === 'bridgeTunnel' || pearlRoot.visible) {
-        const a = helper.scr(new THREE.Vector3(11.5, 1.2, -0.5));
+        const a = helper.scr(scrV.set(11.5, 1.2, -0.5));
         if (a) {
           helper.tag(
             'hzmb',

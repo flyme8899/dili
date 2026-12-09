@@ -432,6 +432,8 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<StepsState>
   let lastPos = 36;
   let clipEnabled = false;
   let wallMid = new THREE.Vector3(0, 1.2, 0);
+  const scrV = new THREE.Vector3();
+  const scrOff = new THREE.Vector3();
 
   const applyTheme = (dark: boolean): void => {
     themeDark = dark;
@@ -581,7 +583,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<StepsState>
 
       for (const tier of TIER_LABELS) {
         const [x, z] = lonLatToSand(tier.lon, tier.lat);
-        const scr = helper.scr(new THREE.Vector3(x, sampleY(tier.lon, tier.lat) + 0.55, z));
+        const scr = helper.scr(scrV.set(x, sampleY(tier.lon, tier.lat) + 0.55, z));
         if (!scr) continue;
         helper.tag(`tier-${tier.id}`, tier.text, scr.x, scr.y, {
           key: tier.color,
@@ -593,7 +595,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<StepsState>
       if (stairsGroup.visible) {
         for (const entry of rangeEntries) {
           if (!entry.root.visible) continue;
-          const scr = helper.scr(entry.root.position.clone().add(new THREE.Vector3(0, 0.45, 0)));
+          const scr = helper.scr(scrOff.copy(entry.root.position).add(scrV.set(0, 0.45, 0)));
           if (!scr) continue;
           helper.tag(`rng-${entry.name}`, entry.name, scr.x, scr.y, {
             key: entry.group === 'first' ? '#9b59b6' : '#d4a24c',
@@ -605,7 +607,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<StepsState>
 
       if (hydroGroup.visible) {
         for (const entry of hydroEntries) {
-          const scr = helper.scr(entry.root.position.clone().add(new THREE.Vector3(0, 0.5, 0)));
+          const scr = helper.scr(scrOff.copy(entry.root.position).add(scrV.set(0, 0.5, 0)));
           if (!scr) continue;
           helper.note(
             `hydro-${entry.site.id}`,
@@ -623,7 +625,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<StepsState>
         const axis = axisOf(state);
         const pos = posOf(state);
         const label = axis === 'lat' ? `${pos.toFixed(0)}°N 剖面` : `${pos.toFixed(0)}°E 剖面`;
-        const scr = helper.scr(wallMid.clone().add(new THREE.Vector3(0, 1.2, 0)));
+        const scr = helper.scr(scrOff.copy(wallMid).add(scrV.set(0, 1.2, 0)));
         if (scr) {
           helper.tag('slice-lab', label, scr.x, scr.y, { key: '#2b67a3', size: 0.82, op: alpha });
         }

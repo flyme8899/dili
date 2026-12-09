@@ -127,6 +127,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<Asiarivers
   }
 
   let themeDark = isDarkTheme();
+  const labelVec = new THREE.Vector3();
 
   return {
     scene,
@@ -225,7 +226,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<Asiarivers
           op: alpha,
         });
       }
-      const tibet = helper.scr(new THREE.Vector3(lonToX(88), elevToY(4500) + 0.3, latToZ(32)));
+      const tibet = helper.scr(labelVec.set(lonToX(88), elevToY(4500) + 0.3, latToZ(32)));
       if (tibet) helper.tag('tp', '青藏高原', tibet.x, tibet.y, { op: alpha, size: 0.82 });
     },
     pick(raycaster, state, engine: LabEngine3DBridge<AsiariversState>) {
