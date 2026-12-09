@@ -1507,10 +1507,10 @@
     min-height: 58px;
   }
   .lab-crumb span {
-    font-size: 8px;
+    font-size: 10px;
   }
   .lab-crumb b {
-    font-size: 11.5px;
+    font-size: 13px;
   }
   .stage {
     padding: 14px 14px 0;
@@ -1553,7 +1553,7 @@
   }
   .takeout span,
   .zoom-btn {
-    font-size: 8.5px;
+    font-size: 11px;
   }
   .n-body {
     padding-left: 16px;
@@ -1571,9 +1571,26 @@
   }
   .tabs button {
     max-width: 190px;
+    font-size: 11px;
+  }
+  .pills button {
+    font-size: 11px;
+    padding: 5px 10px;
+  }
+  .ts-head {
+    font-size: 11px;
+  }
+  .ts-head b {
+    font-size: 12px;
+  }
+  .tg-copy b {
+    font-size: 12px;
+  }
+  .tg-copy small {
+    font-size: 10px;
   }
   .lab-foot {
-    font-size: 8px;
+    font-size: 10px;
   }
   .mz {
     padding: 12px 10px calc(12px + var(--safe-bottom));
@@ -1585,7 +1602,7 @@
 
 @media (max-width: 420px) {
   .lab-back {
-    font-size: 9px;
+    font-size: 11px;
   }
   .n-readouts {
     grid-template-columns: 1fr 1fr;

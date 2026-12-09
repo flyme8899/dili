@@ -142,7 +142,7 @@ export default function RainforestLab() {
     <StageShell>
       {state.step === 0 ? (
         <MapWrap legend={<MapLegend items={LEGENDS[0]} />}>
-          <RegionMap bounds={BRAZIL_BOUNDS} landPath={landPath} height={480}>
+          <RegionMap bounds={BRAZIL_BOUNDS} landPath={landPath}>
             {({ proj }) => (
               <>
                 <text x={proj.x(-55)} y={proj.y(2)} fontSize="14" fill="#2f261e" fontWeight="600">
@@ -280,7 +280,10 @@ export default function RainforestLab() {
               max={4.5}
               step={0.1}
               unit="m"
-              onChange={(v) => patch({ canopyHeight: v, sceneMode: 'canopy' })}
+              onChange={(v) => {
+                patch({ canopyHeight: v, sceneMode: 'canopy' });
+                if (state.view !== 'canopy') setView('canopy');
+              }}
             />
             <TickSlider
               label="毁林年份"
@@ -289,7 +292,10 @@ export default function RainforestLab() {
               max={2025}
               step={1}
               unit="年"
-              onChange={(v) => patch({ deforestYear: v, sceneMode: 'brazil' })}
+              onChange={(v) => {
+                patch({ deforestYear: v, sceneMode: 'brazil' });
+                if (state.view !== 'brazil') setView('brazil');
+              }}
             />
           </>
         ) : null}

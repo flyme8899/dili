@@ -272,12 +272,15 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<ResourcesS
       }
 
       route.visible = (layer === 'all' || layer === 'marine' || routeKey !== '') && routeKey !== '';
-      const t = (((elapsed * 0.08) % 1) + 1) % 1;
-      const p = routeCurve.getPointAt(t);
-      const tan = routeCurve.getTangentAt(t);
-      ship.position.copy(p);
-      ship.rotation.y = Math.atan2(tan.x, tan.z);
-      ship.visible = route.visible;
+      const validCurve = route.visible && routeCurve.getLength() > 1e-4;
+      if (validCurve) {
+        const t = (((elapsed * 0.08) % 1) + 1) % 1;
+        const p = routeCurve.getPointAt(t);
+        const tan = routeCurve.getTangentAt(t);
+        ship.position.copy(p);
+        ship.rotation.y = Math.atan2(tan.x, tan.z);
+      }
+      ship.visible = validCurve;
 
       // 枯竭年份略压低煤柱高度
       const year = numOf(state, 'depletionYear', 0);

@@ -741,7 +741,7 @@ const factory = (host: WorldHostContext): World3DDefinition<LanguageState> => {
         const on = showAllLangs || lang.key === focus.lang?.key;
         if (!on) continue;
         lonLatToVec3(lang.origin.lon, lang.origin.lat, tmp, 1.05);
-        const world = globeG.localToWorld(tmp.clone());
+        const world = globeG.localToWorld(tmp);
         const facing = tmp2.copy(world).sub(GLOBE_POS).normalize().dot(camDir);
         if (facing < 0.1) continue;
         const p = helper.scr(world);
@@ -756,7 +756,7 @@ const factory = (host: WorldHostContext): World3DDefinition<LanguageState> => {
       for (const religion of RELIGIONS) {
         if (religion.key !== focus.religion?.key) continue;
         lonLatToVec3(religion.origin.lon, religion.origin.lat, tmp, 1.05);
-        const world = globeG.localToWorld(tmp.clone());
+        const world = globeG.localToWorld(tmp);
         const p = helper.scr(world);
         if (p) helper.tag(`rel-${religion.key}`, `${religion.zh} · 发源地`, p.x, p.y, { dot: religion.color, size: 0.9, op: alpha });
       }

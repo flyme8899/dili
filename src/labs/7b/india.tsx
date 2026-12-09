@@ -144,6 +144,7 @@ export default function IndiaLab() {
     legend,
     stepDefaults: (s) => STEP_DEFAULTS[s] ?? {},
     onPlay: playHandlers.onPlay,
+    onStopPlay: playHandlers.stop,
     onReset: playHandlers.onReset,
     bridge: (engine) => ({
       pickAt3d(lon) {
@@ -320,7 +321,7 @@ export default function IndiaLab() {
         {rt.state.step === 3 ? (
           <ControlSection title="世界时（UTC）" note="班加罗尔接单窗口 0–14 UTC">
             <TickSlider label="UTC 小时" min={0} max={23} step={1} value={extra.hourUtc} unit=":00" onChange={(v) => rt.patch({ hourUtc: v })} />
-            <ToggleSwitch checked={extra.hourUtc <= 14} onChange={() => rt.patch({ hourUtc: 6 })} label="外包高峰时段" hint="与 3D 弧线显示联动" />
+            <ToggleSwitch checked={extra.hourUtc <= 14} onChange={(c) => rt.patch({ hourUtc: c ? 6 : 18 })} label="外包高峰时段" hint="与 3D 弧线显示联动" />
           </ControlSection>
         ) : null}
       </NotesBody>

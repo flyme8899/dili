@@ -61,6 +61,18 @@ function getSharedRenderer(): SharedRenderer {
   pmrem.dispose();
   // 共享环境贴图不得被任何世界的 teardown 释放
   envRT.texture.userData.shared = true;
+  canvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault();
+    if (shared?.canvas === canvas) {
+      try {
+        shared.owner?.teardown();
+      } catch {
+        /* 忽略 */
+      }
+      shared.owner = null;
+      shared = null;
+    }
+  });
   shared = { canvas, renderer, envTexture: envRT.texture, owner: null };
   return shared;
 }
@@ -536,15 +548,15 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
           resizeObserver?.disconnect();
           themeObserver.disconnect();
           rig.dispose();
+          bookStage.classList.remove('lifted');
+          engine.setPaused2d(false);
           if (owns) {
             canvas.remove();
             canvas.classList.remove('over-globe', 'grabbing', 'panning');
-            bookStage.classList.remove('lifted');
             applyBookRecede(root, 0);
             if (bg) bg.style.background = '';
             teardown();
             if (sharedRenderer.owner?.teardown === teardown) sharedRenderer.owner = null;
-            engine.setPaused2d(false);
           }
           // 标注容器属于本次挂载，无论是否仍持有共享渲染器都要移除，避免残留 DOM 堆积
           labelHost.remove();

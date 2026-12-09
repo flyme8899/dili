@@ -430,7 +430,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
       return { target: o(101.2, 18), az: 6, el: 58, dist: 165 };
     }
     if (view === 'train') {
-      const p = railCurve.getPointAt(state.train ?? trainT);
+      const t = THREE.MathUtils.clamp(typeof state.train === 'number' && Number.isFinite(state.train) ? state.train : trainT, 0, 1);
+      const p = railCurve.getPointAt(t);
       return { target: poseScr.set(p.x, p.y + 1, p.z), az: 24, el: 38, dist: 72 };
     }
     return { target: o(104, 17), az: 8, el: 52, dist: 190 };
@@ -572,7 +573,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<MalaccaSta
       }
 
       if (train.visible) {
-        trainT = typeof state.train === 'number' ? state.train : (trainT + dt / 40) % 1;
+        trainT =
+          typeof state.train === 'number' && Number.isFinite(state.train)
+            ? THREE.MathUtils.clamp(state.train, 0, 1)
+            : (trainT + dt / 40) % 1;
         const pos = railCurve.getPointAt(trainT);
         const next = railCurve.getPointAt(Math.min(1, trainT + 0.003));
         train.position.set(pos.x, pos.y + 0.08, pos.z);

@@ -480,10 +480,10 @@ export default function SolarLab() {
   }, [state.step]);
 
   useEffect(() => {
-    if (!extra.orbitRun) return undefined;
+    if (!extra.orbitRun || runtime.paused2d) return undefined;
     const timer = window.setInterval(() => setTick((value) => value + 1), 40);
     return () => window.clearInterval(timer);
-  }, [extra.orbitRun]);
+  }, [extra.orbitRun, runtime.paused2d]);
 
   const place = (slot: number) => {
     if (!selected) return;

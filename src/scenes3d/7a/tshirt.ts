@@ -639,7 +639,7 @@ const factory = (host: WorldHostContext): World3DDefinition<TshirtState> => {
         const reached = index < supplyStep;
         if (!reached && state.step !== 0) return;
         lonLatToVec3(node.lon, node.lat, tmp, 1.05);
-        const world = globeG.localToWorld(tmp.clone());
+        const world = globeG.localToWorld(tmp);
         const facing = tmp2.copy(world).normalize().dot(camDir);
         if (facing < 0.08) return;
         const p = helper.scr(world);
@@ -674,8 +674,8 @@ const factory = (host: WorldHostContext): World3DDefinition<TshirtState> => {
       // 合作弧线标注
       if (state.step === 1) {
         coopArcs.forEach((arc, index) => {
-          const mid = arc.curve.getPoint(0.5);
-          const world = globeG.localToWorld(mid.clone());
+          arc.curve.getPoint(0.5, tmp);
+          const world = globeG.localToWorld(tmp);
           const facing = tmp2.copy(world).normalize().dot(camDir);
           if (facing < 0.1) return;
           const p = helper.scr(world);
@@ -684,7 +684,7 @@ const factory = (host: WorldHostContext): World3DDefinition<TshirtState> => {
       }
       // 臭氧洞读数
       if (ozone.visible) {
-        const pole = helper.scr(globeG.localToWorld(tmp.set(0, -1.05, 0).clone()));
+        const pole = helper.scr(globeG.localToWorld(tmp.set(0, -1.05, 0)));
         if (pole) {
           helper.tag('ozone', `臭氧洞 · ${Math.round(playOzone)} 年 · 面积约 ${Math.round(ozoneArea(clamp(playOzone, 1979, 2025)))} 万 km²（示意）`, pole.x, pole.y, {
             key: '#8a4fd0',

@@ -168,10 +168,11 @@ export default function SavannaLab() {
   useEffect(() => {
     if (!state.play) return undefined;
     const timer = window.setInterval(() => {
-      patch({ month: extra.month >= 12 ? 1 : extra.month + 1 });
+      const m = typeof engine.state.month === 'number' ? Math.round(engine.state.month) : 6;
+      patch({ month: m >= 12 ? 1 : m + 1 });
     }, 900);
     return () => window.clearInterval(timer);
-  }, [state.play, extra.month, patch]);
+  }, [state.play, engine, patch]);
 
   useEffect(() => {
     if (state.play) engine.patchState?.({ play: false });
@@ -201,23 +202,23 @@ export default function SavannaLab() {
         }
       >
         <RegionMap bounds={AFRICA_BOUNDS} landPath={landPath} onPick={state.step <= 1 ? onPick : undefined} pickable={state.step <= 1}>
-          {({ proj }) => (
+          {({ proj, clipId }) => (
             <>
-              <g clipPath={`url(#${proj.w})`}>
+              <g clipPath={`url(#${clipId})`}>
                 <path d={linePath(RIFT_VALLEY, proj)} stroke="#8a4030" strokeWidth={3} fill="none" />
                 {extra.tradeLayer !== 'off' ? (
                   <path d={linePath(RAIL_CAF, proj)} stroke="#d85040" strokeWidth={2.5} fill="none" strokeDasharray="6 4" />
                 ) : null}
               </g>
               <line
-                x1={proj.x(20)}
-                y1={0}
-                x2={proj.x(20)}
-                y2={proj.h}
+                x1={0}
+                y1={proj.y(extra.sectionLat)}
+                x2={proj.w}
+                y2={proj.y(extra.sectionLat)}
                 stroke="#88b8d8"
                 strokeWidth={state.step === 0 ? 2 : 0.8}
                 strokeDasharray="4 3"
-                opacity={0.7}
+                opacity={0.75}
               />
               {state.step === 0 ? (
                 <circle cx={proj.x(37.35)} cy={proj.y(-3.07)} r={6} fill="#e8f0f8" stroke="#2f261e" strokeWidth={1.2} />

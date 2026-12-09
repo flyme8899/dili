@@ -196,6 +196,7 @@ export default function RussiaLab() {
     legend,
     stepDefaults: (s) => STEP_DEFAULTS[s] ?? {},
     onPlay: playHandlers.onPlay,
+    onStopPlay: playHandlers.stop,
     onReset: playHandlers.onReset,
     bridge: (engine) => ({
       pickAt3d(_lon, lat) {
@@ -416,6 +417,7 @@ export default function RussiaLab() {
                 max={1}
                 step={0.02}
                 value={extra.railProgress}
+                formatValue={(v) => String(Math.round(v * 100))}
                 unit="%"
                 onChange={(v) => rt.patch({ railProgress: v })}
               />

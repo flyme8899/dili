@@ -61,20 +61,24 @@ export function extraRecord<T extends object>(extra: T): Record<string, unknown>
   return extra as Record<string, unknown>;
 }
 
-/** 单步播放：用 interval 驱动 2D 参数，与 3D play 状态同步 */
+/** 单步播放：用 interval 驱动 2D 参数，与 3D play 状态同步（支持切步/卸载时清理定时器） */
 export function createStepPlayHandlers(options: {
   getEngine: () => LabEngine3DBridge<LabEngineState>;
   patch: (partial: Record<string, unknown>) => void;
   timers: Record<number, { ms?: number; tick: () => void }>;
   onResetExtra?: () => void;
-}): { onPlay: (step: number) => void; onReset: () => void } {
+}): { onPlay: (step: number) => void; onReset: () => void; stop: () => void } {
   const intervalRef = { current: null as ReturnType<typeof setInterval> | null };
   const stop = () => {
     if (intervalRef.current !== null) {
       clearInterval(intervalRef.current);
       intervalRef.current = null;
     }
-    options.getEngine().patchState?.({ play: false });
+    try {
+      options.getEngine()?.patchState?.({ play: false });
+    } catch {
+      /* 卸载期间忽略 */
+    }
   };
   return {
     onPlay(step) {
@@ -94,6 +98,7 @@ export function createStepPlayHandlers(options: {
       stop();
       options.onResetExtra?.();
     },
+    stop,
   };
 }
 
@@ -359,6 +364,7 @@ export interface RegionalLessonOptions {
   readonly legend: (step: number) => ReadonlyArray<LegendItem>;
   readonly stepDefaults?: (step: number) => Record<string, unknown>;
   readonly onPlay?: (step: number) => void;
+  readonly onStopPlay?: () => void;
   readonly onReset?: () => void;
   readonly bridge?: (engine: LabEngine3DBridge<LabEngineState>) => Partial<LabEngine3DBridge<LabEngineState>>;
 }
@@ -385,7 +391,7 @@ export interface RegionalLessonRuntime {
 }
 
 export function useRegionalLesson(options: RegionalLessonOptions): RegionalLessonRuntime {
-  const { page, steps, views, initialExtra, legend, stepDefaults, onPlay, onReset, bridge } = options;
+  const { page, steps, views, initialExtra, legend, stepDefaults, onPlay, onStopPlay, onReset, bridge } = options;
   const [paused2d, setPaused2d] = useState(false);
   const [zoomOpen, setZoomOpen] = useState(false);
   const [thinkOpen, setThinkOpen] = useState(false);
@@ -401,6 +407,8 @@ export function useRegionalLesson(options: RegionalLessonOptions): RegionalLesso
   stepDefaultsRef.current = stepDefaults;
   const onPlayRef = useRef(onPlay);
   onPlayRef.current = onPlay;
+  const onStopPlayRef = useRef(onStopPlay);
+  onStopPlayRef.current = onStopPlay;
   const onResetRef = useRef(onReset);
   onResetRef.current = onReset;
   const bridgeRef = useRef(bridge);
@@ -413,12 +421,14 @@ export function useRegionalLesson(options: RegionalLessonOptions): RegionalLesso
     visitPage(page);
     if (new URLSearchParams(window.location.search).get('theater') === '1') engineApiRef.current.openTheater();
     return () => {
+      onStopPlayRef.current?.();
       document.title = '粒子先生的地理小册';
     };
   }, [page]);
 
   const step = state.step;
   useEffect(() => {
+    onStopPlayRef.current?.();
     const defaults = stepDefaultsRef.current?.(step);
     if (!defaults) return;
     const { view, ...rest } = defaults as Record<string, unknown> & { view?: unknown };
@@ -438,7 +448,14 @@ export function useRegionalLesson(options: RegionalLessonOptions): RegionalLesso
   }, [togglePlay]);
 
   const reset = useCallback(() => {
+    onStopPlayRef.current?.();
     engineApi.engine.reset();
+    const defaults0 = stepDefaultsRef.current?.(0);
+    if (defaults0) {
+      const { view, ...rest } = defaults0 as Record<string, unknown> & { view?: unknown };
+      if (Object.keys(rest).length > 0) patchRef.current(rest);
+      if (typeof view === 'string' && view) engineApiRef.current.setView(view);
+    }
     setZoomOpen(false);
     setThinkOpen(false);
     onResetRef.current?.();

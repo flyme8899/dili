@@ -882,7 +882,7 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
       // 气候带标注
       for (const zoneItem of ZONES) {
         lonLatToVec3(zoneItem.rep.lon, zoneItem.rep.lat, tmp, 1.03);
-        const world = rig.spinG.localToWorld(tmp.clone());
+        const world = rig.spinG.localToWorld(tmp);
         const facing = tmp2.copy(world).normalize().dot(camDir);
         if (facing < 0.12) continue;
         const p = helper.scr(world);
@@ -897,7 +897,7 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
       // 探针读数
       const probeZone = zoneAt(shown.lat, shown.lon);
       lonLatToVec3(shown.lon, shown.lat, tmp, 1.03);
-      const pw = helper.scr(rig.spinG.localToWorld(tmp.clone()));
+      const pw = helper.scr(rig.spinG.localToWorld(tmp));
       if (pw && probe.visible) {
         const la = latCode(shown.lat);
         const lo = lonCode(shown.lon);

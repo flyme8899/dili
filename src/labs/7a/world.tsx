@@ -432,10 +432,10 @@ export default function WorldLab() {
   }, [state.step]);
 
   useEffect(() => {
-    if (state.step !== 3 || !state.play) return undefined;
+    if (state.step !== 3 || !state.play || runtime.paused2d) return undefined;
     const timer = window.setInterval(() => setRouteProgress((value) => (value + 0.006) % 1), 40);
     return () => window.clearInterval(timer);
-  }, [state.play, state.step]);
+  }, [runtime.paused2d, state.play, state.step]);
 
   useEffect(() => {
     if (state.step === 3 && !state.play) setRouteProgress(0);

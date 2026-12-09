@@ -359,6 +359,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
   const earthPos = new V3();
   const sunDir = new V3();
   const scratch = new V3();
+  const worldNormalTmp = new V3();
   /** 平滑后的基准日（环形跟随 2D 状态，避免与 2D 自动公转的 55ms 步进叠加成双倍速） */
   let smoothBase = Number.NaN;
   /** 跟随视角（sunview / polar）的相机锚点：整体平移相机与目标，不改 az/el/dist */
@@ -510,7 +511,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
           const lon = -180 + (i / PROBE_SEG) * 360;
           const p = lonLatToVec3(lon, probeLat, scratch, 1.03);
           pos.setXYZ(i, p.x, p.y, p.z);
-          const worldNormal = scratch.clone().applyMatrix4(tiltG.matrixWorld).sub(earthPos).normalize();
+          const worldNormal = worldNormalTmp.copy(scratch).applyMatrix4(tiltG.matrixWorld).sub(earthPos).normalize();
           const isDay = worldNormal.dot(sunDir) > 0;
           if (isDay) dayCount += 1;
           const c = isDay ? dayColor : nightColor;

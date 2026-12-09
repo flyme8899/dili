@@ -273,12 +273,23 @@ export function createLabelLayer({ layer, svg }: { layer: HTMLElement; svg: SVGS
     style(node, 'color', color);
     style(node, 'fontSize', `calc(var(--fs) * ${size})`);
     style(node, 'fontWeight', String(weight));
+    let px = x;
     let opacity = op;
-    if (opacity > 0.15 && uiBoxes.length) {
+    if (opacity > 0.15) {
       measure(node, `${text}|${size}|${weight}|${fs}`);
-      if (hits(boxOf(node, x, y, align), uiBoxes)) opacity = 0;
+      const width = (node as ElementCache).__w || 0;
+      if (width > vw - 12) {
+        px = align === 'left' ? 6 : align === 'right' ? vw - 6 : vw / 2;
+      } else if (align === 'left') {
+        px = clamp(x, 6, vw - 6 - width);
+      } else if (align === 'right') {
+        px = clamp(x, 6 + width, vw - 6);
+      } else {
+        px = clamp(x, 6 + width / 2, vw - 6 - width / 2);
+      }
+      if (uiBoxes.length && hits(boxOf(node, px, y, align), uiBoxes)) opacity = 0;
     }
-    put(node, x, y, opacity, align);
+    put(node, px, y, opacity, align);
   }
 
   function tag(id: string, text: string, x: number, y: number, opts: LabelTagOptions = {}): number | null {

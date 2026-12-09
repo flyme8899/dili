@@ -197,16 +197,15 @@ export default function MalaccaLab() {
   patchRef.current = patchExtra;
   playRef.current = () => engine.togglePlay?.();
   onResetRef.current = () => {
-    patchRef.current(STEP_DEFAULTS[state.step] ?? STEP_DEFAULTS[0]);
-    engine.setView(STEP_VIEWS[state.step] ?? 'scs');
+    patchRef.current(STEP_DEFAULTS[0]);
+    engine.setView(STEP_VIEWS[0] ?? 'scs');
   };
 
   const setViewKey = useCallback(
     (key: string) => {
       engine.setView(key);
-      patchExtra({ view: key });
     },
-    [engine, patchExtra],
+    [engine],
   );
 
   useEffect(() => {
@@ -216,8 +215,8 @@ export default function MalaccaLab() {
       const step = s.step;
       if (step === 0 || step === 3) {
         const t = numOf(s, 'train', 0.35);
-        patchRef.current({ train: t >= 0.98 ? 0 : t + 0.02, ...(step === 3 ? { view: 'train' as const } : {}) });
-        if (step === 3) engine.setView('train');
+        patchRef.current({ train: t >= 0.98 ? 0 : t + 0.02 });
+        if (step === 3 && s.view !== 'train') engine.setView('train');
         return;
       }
       if (step === 1) {
@@ -227,8 +226,8 @@ export default function MalaccaLab() {
       }
       if (step === 2) {
         const lat = numOf(s, 'secLat', 16);
-        patchRef.current({ secLat: lat >= 22 ? 8 : lat + 0.5, view: 'cut' });
-        engine.setView('cut');
+        patchRef.current({ secLat: lat >= 22 ? 8 : lat + 0.5 });
+        if (s.view !== 'cut') engine.setView('cut');
       }
     }, state.step === 0 ? 60 : 550);
     return () => window.clearInterval(timer);
@@ -244,7 +243,7 @@ export default function MalaccaLab() {
   const year = numOf(state, 'year', 2025);
   const crop = strOf(state, 'crop', 'rice');
 
-  const bg = useTerrainBg([month], SEA_EXT[0], SEA_EXT[2], SEA_EXT[1], SEA_EXT[3], seaElevM);
+  const bg = useTerrainBg([], SEA_EXT[0], SEA_EXT[2], SEA_EXT[1], SEA_EXT[3], seaElevM);
   const members = useMemo(() => aseanMembers(year), [year]);
   const profile = useMemo(() => profileAtLat(secLat), [secLat]);
   const shipPt = pointOnRoute(view1 === 'sunda' ? SUNDA_ROUTE : MALACCA_ROUTE, train);
@@ -509,7 +508,7 @@ export default function MalaccaLab() {
               active={view1}
               onSelect={(key) => patchExtra({ view1: key })}
             />
-            <Readout label="机位" value={view} />
+            <Readout label="机位" value={VIEWS.find(([k]) => k === view)?.[1] ?? view} />
             <PresetPills
               items={[
                 { key: 'scs', label: '南海' },
@@ -524,14 +523,14 @@ export default function MalaccaLab() {
               active={country}
               onSelect={(key) => patchExtra({ country: key })}
             />
-            <TickSlider label="货船沿航线" min={0} max={1} step={0.01} value={train} onChange={(v) => patchExtra({ train: v })} />
+            <TickSlider label="货船沿航线" min={0} max={1} step={0.01} value={train} formatValue={(v) => String(Math.round(v * 100))} unit="%" onChange={(v) => patchExtra({ train: v })} />
             <Readout label="首都" value={selectedCountry ? selectedCountry.cap : '—'} />
           </>
         ) : null}
         {state.step === 1 ? (
           <>
             <TickSlider label="月份" min={1} max={12} step={1} value={month} onChange={(v) => patchExtra({ month: v })} />
-            <Readout label="对流雨演化" value={view1} />
+            <Readout label="对流雨演化" value={view1 === 'noon' ? '午后抬升' : view1 === 'storm' ? '倾盆雨' : '上午'} />
             <PresetPills
               items={[
                 { key: 'morning', label: '上午' },
@@ -541,7 +540,7 @@ export default function MalaccaLab() {
               active={view1}
               onSelect={(key) => patchExtra({ view1: key })}
             />
-            <Readout label="经济作物" value={crop} />
+            <Readout label="经济作物" value={crop === 'rubber' ? '橡胶' : crop === 'oil' ? '油棕' : '水稻'} />
             <PresetPills
               items={[
                 { key: 'rice', label: '水稻' },
@@ -551,7 +550,7 @@ export default function MalaccaLab() {
               active={crop}
               onSelect={(key) => patchExtra({ crop: key })}
             />
-            <Readout label="3D 机位" value={view} />
+            <Readout label="3D 机位" value={VIEWS.find(([k]) => k === view)?.[1] ?? view} />
             <PresetPills
               items={[
                 { key: 'mainland', label: '中南半岛' },
@@ -577,7 +576,7 @@ export default function MalaccaLab() {
               value={secLat}
               onChange={(v) => {
                 patchExtra({ secLat: v });
-                setViewKey('cut');
+                if (view !== 'cut') setViewKey('cut');
               }}
             />
             <Readout label="沿河首都" value={city || '点击地图'} />
@@ -600,9 +599,11 @@ export default function MalaccaLab() {
               max={1}
               step={0.01}
               value={train}
+              formatValue={(v) => String(Math.round(v * 100))}
+              unit="%"
               onChange={(v) => {
                 patchExtra({ train: v });
-                setViewKey('train');
+                if (view !== 'train') setViewKey('train');
               }}
             />
             <TickSlider label="东盟年份" min={1967} max={2025} step={1} value={year} onChange={(v) => patchExtra({ year: v })} />
@@ -610,7 +611,7 @@ export default function MalaccaLab() {
             <ToggleSwitch label="跟随列车机位" checked={view === 'train'} onChange={(v) => setViewKey(v ? 'train' : 'mainland')} />
           </>
         ) : null}
-        <Readout label="3D view" value={view} />
+        <Readout label="3D 视角" value={VIEWS.find(([k]) => k === view)?.[1] ?? view} />
       </ControlSection>
       {state.step === 2 ? (
         <div style={{ fontSize: 11, color: 'var(--soft)', padding: '0 12px 8px' }}>

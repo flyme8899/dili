@@ -272,7 +272,10 @@ export default function UsfarmLab() {
             max={48}
             step={1}
             unit="°N"
-            onChange={(v) => patch({ sectionLat: v, sceneMode: 'usa' })}
+            onChange={(v) => {
+              patch({ sectionLat: v, sceneMode: 'usa' });
+              if (state.view !== 'slice') setView('slice');
+            }}
           />
         ) : null}
         <div className="n-readouts">

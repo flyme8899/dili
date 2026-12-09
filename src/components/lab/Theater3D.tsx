@@ -147,6 +147,7 @@ export function Theater3D({
     engine.setPaused2d(true);
     setPhase('enter');
     let cancelled = false;
+    let fallbackOpenTimer: number | null = null;
 
     loadScene(page.slug as Scene3DLabSlug)
       .then((module) =>
@@ -157,20 +158,25 @@ export function Theater3D({
           bookStage,
           engine,
           onPhase: (next) => {
-            if (!cancelled) setPhase(next);
+            if (cancelled) return;
+            if (next === 'open' && closingRef.current) return;
+            setPhase(next);
           },
         }),
       )
       .then((handle) => {
-        if (cancelled) {
+        if (cancelled || closingRef.current) {
           handle.destroy();
           return;
         }
         handleRef.current = handle;
         handle.open();
-        window.setTimeout(() => {
-          if (!cancelled) setPhase('open');
-        }, 120);
+        // 兜底：若场景自身超过 2.6s 仍未回调 onPhase('open')，则切至 open（不打断正常 1.1s 入场动画）
+        fallbackOpenTimer = window.setTimeout(() => {
+          if (!cancelled && !closingRef.current) {
+            setPhase((current) => (current === 'enter' || current === 'load' ? 'open' : current));
+          }
+        }, 2600);
       })
       .catch((reason: unknown) => {
         if (!cancelled) {
@@ -181,6 +187,8 @@ export function Theater3D({
 
     return () => {
       cancelled = true;
+      closingRef.current = false;
+      if (fallbackOpenTimer !== null) window.clearTimeout(fallbackOpenTimer);
       removeTouchGuard();
       handleRef.current?.destroy();
       handleRef.current = null;
@@ -190,7 +198,11 @@ export function Theater3D({
   }, [engine, page.slug]);
 
   useEffect(() => {
-    if (!state.closing || closingRef.current) return;
+    if (!state.closing) {
+      closingRef.current = false;
+      return;
+    }
+    if (closingRef.current) return;
     closingRef.current = true;
     setPhase('closing');
     const handle = handleRef.current;
@@ -401,7 +413,7 @@ export function Theater3D({
               <button
                 key={key}
                 type="button"
-                className={state.view === key ? 'on' : undefined}
+                className={!state.freeCam && state.view === key ? 'on' : undefined}
                 onClick={() => onSetView(key)}
               >
                 <span className="long">{label}</span>
@@ -496,7 +508,7 @@ export function Theater3D({
           <ControlSection title="视角" note="相机预设">
             <PresetPills
               items={views.map(([key, label]) => ({ key, label }))}
-              active={state.view}
+              active={state.freeCam ? '' : state.view}
               onSelect={onSetView}
             />
           </ControlSection>

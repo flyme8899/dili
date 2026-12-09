@@ -781,6 +781,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Ter
   ];
 
   const scratch = new V3();
+  const axisY = new V3(0, 1, 0);
   const camFollow = new V3();
   let themeDark = isDarkTheme();
   let earthSpin = 0;
@@ -876,9 +877,9 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Ter
         beijingPin.rotation.y = 0;
         // 钉随地球转：钉挂在地球子树上更干净，这里手动同步
         lonLatToVec3(116.4, 39.9, scratch, EARTH_R * 1.01);
-        scratch.applyAxisAngle(new V3(0, 1, 0), earthSpin);
+        scratch.applyAxisAngle(axisY, earthSpin);
         beijingPin.position.copy(scratch);
-        beijingPin.lookAt(scratch.clone().multiplyScalar(2));
+        beijingPin.lookAt(scratch.multiplyScalar(2));
 
         (Object.keys(compareMeshes) as Array<Exclude<CompareKey, 'none'>>).forEach((key) => {
           const on = compare === key;
@@ -1017,7 +1018,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Ter
       seaMeshes.forEach((sea) => {
         if (seaLayer === 'none') return;
         if (seaLayer !== 'all' && seaLayer !== sea.key) return;
-        const at = helper.scr(sea.mesh.position.clone().setY(0.35));
+        const at = helper.scr(scratch.copy(sea.mesh.position).setY(0.35));
         if (!at) return;
         helper.tag(`sea-${sea.key}`, sea.name, at.x, at.y, {
           dot: '#5aa8d4',
