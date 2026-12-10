@@ -48,6 +48,30 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
   bars.castShadow = true;
   scene.add(bars);
 
+  const shareCanvas = document.createElement('canvas');
+  shareCanvas.width = 900;
+  shareCanvas.height = 280;
+  const shareCtx = shareCanvas.getContext('2d');
+  if (shareCtx) {
+    shareCtx.fillStyle = '#f4efe4';
+    shareCtx.fillRect(0, 0, 900, 280);
+    shareCtx.fillStyle = '#8c2f2a';
+    shareCtx.font = 'bold 48px "PingFang SC", "Microsoft YaHei", sans-serif';
+    shareCtx.fillText('亚洲人口约占世界的 59%', 36, 100);
+    shareCtx.fillStyle = '#3a342c';
+    shareCtx.font = '32px "PingFang SC", "Microsoft YaHei", sans-serif';
+    shareCtx.fillText('东部、南部平原和沿海稠密', 36, 175);
+    shareCtx.fillText('北部、中部稀少（2023）', 36, 230);
+  }
+  const shareTex = new THREE.CanvasTexture(shareCanvas);
+  shareTex.colorSpace = THREE.SRGBColorSpace;
+  const shareBoard = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.2, 1.62),
+    new THREE.MeshBasicMaterial({ map: shareTex, toneMapped: false }),
+  );
+  shareBoard.position.set(lonToX(74), 2.2, latToZ(18));
+  scene.add(shareBoard);
+
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
   const barMeta: Array<{ lon: number; lat: number }> = [];

@@ -338,6 +338,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<TyphoonSta
     mapRoot.visible = mode === 'disasterMap' || mode === '';
     djyRoot.visible = mode === 'dujiangyan';
     valleyRoot.visible = mode === 'valleyTown';
+    // 都江堰 / 山谷小镇是局部沙盘，整张中国地形会把镜头糊成灰绿
+    terrain.root.visible = mode !== 'dujiangyan' && mode !== 'valleyTown';
   };
 
   const resolveMode = (state: TyphoonState, viewKey?: string): 'disasterMap' | 'dujiangyan' | 'valleyTown' => {

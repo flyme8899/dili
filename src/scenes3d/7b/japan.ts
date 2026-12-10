@@ -67,6 +67,12 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<JapanState>
   );
   const fujiPos = lonLatToXZ(JAPAN_REG, 138.7, 35.36);
   fuji.position.set(fujiPos.x, terrain.sampleY(138.7, 35.36) + 0.7, fujiPos.z);
+  const fujiSnow = new THREE.Mesh(
+    new THREE.ConeGeometry(0.11, 0.32, 12),
+    new THREE.MeshStandardMaterial({ color: '#f4f7fb', roughness: 0.45 }),
+  );
+  fujiSnow.position.y = 0.62;
+  fuji.add(fujiSnow);
   scene.add(fuji);
 
   // 俯冲板块剖面（东海岸下）
@@ -182,7 +188,9 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<JapanState>
       terrain.tray.visible = !section;
 
       const prog = clamp(numOf(state, 'subductProgress', 0.35), 0, 1);
-      subductGroup.visible = prog > 0.05;
+      // 俯冲板块和海沟只在剖面视角出现，列岛全景留给富士山和岛弧
+      subductGroup.visible = section;
+      trench.visible = section;
       subductGroup.position.y = -0.4 + prog * 0.5;
       (mantle.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.5 + prog * 0.6;
 

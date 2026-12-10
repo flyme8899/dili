@@ -477,7 +477,8 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       const normal = lonLatToVec3(point.lon, point.lat).normalize();
       position.copy(normal).multiplyScalar(R * 1.004);
       quaternion.setFromUnitVectors(up, normal);
-      scale.set(1, 0.1 + Math.min(point.value, 2.2) * 1.15, 1);
+      // 柱高只作陆地降水量的低起伏，避免盖住「赤道多、两极少」的球面色带
+      scale.set(0.45, 0.05 + Math.min(point.value, 2.2) * 0.16, 0.45);
       matrix.compose(position, quaternion, scale);
       bars.setMatrixAt(index, matrix);
       rainColor(point.value, scratchColor);
@@ -487,6 +488,8 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
     if (bars.instanceColor) bars.instanceColor.needsUpdate = true;
   }
   bars.frustumCulled = false;
+  // 降水量用球面色带表达赤道多、两极少；立柱会在limb上变成一圈刺
+  bars.visible = false;
   globe.add(bars);
 
   // ── 运行状态 ──

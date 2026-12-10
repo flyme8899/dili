@@ -302,7 +302,7 @@ const POSES: Record<string, { az: number; el: number; dist: number; target: [num
   globe: { az: 0, el: 12, dist: 5.6, target: [-2.3, 0.12, 0] },
   globeTilt: { az: 28, el: 28, dist: 5.8, target: [-2.3, 0.12, 0] },
   globeTop: { az: 0, el: 70, dist: 6.2, target: [-2.3, 0.12, 0] },
-  church: { az: 22, el: 16, dist: 5.4, target: [1.1, 0.35, -0.8] },
+  church: { az: 8, el: 14, dist: 8.6, target: [2.2, 0.35, -1.15] },
   mosque: { az: -20, el: 18, dist: 3.6, target: [3.7, -0.45, -0.75] },
   temple: { az: 12, el: 20, dist: 3.6, target: [2.4, -0.45, 1.2] },
 };
@@ -440,6 +440,32 @@ const factory = (host: WorldHostContext): World3DDefinition<LanguageState> => {
   plazaRing.rotation.x = Math.PI / 2;
   plazaRing.position.copy(PLAZA_POS);
   scene.add(plazaRing);
+
+  const factCanvas = document.createElement('canvas');
+  factCanvas.width = 1024;
+  factCanvas.height = 420;
+  const factCtx = factCanvas.getContext('2d');
+  if (factCtx) {
+    factCtx.fillStyle = '#f6f0e4';
+    factCtx.fillRect(0, 0, 1024, 420);
+    factCtx.fillStyle = '#8c2f2a';
+    factCtx.font = 'bold 52px "PingFang SC", "Microsoft YaHei", sans-serif';
+    factCtx.fillText('汉语：世界上使用人数最多', 46, 100);
+    factCtx.fillStyle = '#1d4e89';
+    factCtx.fillText('英语：世界上使用范围最广', 46, 190);
+    factCtx.fillStyle = '#3a342c';
+    factCtx.font = '34px "PingFang SC", "Microsoft YaHei", sans-serif';
+    factCtx.fillText('你好   Hello   Bonjour   Привет   Hola   مرحبا', 46, 290);
+    factCtx.fillText('三大宗教：基督教 · 伊斯兰教 · 佛教', 46, 360);
+  }
+  const factTex = new THREE.CanvasTexture(factCanvas);
+  factTex.colorSpace = THREE.SRGBColorSpace;
+  const factBoard = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.8, 1.56),
+    new THREE.MeshBasicMaterial({ map: factTex, toneMapped: false }),
+  );
+  factBoard.position.set(2.35, 0.85, -2.45);
+  scene.add(factBoard);
 
   const buildings: Record<string, THREE.Group> = {
     church: buildChurch(),

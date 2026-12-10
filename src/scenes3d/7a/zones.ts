@@ -552,7 +552,8 @@ function buildDiorama(zoneItem: Zone): THREE.Group {
       object.scale.setScalar(params.s ?? 1);
       g.add(object);
     } else {
-      placeProp(g, key, { ...params, y: 0.02 });
+      const h = typeof params.h === 'number' && params.h > 0.55 ? 0.4 : params.h;
+      placeProp(g, key, { ...params, h, y: 0.02 });
     }
   }
   const house = HOUSES[zoneItem.house]?.();
@@ -582,7 +583,8 @@ const POSES: Record<string, PoseSpec> = {
   tropics: { az: 0, el: 10, dist: 6.2, target: [0, 0, 0] },
   temperate: { az: 0, el: 20, dist: 6.4, target: [0, 0, 0] },
   polar: { az: 0, el: 30, dist: 6.8, target: [0, 0, 0] },
-  house: { az: 14, el: 22, dist: 3.6, target: [2.05, Y0 + 0.22, 0.35] },
+  // 看民居时仍要把气候地球仪整颗放进画面，不能只剩底座
+  house: { az: -8, el: 14, dist: 8.2, target: [0.35, 0.05, 0] },
 };
 
 const DIORAMA_POS = new V3(2.05, Y0, 0.35);

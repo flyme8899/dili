@@ -503,7 +503,13 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
     ctx.fillText(`${city.name} · 气温（红线）与降水（蓝柱）`, 28, 52);
     ctx.font = '500 20px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.fillStyle = '#6f6150';
-    ctx.fillText(compare ? `对比：${compare.name}（橙线 / 浅蓝柱）` : '左轴：气温（°C）　右轴：降水量（毫米）', 28, 86);
+    ctx.fillText(
+      compare
+        ? `对比：${compare.name}（橙线 / 浅蓝柱）`
+        : '红线＝各月气温　蓝柱＝各月降水。北京 1 月最冷、7 月最热，雨热同期',
+      28,
+      86,
+    );
     ctx.strokeStyle = 'rgba(47,38,30,.18)';
     ctx.lineWidth = 2;
     for (let index = 0; index <= 4; index += 1) {
@@ -537,7 +543,6 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
   const scratch = new THREE.Vector3();
   const scratchColor = new THREE.Color();
   const poseCompare = new THREE.Vector3(CHART_X0 + CHART_DX * 5.5, 2.6, CHART_Z);
-  const poseSunAngle = new THREE.Vector3(CX, 2.2, CZ);
   const poseTop = new THREE.Vector3(1, 1, 0);
   const poseDefault = new THREE.Vector3(1, 2, 0);
   const sceneOrigin = new THREE.Vector3(CX, 0, CZ);
@@ -560,11 +565,13 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
   };
 
   const poseFor = (state: ClimateState): { target: THREE.Vector3; az: number; el: number; dist: number } => {
-    if (state.view === 'compare') return { target: poseCompare, az: 0, el: 12, dist: 21 };
-    if (state.view === 'sunAngle') return { target: poseSunAngle, az: 0, el: 8, dist: 34 };
+    // 课意是气温折线 + 降水柱。太阳高度仍留在院里，但默认和「看太阳高度」都先对准这张图。
+    if (state.view === 'compare' || state.view === 'sunAngle' || !state.view) {
+      return { target: poseCompare, az: state.view === 'sunAngle' ? 18 : 0, el: state.view === 'sunAngle' ? 22 : 14, dist: 15 };
+    }
     if (state.view === 'top') return { target: poseTop, az: 0, el: 78, dist: 44 };
     if (state.view === 'tilt') return { target: poseDefault, az: 34, el: 26, dist: 40 };
-    return { target: poseDefault, az: 20, el: 20, dist: 38 };
+    return { target: poseCompare, az: 12, el: 18, dist: 16 };
   };
 
   const definition: World3DDefinition<ClimateState> = {
