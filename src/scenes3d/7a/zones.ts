@@ -21,7 +21,7 @@ import type {
 } from '@/contracts/scene3d';
 import { createWorldSceneModule, type WorldHostContext } from '@/components/three/worldHost';
 import { Y0, addLights, buildGlobeRig, buildRoom, canvas2d, clamp } from '@/components/three/room3d';
-import { DEG, createEarthTexture, equirectLandCover, latCode, lonCode, lonLatToVec3, vec3ToLonLat, wrapLon } from '@/components/three/globeUtils';
+import { DEG, createEarthTexture, latCode, lonCode, lonLatToVec3, vec3ToLonLat, wrapLon } from '@/components/three/globeUtils';
 import { valueNoise } from '@/components/three/terrainUtils';
 import { placeProp, type PropParams } from '@/components/three/props';
 
@@ -248,58 +248,11 @@ export const zoneAt = (lat: number, lon: number): Zone => ZONES[climateIndexAt(l
 // ───────────────────────── 气候底图（LUT 降采样 + 画布缓存） ─────────────────────────
 let cachedClimateBase: { canvas: HTMLCanvasElement; mask: Uint8Array; w: number; h: number; relief: boolean } | null = null;
 
-function buildFastClimateTexture(renderer: THREE.WebGLRenderer, _size: number): { texture: THREE.Texture; mask: Uint8Array; w: number; h: number } {
-  // 512×256 才能让 land-110m 的短边跨过扫描线，大陆才连得起来。
-  const w = Math.max(512, _size);
-  const h = w / 2;
-  const land = equirectLandCover(w, h);
-  const data = new Uint8Array(w * h * 4);
-  const lw = Math.max(32, w >> 2);
-  const lh = Math.max(16, h >> 2);
-  const lut = new Uint8Array(lw * lh);
-  for (let ly = 0; ly < lh; ly += 1) {
-    const lat = 90 - ((ly + 0.5) / lh) * 180;
-    const row = ly * lw;
-    for (let lx = 0; lx < lw; lx += 1) {
-      const lon = ((lx + 0.5) / lw) * 360 - 180;
-      lut[row + lx] = climateIndexAt(lat, lon);
-    }
-  }
-  for (let y = 0; y < h; y += 1) {
-    const lutRow = Math.min(lh - 1, Math.floor((y * lh) / h)) * lw;
-    const row = y * w;
-    for (let x = 0; x < w; x += 1) {
-      const i = (y * w + x) * 4;
-      if (land[row + x] === 0) {
-        data[i] = 20;
-        data[i + 1] = 70;
-        data[i + 2] = 118;
-        data[i + 3] = 255;
-        continue;
-      }
-      const zoneItem = ZONES[lut[lutRow + Math.min(lw - 1, Math.floor((x * lw) / w))]];
-      data[i] = zoneItem.rgb[0];
-      data[i + 1] = zoneItem.rgb[1];
-      data[i + 2] = zoneItem.rgb[2];
-      data[i + 3] = 255;
-    }
-  }
-  const texture = new THREE.DataTexture(data, w, h);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
-  texture.flipY = true;
-  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  texture.needsUpdate = true;
-  return { texture, mask: land, w, h };
-}
-
 function buildClimateTexture(
   renderer: THREE.WebGLRenderer,
   size = 1024,
   relief = true,
 ): { texture: THREE.Texture; mask: Uint8Array; w: number; h: number } {
-  if (!relief) return buildFastClimateTexture(renderer, size);
   if (!cachedClimateBase || cachedClimateBase.w !== size || cachedClimateBase.relief !== relief) {
     const w = size;
     const h = size / 2;
@@ -686,7 +639,7 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
   buildRoom(renderer, scene, host.software);
   const rig = buildGlobeRig(renderer, { texture: host.envTexture } as unknown as THREE.WebGLRenderTarget, scene, host.software);
 
-  const globeDetail = host.software ? 256 : 1024;
+  const globeDetail = host.software ? 512 : 1024;
   const { texture: climateTexture } = buildClimateTexture(renderer, globeDetail, !host.software);
   const earth = new THREE.Mesh(
     new THREE.SphereGeometry(1, host.software ? 32 : 96, host.software ? 24 : 72),
