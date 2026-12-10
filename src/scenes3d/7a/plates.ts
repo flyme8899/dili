@@ -205,6 +205,7 @@ function morphMaterial(
   material: THREE.MeshStandardMaterial,
   uniforms: MorphUniforms,
   key: string,
+  sealSides = false,
 ): THREE.MeshStandardMaterial {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uCurl = uniforms.curl;
@@ -215,6 +216,7 @@ function morphMaterial(
       .replace(
         '#include <common>',
         `#include <common>
+varying float vSeamOpen;
 attribute vec3 aFlat;
 attribute vec3 aFlat0;
 attribute vec3 aSph0;
@@ -235,14 +237,29 @@ uniform float uSelOn;`,
         '#include <begin_vertex>',
         `float plateSel = step(abs(aPlate - uSel), 0.5) * uSelOn;
 float plateLift = (aLift + plateSel * 0.42) * uSplit;
-// 平时球面用未收缩的顶点拼严。只有拉开时才露出缝。平面图始终用未收缩顶点，横缝保持合上。
+// 默认分开量低于 0.72 时，球面和平面都用未收缩顶点，缝和高低差一起收掉。
+// 拉开后才露出拼图缝。侧壁在合上时丢掉，避免共面的暗线。
 float open = smoothstep(0.72, 1.15, uSplit);
-vec3 sphBase = mix(aSph0, position, max(open, 0.02));
+vSeamOpen = open;
+vec3 sphBase = mix(aSph0, position, open);
 vec3 flatBase = mix(aFlat0, aFlat, open);
-vec3 plateSph = sphBase + normalize(sphBase) * plateLift;
-vec3 plateFlat = flatBase + vec3(0.0, plateLift, 0.0);
+float liftAmt = plateLift * open;
+vec3 plateSph = sphBase + normalize(sphBase) * liftAmt;
+vec3 plateFlat = flatBase + vec3(0.0, liftAmt, 0.0);
 vec3 transformed = mix(plateFlat, plateSph, uCurl);`,
       );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <common>',
+      `#include <common>
+varying float vSeamOpen;`,
+    );
+    if (sealSides) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `#include <dithering_fragment>
+if (vSeamOpen < 0.04) discard;`,
+      );
+    }
   };
   material.customProgramCacheKey = () => key;
   return material;
@@ -307,12 +324,14 @@ function buildPlateMeshes(earth: THREE.Texture, uniforms: MorphUniforms): PlateM
   const outerMaterial = morphMaterial(
     new THREE.MeshStandardMaterial({ map: earth, vertexColors: true, roughness: 0.78, metalness: 0 }),
     uniforms,
-    'plates-outer-weld',
+    'plates-outer-weld2',
+    false,
   );
   const sideMaterial = morphMaterial(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide }),
     uniforms,
-    'plates-side-weld',
+    'plates-side-weld2',
+    true,
   );
 
   const result: PlateMesh[] = [];

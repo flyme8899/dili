@@ -152,6 +152,96 @@ function getLand(): ReturnType<typeof feature> {
   return landFeature;
 }
 
+type LandRing = number[][];
+
+/** 取出 land-110m 的外环和湖环。偶奇填充会把湖留成海。 */
+function landPolygons(): LandRing[][] {
+  const land = getLand() as {
+    features?: Array<{ geometry?: { type?: string; coordinates?: unknown } }>;
+    geometry?: { type?: string; coordinates?: unknown };
+  };
+  const features = land.features ?? [land];
+  const polygons: LandRing[][] = [];
+  for (const item of features) {
+    const geometry = item.geometry;
+    if (!geometry?.coordinates) continue;
+    if (geometry.type === 'Polygon') polygons.push(geometry.coordinates as LandRing[]);
+    else if (geometry.type === 'MultiPolygon') {
+      for (const polygon of geometry.coordinates as LandRing[][]) polygons.push(polygon);
+    }
+  }
+  return polygons;
+}
+
+const landCoverCache = new Map<string, Uint8Array>();
+
+/**
+ * 等距圆柱陆地掩码。岸线按纬度扫描，跨日界线的边先切开。
+ * 不走画布描边：软件渲染上把整条世界海岸描几遍会卡数分钟，
+ * 而短边直接配对会把大陆涂成横条。
+ */
+export function rasterLandCover(width: number, height: number): Uint8Array {
+  const key = `${width}x${height}`;
+  const cached = landCoverCache.get(key);
+  if (cached) return cached;
+  const hits: number[][] = Array.from({ length: height }, () => []);
+  const rowOf = (lat: number): number => ((90 - lat) / 180) * height - 0.5;
+  const emit = (x1: number, y1: number, x2: number, y2: number): void => {
+    if (Math.abs(x2 - x1) > 180) {
+      const x2u = x2 + (x1 > 0 ? 360 : -360);
+      const edge = x1 > 0 ? 180 : -180;
+      const denom = x2u - x1;
+      if (Math.abs(denom) < 1e-9) return;
+      const t = (edge - x1) / denom;
+      const yc = y1 + t * (y2 - y1);
+      emit(x1, y1, edge, yc);
+      emit(-edge, yc, x2, y2);
+      return;
+    }
+    if (y1 === y2) return;
+    const yTop = Math.max(y1, y2);
+    const yBot = Math.min(y1, y2);
+    let rowA = Math.ceil(rowOf(yTop) - 1e-9);
+    let rowB = Math.floor(rowOf(yBot) + 1e-9);
+    if (rowA < 0) rowA = 0;
+    if (rowB >= height) rowB = height - 1;
+    for (let row = rowA; row <= rowB; row += 1) {
+      const lat = 90 - ((row + 0.5) / height) * 180;
+      if (lat > yTop || lat < yBot) continue;
+      const t = (lat - y1) / (y2 - y1);
+      if (t < -1e-6 || t > 1 + 1e-6) continue;
+      hits[row].push(x1 + t * (x2 - x1));
+    }
+  };
+  for (const polygon of landPolygons()) {
+    for (const ring of polygon) {
+      for (let i = 0; i < ring.length - 1; i += 1) {
+        emit(ring[i][0], ring[i][1], ring[i + 1][0], ring[i + 1][1]);
+      }
+      const first = ring[0];
+      const last = ring[ring.length - 1];
+      if (first && last && (first[0] !== last[0] || first[1] !== last[1])) {
+        emit(last[0], last[1], first[0], first[1]);
+      }
+    }
+  }
+  const mask = new Uint8Array(width * height);
+  for (let row = 0; row < height; row += 1) {
+    const xs = hits[row].sort((a, b) => a - b);
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      let c0 = Math.ceil(((xs[i] + 180) / 360) * width - 0.5);
+      let c1 = Math.floor(((xs[i + 1] + 180) / 360) * width - 0.5);
+      if (c1 < c0) continue;
+      if (c0 < 0) c0 = 0;
+      if (c1 >= width) c1 = width - 1;
+      const base = row * width;
+      for (let col = c0; col <= c1; col += 1) mask[base + col] = 1;
+    }
+  }
+  landCoverCache.set(key, mask);
+  return mask;
+}
+
 /** 256×256 随机表，供双线性值噪声使用（比逐像素哈希快一个数量级） */
 const NOISE_SIZE = 256;
 const noiseTable = (() => {

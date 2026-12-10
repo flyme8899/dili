@@ -3,10 +3,10 @@
  * 中国立体沙盘：等距圆柱投影、程序化地形高度、管线/弧线、灯光与主题、资源回收。
  */
 import * as THREE from 'three';
-import { geoEquirectangular, geoPath } from 'd3-geo';
+import { geoEquirectangular } from 'd3-geo';
 import { feature } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
-import land110m from 'world-atlas/land-110m.json';
+import land50m from 'world-atlas/land-50m.json';
 import type { BaseLab3DState, World3DPose } from '@/contracts/scene3d';
 import { buildGenericHeightfield, fbm, relaxCliffs, valueNoise } from '@/components/three/terrainUtils';
 import { worldLandMask } from '@/components/three/globeUtils';
@@ -280,6 +280,83 @@ function rasterCoverage(width: number, height: number, draw: (ctx: CanvasRenderi
   return out;
 }
 
+function chaikinRing(ring: readonly LonLat[], passes: number): LonLat[] {
+  let current: LonLat[] = ring.map((point) => [point[0], point[1]]);
+  for (let pass = 0; pass < passes; pass += 1) {
+    const next: LonLat[] = [];
+    for (let i = 0; i < current.length; i += 1) {
+      const a = current[i];
+      const b = current[(i + 1) % current.length];
+      next.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25]);
+      next.push([a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
+    }
+    current = next;
+  }
+  return current;
+}
+
+/** 中国窗口里的 50m 岸线。比 110m 折线密，渤海和山东半岛不再是长直线台阶。 */
+function land50Rings(): LonLat[][] {
+  const topology = land50m as unknown as Topology<{ land: GeometryCollection }>;
+  const land = feature(topology, topology.objects.land) as {
+    features?: Array<{ geometry?: { type?: string; coordinates?: unknown } }>;
+  };
+  const rings: LonLat[][] = [];
+  for (const item of land.features ?? []) {
+    const geometry = item.geometry;
+    const coordinates = geometry?.coordinates;
+    if (!coordinates || !geometry?.type) continue;
+    const polys = (geometry.type === 'Polygon' ? [coordinates] : coordinates) as number[][][][];
+    for (const poly of polys) {
+      for (const ring of poly) {
+        let minLon = 180;
+        let maxLon = -180;
+        let minLat = 90;
+        let maxLat = -90;
+        for (const pt of ring) {
+          const lon = pt[0];
+          const lat = pt[1];
+          if (lon < minLon) minLon = lon;
+          if (lon > maxLon) maxLon = lon;
+          if (lat < minLat) minLat = lat;
+          if (lat > maxLat) maxLat = lat;
+        }
+        if (maxLon < CN.lon0 - 1 || minLon > CN.lon1 + 1 || maxLat < CN.lat0 - 1 || minLat > CN.lat1 + 1) continue;
+        rings.push(ring as unknown as LonLat[]);
+      }
+    }
+  }
+  return rings;
+}
+
+function blurChannel(data: Uint8Array, width: number, height: number, channel: number, radius: number): void {
+  const src = new Uint8Array(width * height);
+  for (let i = 0; i < src.length; i += 1) src[i] = data[i * 4 + channel];
+  const tmp = new Uint8Array(src.length);
+  const box = radius * 2 + 1;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    let sum = 0;
+    for (let k = -radius; k <= radius; k += 1) sum += src[row + Math.min(width - 1, Math.max(0, k))];
+    for (let x = 0; x < width; x += 1) {
+      tmp[row + x] = Math.round(sum / box);
+      sum -= src[row + Math.min(width - 1, Math.max(0, x - radius))];
+      sum += src[row + Math.min(width - 1, Math.max(0, x + radius + 1))];
+    }
+  }
+  const dst = new Uint8Array(src.length);
+  for (let x = 0; x < width; x += 1) {
+    let sum = 0;
+    for (let k = -radius; k <= radius; k += 1) sum += tmp[Math.min(height - 1, Math.max(0, k)) * width + x];
+    for (let y = 0; y < height; y += 1) {
+      dst[y * width + x] = Math.round(sum / box);
+      sum -= tmp[Math.min(height - 1, Math.max(0, y - radius)) * width + x];
+      sum += tmp[Math.min(height - 1, Math.max(0, y + radius + 1)) * width + x];
+    }
+  }
+  for (let i = 0; i < dst.length; i += 1) data[i * 4 + channel] = dst[i];
+}
+
 function cnProjector(width: number, height: number) {
   const scale = width / ((CN.lon1 - CN.lon0) * DEG);
   return geoEquirectangular()
@@ -313,8 +390,8 @@ function chinaCoastTexture(): THREE.DataTexture {
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 2.5;
     ctx.lineJoin = 'round';
-    trace(ctx, CHINA_MAIN);
-    for (const island of CHINA_ISLANDS) trace(ctx, island);
+    trace(ctx, chaikinRing(CHINA_MAIN, 1));
+    for (const island of CHINA_ISLANDS) trace(ctx, chaikinRing(island, 1));
     for (const parts of Object.values(PROVINCE_PARTS)) {
       for (const part of parts) trace(ctx, part.outer);
     }
@@ -322,15 +399,9 @@ function chinaCoastTexture(): THREE.DataTexture {
   const world = rasterCoverage(width, height, (ctx) => {
     ctx.fillStyle = '#fff';
     ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.2;
     ctx.lineJoin = 'round';
-    const topology = land110m as unknown as Topology<{ land: GeometryCollection }>;
-    const land = feature(topology, topology.objects.land);
-    const path = geoPath(projection, ctx);
-    ctx.beginPath();
-    path(land as never);
-    ctx.fill();
-    ctx.stroke();
+    for (const ring of land50Rings()) trace(ctx, ring);
   });
   const data = new Uint8Array(width * height * 4);
   for (let i = 0; i < width * height; i += 1) {
@@ -339,10 +410,7 @@ function chinaCoastTexture(): THREE.DataTexture {
     data[i * 4 + 3] = 255;
   }
   // 被陆地围住的湖和描边缝补回陆地。只有连到贴图边缘的低值才是海。
-  const seaAt = (col: number, row: number): boolean => {
-    const i = (row * width + col) * 4;
-    return data[i] < 16 && data[i + 1] < 16;
-  };
+  const seaAt = (col: number, row: number): boolean => data[(row * width + col) * 4 + 1] < 16;
   const outside = new Uint8Array(width * height);
   const queue: number[] = [];
   const push = (col: number, row: number): void => {
@@ -372,9 +440,10 @@ function chinaCoastTexture(): THREE.DataTexture {
   for (let row = 0; row < height; row += 1) {
     for (let col = 0; col < width; col += 1) {
       const id = row * width + col;
-      if (!outside[id] && seaAt(col, row)) data[id * 4] = 255;
+      if (!outside[id] && seaAt(col, row)) data[id * 4 + 1] = 255;
     }
   }
+  blurChannel(data, width, height, 1, 3);
   const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
   texture.colorSpace = THREE.NoColorSpace;
   texture.wrapS = THREE.ClampToEdgeWrapping;
@@ -517,16 +586,16 @@ varying float vSea;`,
   vec2 coast = texture2D(uCoast, vMapUv).rg;
   float china = coast.r;
   float land = coast.g;
-  float cover = max(china, land);
-  // 岸线三角形里 vSea 从 0 过渡到 1。阈值放低，矢量掩码才能盖过网格台阶。
-  // 内陆顶点 vSea 接近 0，贴图里被围住的孔已补成陆地，不会挖成蓝洞。
-  if (cover < 0.42 && vSea > 0.18) discard;
+  float cover = land;
+  // 岸线只看 50m 陆地掩码。网格顶点色的台阶即使标成陆地，盖不住的部分也裁掉，露出下面的海面。
+  // 内陆和被陆地围住的孔已补成 255，不会挖成蓝洞。
+  if (cover < 0.48) discard;
   float foreign = smoothstep(0.34, 0.52, land) * (1.0 - smoothstep(0.40, 0.62, china)) * smoothstep(0.15, 0.55, vSea);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.408, 0.400, 0.376), foreign);
 }`,
       );
   };
-  material.customProgramCacheKey = () => 'china-coast-mask-v3';
+  material.customProgramCacheKey = () => 'china-coast-mask-v4';
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
   mesh.castShadow = true;
