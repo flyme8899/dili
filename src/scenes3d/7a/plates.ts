@@ -235,9 +235,10 @@ uniform float uSelOn;`,
         '#include <begin_vertex>',
         `float plateSel = step(abs(aPlate - uSel), 0.5) * uSelOn;
 float plateLift = (aLift + plateSel * 0.42) * uSplit;
-float seam = smoothstep(0.08, 0.55, uCurl);
-vec3 sphBase = mix(aSph0, position, seam);
-vec3 flatBase = mix(aFlat0, aFlat, seam);
+// 平时球面用未收缩的顶点拼严。只有拉开时才露出缝。平面图始终用未收缩顶点，横缝保持合上。
+float open = smoothstep(0.72, 1.15, uSplit);
+vec3 sphBase = mix(aSph0, position, max(open, 0.02));
+vec3 flatBase = mix(aFlat0, aFlat, open);
 vec3 plateSph = sphBase + normalize(sphBase) * plateLift;
 vec3 plateFlat = flatBase + vec3(0.0, plateLift, 0.0);
 vec3 transformed = mix(plateFlat, plateSph, uCurl);`,
@@ -306,12 +307,12 @@ function buildPlateMeshes(earth: THREE.Texture, uniforms: MorphUniforms): PlateM
   const outerMaterial = morphMaterial(
     new THREE.MeshStandardMaterial({ map: earth, vertexColors: true, roughness: 0.78, metalness: 0 }),
     uniforms,
-    'plates-outer',
+    'plates-outer-weld',
   );
   const sideMaterial = morphMaterial(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide }),
     uniforms,
-    'plates-side',
+    'plates-side-weld',
   );
 
   const result: PlateMesh[] = [];

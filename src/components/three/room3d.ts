@@ -148,7 +148,50 @@ export function asTexture(canvas: HTMLCanvasElement, renderer: THREE.WebGLRender
 export function woodTexture(
   renderer: THREE.WebGLRenderer,
   { w = 2048, h = 1024, tones, seed = 3, lines = 340 }: { w?: number; h?: number; tones: string[]; seed?: number; lines?: number },
-): THREE.CanvasTexture {
+): THREE.Texture {
+  // 小尺寸直接写像素。软件渲染上第一次 Canvas2D 描边会卡大约一分半，和分辨率几乎无关。
+  if (w * h <= 512 * 512) {
+    const data = new Uint8Array(w * h * 4);
+    const rand = rng(seed);
+    const rgb = tones.map((hex) => {
+      const n = Number.parseInt(hex.slice(1), 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255] as const;
+    });
+    for (let y = 0; y < h; y += 1) {
+      const f = (y / Math.max(1, h - 1)) * (rgb.length - 1);
+      const i0 = Math.min(rgb.length - 1, Math.floor(f));
+      const i1 = Math.min(rgb.length - 1, i0 + 1);
+      const u = f - i0;
+      const c0 = rgb[i0];
+      const c1 = rgb[i1];
+      for (let x = 0; x < w; x += 1) {
+        const grain = Math.sin(x * 0.07 + y * 0.15) * 7;
+        const i = (y * w + x) * 4;
+        data[i] = c0[0] * (1 - u) + c1[0] * u + grain;
+        data[i + 1] = c0[1] * (1 - u) + c1[1] * u + grain * 0.86;
+        data[i + 2] = c0[2] * (1 - u) + c1[2] * u + grain * 0.7;
+        data[i + 3] = 255;
+      }
+    }
+    const bands = Math.min(lines, 48);
+    for (let n = 0; n < bands; n += 1) {
+      const y0 = Math.floor(rand() * h);
+      const shift = (rand() - 0.5) * 28;
+      for (let x = 0; x < w; x += 1) {
+        const y = Math.min(h - 1, Math.max(0, y0 + Math.floor(Math.sin(x * 0.04 + n) * 2)));
+        const i = (y * w + x) * 4;
+        data[i] += shift;
+        data[i + 1] += shift * 0.85;
+        data[i + 2] += shift * 0.65;
+      }
+    }
+    const texture = new THREE.DataTexture(data, w, h);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    texture.needsUpdate = true;
+    return texture;
+  }
   const [canvas, ctx] = canvas2d(w, h);
   const rand = rng(seed);
   const gradient = ctx.createLinearGradient(0, 0, 0, h);
@@ -185,8 +228,14 @@ export function woodTexture(
   return asTexture(canvas, renderer);
 }
 
-/** 米白拉毛灰泥墙 */
-export function plasterTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
+/** 米白拉毛灰泥墙。软件渲染用纯色，径向渐变在 CPU 画布上很贵，墙色仍是米白。 */
+export function plasterTexture(renderer: THREE.WebGLRenderer, simple = false): THREE.CanvasTexture {
+  if (simple) {
+    const [canvas, ctx] = canvas2d(4, 4);
+    ctx.fillStyle = '#efe6d4';
+    ctx.fillRect(0, 0, 4, 4);
+    return asTexture(canvas, renderer);
+  }
   const [canvas, ctx] = canvas2d(512, 512);
   const rand = rng(17);
   const image = ctx.createImageData(512, 512);
@@ -245,8 +294,31 @@ export function spineTexture(renderer: THREE.WebGLRenderer, base: string): THREE
   return asTexture(canvas, renderer);
 }
 
-/** 黄铜子午环刻度（1024×2048，0° 为红色数字） */
-export function ringTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
+/** 黄铜子午环刻度（1024×2048，0° 为红色数字）。软件渲染用小图，避免大画布描边。 */
+export function ringTexture(renderer: THREE.WebGLRenderer, fast = false): THREE.CanvasTexture {
+  if (fast) {
+    const [canvas, ctx] = canvas2d(256, 512);
+    ctx.fillStyle = '#c99c4c';
+    ctx.fillRect(0, 0, 256, 512);
+    ctx.strokeStyle = 'rgba(48,28,4,.85)';
+    ctx.lineWidth = 2;
+    for (let deg = -80; deg <= 80; deg += 10) {
+      const y = 256 - (deg / 90) * 220;
+      ctx.beginPath();
+      ctx.moveTo(18, y);
+      ctx.lineTo(70, y);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#7a1f14';
+    ctx.font = '600 22px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('0', 128, 262);
+    const texture = asTexture(canvas, renderer);
+    texture.wrapS = texture.wrapT = THREE.MirroredRepeatWrapping;
+    texture.repeat.set(1 / 1.2, 1 / 2.4);
+    texture.offset.set(0, 0.5);
+    return texture;
+  }
   const S = 853.3333333333334;
   const [canvas, ctx] = canvas2d(1024, 2048);
   const rand = rng(7);
@@ -600,13 +672,14 @@ export function buildRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, sof
     lines: software ? 70 : 260,
   });
   floorWood.repeat.set(3, 3);
-  const plaster = plasterTexture(renderer);
-  plaster.repeat.set(7, 3);
+  const plaster = plasterTexture(renderer, software);
+  plaster.repeat.set(software ? 1 : 7, software ? 1 : 3);
   const pages = pagesTexture(renderer);
   const fades: THREE.Material[] = [];
   const fadeMat = <T extends THREE.Material>(material: T): T => {
     fades.push(material);
-    return growable(material);
+    // 软件渲染不上水彩入场。那套 onBeforeCompile 会让每个材质单独编一套大着色器。
+    return software ? material : growable(material);
   };
   const props = new THREE.Group();
   scene.add(props);
@@ -636,7 +709,9 @@ export function buildRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, sof
   props.add(skirt);
 
   const deskMat = fadeMat(
-    new THREE.MeshPhysicalMaterial({ map: deskWood, roughness: 0.5, clearcoat: 0.7, clearcoatRoughness: 0.22 }),
+    software
+      ? new THREE.MeshLambertMaterial({ map: deskWood })
+      : new THREE.MeshPhysicalMaterial({ map: deskWood, roughness: 0.5, clearcoat: 0.7, clearcoatRoughness: 0.22 }),
   );
   const desk = new THREE.Mesh(new RoundedBoxGeometry(12, 0.16, 4.7, 3, 0.035), deskMat);
   desk.position.set(-0.6, Y0 - 0.08, ZW + 2.35 + 0.01);
@@ -660,16 +735,15 @@ export function buildRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, sof
   // 接触阴影（柔边圆斑 / 桌面渐隐 / 书堆下的矩形阴影）
   const contactMats: THREE.Material[] = [];
   const contact = (texture: THREE.Texture, w: number, h: number, opacity = 1): THREE.Mesh => {
-    const material = growable(
-      new THREE.MeshBasicMaterial({
-        map: texture,
-        transparent: true,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        opacity,
-      }),
-    );
+    const plain = new THREE.MeshBasicMaterial({
+      map: texture,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      opacity,
+    });
+    const material = software ? plain : growable(plain);
     contactMats.push(material);
     return new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
   };
@@ -702,9 +776,15 @@ export function buildRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, sof
     ] as const
   ).forEach(([w, h, d, color, rotY], index, all) => {
     const cover = fadeMat(
-      new THREE.MeshPhysicalMaterial({ color, roughness: 0.78, sheen: 0.4, sheenColor: new THREE.Color('#ffe9cc') }),
+      software
+        ? new THREE.MeshLambertMaterial({ color })
+        : new THREE.MeshPhysicalMaterial({ color, roughness: 0.78, sheen: 0.4, sheenColor: new THREE.Color('#ffe9cc') }),
     );
-    const spine = fadeMat(new THREE.MeshPhysicalMaterial({ map: spineTexture(renderer, color), roughness: 0.75 }));
+    const spine = fadeMat(
+      software
+        ? new THREE.MeshLambertMaterial({ map: spineTexture(renderer, color) })
+        : new THREE.MeshPhysicalMaterial({ map: spineTexture(renderer, color), roughness: 0.75 }),
+    );
     const book = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, 0.012), [pageMat, pageMat, cover, cover, spine, pageMat]);
     const stackY = all.slice(0, index).reduce((sum, item) => sum + item[1], 0) + h / 2;
     book.position.set(index * 0.05, stackY, 0);
@@ -731,14 +811,25 @@ export interface GlobeRig {
   ring: THREE.Mesh;
   stand: THREE.Mesh;
   joint: THREE.Mesh;
-  brassSide: THREE.MeshStandardMaterial;
-  axleMat: THREE.MeshStandardMaterial;
+  brassSide: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial;
+  axleMat: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial;
   rigMats: THREE.Material[];
   ringMats: THREE.Material[];
 }
 
-export function buildGlobeRig(renderer: THREE.WebGLRenderer, envRT: THREE.WebGLRenderTarget, scene: THREE.Scene): GlobeRig {
-  const wood = woodTexture(renderer, { w: 512, h: 512, tones: ['#4a2812', '#6a3d20', '#55301a'], seed: 11, lines: 120 });
+export function buildGlobeRig(
+  renderer: THREE.WebGLRenderer,
+  envRT: THREE.WebGLRenderTarget,
+  scene: THREE.Scene,
+  software = false,
+): GlobeRig {
+  const wood = woodTexture(renderer, {
+    w: software ? 256 : 512,
+    h: software ? 128 : 512,
+    tones: ['#4a2812', '#6a3d20', '#55301a'],
+    seed: 11,
+    lines: software ? 24 : 120,
+  });
   wood.rotation = Math.PI / 2;
   wood.repeat.set(1, 3);
   const rig = new THREE.Group();
@@ -749,20 +840,24 @@ export function buildGlobeRig(renderer: THREE.WebGLRenderer, envRT: THREE.WebGLR
   const spinG = new THREE.Group();
   tiltG.add(spinG);
 
-  const brassSide = new THREE.MeshStandardMaterial({
-    color: '#d4a854',
-    metalness: 1,
-    roughness: 0.3,
-    envMap: envRT.texture,
-    envMapIntensity: 1.25,
-  });
-  const ringFace = new THREE.MeshStandardMaterial({
-    map: ringTexture(renderer),
-    metalness: 1,
-    roughness: 0.32,
-    envMap: envRT.texture,
-    envMapIntensity: 1.2,
-  });
+  const brassSide = software
+    ? new THREE.MeshLambertMaterial({ color: '#d4a854' })
+    : new THREE.MeshStandardMaterial({
+        color: '#d4a854',
+        metalness: 1,
+        roughness: 0.3,
+        envMap: envRT.texture,
+        envMapIntensity: 1.25,
+      });
+  const ringFace = software
+    ? new THREE.MeshLambertMaterial({ map: ringTexture(renderer, true) })
+    : new THREE.MeshStandardMaterial({
+        map: ringTexture(renderer),
+        metalness: 1,
+        roughness: 0.32,
+        envMap: envRT.texture,
+        envMapIntensity: 1.2,
+      });
   const shape = new THREE.Shape();
   shape.absarc(0, 0, RING + RW / 2, -Math.PI / 2, Math.PI / 2, false);
   shape.absarc(0, 0, RING - RW / 2, Math.PI / 2, -Math.PI / 2, true);
@@ -780,7 +875,9 @@ export function buildGlobeRig(renderer: THREE.WebGLRenderer, envRT: THREE.WebGLR
   ring.receiveShadow = true;
   tiltG.add(ring);
 
-  const axleMat = new THREE.MeshStandardMaterial({ color: '#4a3415', metalness: 0.9, roughness: 0.35 });
+  const axleMat = software
+    ? new THREE.MeshLambertMaterial({ color: '#4a3415' })
+    : new THREE.MeshStandardMaterial({ color: '#4a3415', metalness: 0.9, roughness: 0.35 });
   const outer = RING + RW / 2;
   for (const dir of [1, -1]) {
     const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, outer - 0.98 + 0.03, 16), axleMat);
@@ -797,7 +894,9 @@ export function buildGlobeRig(renderer: THREE.WebGLRenderer, envRT: THREE.WebGLR
     tiltG.add(knob);
   }
 
-  const standMat = new THREE.MeshPhysicalMaterial({ map: wood, roughness: 0.4, clearcoat: 0.75, clearcoatRoughness: 0.22 });
+  const standMat = software
+    ? new THREE.MeshLambertMaterial({ map: wood })
+    : new THREE.MeshPhysicalMaterial({ map: wood, roughness: 0.4, clearcoat: 0.75, clearcoatRoughness: 0.22 });
   const top = -1.1340000000000001 - 0.07 - Y0;
   const foot = 0.108;
   const span = top - foot;
@@ -837,7 +936,7 @@ export function buildGlobeRig(renderer: THREE.WebGLRenderer, envRT: THREE.WebGLR
   )
     .map(([r, y]) => new THREE.Vector2(r, y))
     .concat(spline, [new THREE.Vector2(0, top)]);
-  const stand = new THREE.Mesh(new THREE.LatheGeometry(standProfile, 128), standMat);
+  const stand = new THREE.Mesh(new THREE.LatheGeometry(standProfile, software ? 28 : 128), standMat);
   stand.position.y = Y0;
   stand.castShadow = true;
   stand.receiveShadow = true;
@@ -854,7 +953,7 @@ export function buildGlobeRig(renderer: THREE.WebGLRenderer, envRT: THREE.WebGLR
       [0.022, 0.08],
     ] as const
   ).map(([r, y]) => new THREE.Vector2(r, top + y));
-  const joint = new THREE.Mesh(new THREE.LatheGeometry(jointProfile, 48), brassSide);
+  const joint = new THREE.Mesh(new THREE.LatheGeometry(jointProfile, software ? 16 : 48), brassSide);
   joint.position.y = Y0;
   joint.castShadow = true;
   rig.add(joint);

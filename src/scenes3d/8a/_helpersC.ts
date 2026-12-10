@@ -3,6 +3,10 @@
  * 中国立体沙盘：等距圆柱投影、程序化地形高度、管线/弧线、灯光与主题、资源回收。
  */
 import * as THREE from 'three';
+import { geoEquirectangular, geoPath } from 'd3-geo';
+import { feature } from 'topojson-client';
+import type { GeometryCollection, Topology } from 'topojson-specification';
+import land110m from 'world-atlas/land-110m.json';
 import type { BaseLab3DState, World3DPose } from '@/contracts/scene3d';
 import { buildGenericHeightfield, fbm, relaxCliffs, valueNoise } from '@/components/three/terrainUtils';
 import { worldLandMask } from '@/components/three/globeUtils';
@@ -254,27 +258,90 @@ export type ChinaTerrainBundle = {
 
 let coastTexture: THREE.DataTexture | null = null;
 
-/** 沙盘范围的中国/全球陆地掩码。片元按它裁岸线，分辨率高于地形网格。 */
+/**
+ * 把矢量岸线画进画布。row 0 对应南方（lat0），和地形 uv 的 v=0 一致。
+ * 返回 0–255 覆盖度，抗锯齿边用来磨掉 0.1° 栅格的台阶。
+ */
+function rasterCoverage(width: number, height: number, draw: (ctx: CanvasRenderingContext2D) => void): Uint8Array {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true, alpha: true });
+  const out = new Uint8Array(width * height);
+  if (!ctx) return out;
+  ctx.clearRect(0, 0, width, height);
+  draw(ctx);
+  const image = ctx.getImageData(0, 0, width, height).data;
+  for (let row = 0; row < height; row += 1) {
+    const srcRow = (height - 1 - row) * width;
+    const dstRow = row * width;
+    for (let col = 0; col < width; col += 1) out[dstRow + col] = image[(srcRow + col) * 4 + 3];
+  }
+  return out;
+}
+
+function cnProjector(width: number, height: number) {
+  const scale = width / ((CN.lon1 - CN.lon0) * DEG);
+  return geoEquirectangular()
+    .scale(scale)
+    .translate([-CN.lon0 * DEG * scale, CN.lat1 * DEG * scale])
+    .precision(0.7);
+}
+
+/** 沙盘范围的中国/全球陆地掩码。矢量岸线画在 0.025° 上，不再放大 0.1° 栅格。 */
 function chinaCoastTexture(): THREE.DataTexture {
   if (coastTexture) return coastTexture;
-  const res = 0.05;
+  const res = 0.025;
   const width = Math.ceil((CN.lon1 - CN.lon0) / res);
   const height = Math.ceil((CN.lat1 - CN.lat0) / res);
-  const data = new Uint8Array(width * height * 4);
-  for (let row = 0; row < height; row += 1) {
-    const lat = CN.lat0 + ((row + 0.5) / height) * (CN.lat1 - CN.lat0);
-    for (let col = 0; col < width; col += 1) {
-      const lon = CN.lon0 + ((col + 0.5) / width) * (CN.lon1 - CN.lon0);
-      const index = (row * width + col) * 4;
-      data[index] = Math.round(clamp(chinaAmount(lon, lat), 0, 1) * 255);
-      data[index + 1] = Math.round(clamp(worldLandMask(lon, lat), 0, 1) * 255);
-      data[index + 3] = 255;
+  const projection = cnProjector(width, height);
+  const trace = (ctx: CanvasRenderingContext2D, ring: readonly LonLat[]): void => {
+    if (ring.length < 3) return;
+    ctx.beginPath();
+    for (let i = 0; i < ring.length; i += 1) {
+      const point = projection([ring[i][0], ring[i][1]]);
+      if (!point) continue;
+      if (i === 0) ctx.moveTo(point[0], point[1]);
+      else ctx.lineTo(point[0], point[1]);
     }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  };
+  const china = rasterCoverage(width, height, (ctx) => {
+    ctx.fillStyle = '#fff';
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2.5;
+    ctx.lineJoin = 'round';
+    trace(ctx, CHINA_MAIN);
+    for (const island of CHINA_ISLANDS) trace(ctx, island);
+    for (const parts of Object.values(PROVINCE_PARTS)) {
+      for (const part of parts) trace(ctx, part.outer);
+    }
+  });
+  const world = rasterCoverage(width, height, (ctx) => {
+    ctx.fillStyle = '#fff';
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.5;
+    ctx.lineJoin = 'round';
+    const topology = land110m as unknown as Topology<{ land: GeometryCollection }>;
+    const land = feature(topology, topology.objects.land);
+    const path = geoPath(projection, ctx);
+    ctx.beginPath();
+    path(land as never);
+    ctx.fill();
+    ctx.stroke();
+  });
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) {
+    data[i * 4] = china[i];
+    data[i * 4 + 1] = world[i];
+    data[i * 4 + 3] = 255;
   }
-  // 被陆地围住的湖和栅格孔补回陆地。只有连到贴图边缘的低值才是海。
+  // 被陆地围住的湖和描边缝补回陆地。只有连到贴图边缘的低值才是海。
   const seaAt = (col: number, row: number): boolean => {
     const i = (row * width + col) * 4;
-    return data[i] < 90 && data[i + 1] < 90;
+    return data[i] < 16 && data[i + 1] < 16;
   };
   const outside = new Uint8Array(width * height);
   const queue: number[] = [];
@@ -451,14 +518,15 @@ varying float vSea;`,
   float china = coast.r;
   float land = coast.g;
   float cover = max(china, land);
-  // 只裁靠海的三角形。内陆顶点是陆地时，掩码上的湖和栅格孔不再挖成蓝洞。
-  if (cover < 0.36 && vSea > 0.82) discard;
+  // 岸线三角形里 vSea 从 0 过渡到 1。阈值放低，矢量掩码才能盖过网格台阶。
+  // 内陆顶点 vSea 接近 0，贴图里被围住的孔已补成陆地，不会挖成蓝洞。
+  if (cover < 0.42 && vSea > 0.18) discard;
   float foreign = smoothstep(0.34, 0.52, land) * (1.0 - smoothstep(0.40, 0.62, china)) * smoothstep(0.15, 0.55, vSea);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.408, 0.400, 0.376), foreign);
 }`,
       );
   };
-  material.customProgramCacheKey = () => 'china-coast-mask-v2';
+  material.customProgramCacheKey = () => 'china-coast-mask-v3';
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
   mesh.castShadow = true;

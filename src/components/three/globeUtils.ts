@@ -144,6 +144,70 @@ export function vec3ToLonLat(point: THREE.Vector3): [number, number] {
 // ───────────────────────── 程序化物理地球纹理 ─────────────────────────
 let landFeature: ReturnType<typeof feature> | null = null;
 
+const landCoverCache = new Map<string, Uint8Array>();
+
+/** 等距圆柱陆地掩码，纯数组扫描，不经过 Canvas2D。row 0 为北极。 */
+export function equirectLandCover(width: number, height: number): Uint8Array {
+  const key = `${width}x${height}`;
+  const cached = landCoverCache.get(key);
+  if (cached) return cached;
+  const mask = new Uint8Array(width * height);
+  const land = getLand() as { features?: Array<{ geometry?: { type?: string; coordinates?: unknown } }> };
+  const rings: number[][][] = [];
+  for (const item of land.features ?? []) {
+    const geometry = item.geometry;
+    if (!geometry?.coordinates) continue;
+    if (geometry.type === 'Polygon') rings.push(...(geometry.coordinates as number[][][]));
+    else if (geometry.type === 'MultiPolygon') {
+      for (const polygon of geometry.coordinates as number[][][][]) rings.push(...polygon);
+    }
+  }
+  const hits: number[][] = Array.from({ length: height }, () => []);
+  const latToRow = (lat: number): number => ((90 - lat) / 180) * height;
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+      const y1 = ring[i][1];
+      const y2 = ring[j][1];
+      if (y1 === y2) continue;
+      const x1 = ring[i][0];
+      const x2 = ring[j][0];
+      const rStart = y1 < y2 ? y1 : y2;
+      const rEnd = y1 < y2 ? y2 : y1;
+      let row0 = Math.ceil(latToRow(rEnd) - 1e-6);
+      let row1 = Math.floor(latToRow(rStart));
+      if (row1 < row0) continue;
+      row0 = Math.max(0, row0);
+      row1 = Math.min(height - 1, row1);
+      for (let row = row0; row <= row1; row += 1) {
+        const lat = 90 - ((row + 0.5) / height) * 180;
+        if ((y1 > lat) === (y2 > lat)) continue;
+        hits[row].push(x1 + ((lat - y1) * (x2 - x1)) / (y2 - y1));
+      }
+    }
+  }
+  for (let row = 0; row < height; row += 1) {
+    const xs = hits[row];
+    if (xs.length < 2) continue;
+    xs.sort((a, b) => a - b);
+    const base = row * width;
+    for (let p = 0; p + 1 < xs.length; p += 2) {
+      let c0 = Math.floor(((xs[p] + 180) / 360) * width);
+      let c1 = Math.floor(((xs[p + 1] + 180) / 360) * width);
+      if (c1 < c0) {
+        const swap = c0;
+        c0 = c1;
+        c1 = swap;
+      }
+      if (c1 < 0 || c0 >= width) continue;
+      c0 = Math.max(0, c0);
+      c1 = Math.min(width - 1, c1);
+      for (let col = c0; col <= c1; col += 1) mask[base + col] = 1;
+    }
+  }
+  landCoverCache.set(key, mask);
+  return mask;
+}
+
 function getLand(): ReturnType<typeof feature> {
   if (!landFeature) {
     const topology = land110m as unknown as Topology<{ land: GeometryCollection }>;
@@ -190,8 +254,8 @@ export interface EarthTextureResult {
 const earthBaseBySize = new Map<string, HTMLCanvasElement>();
 
 /** 按分辨率缓存的程序化底图（只生成一次；调用方拿到独立 canvas 拷贝再封装纹理） */
-function earthBaseCanvas(width: number, height: number): HTMLCanvasElement {
-  const key = `${width}x${height}`;
+function earthBaseCanvas(width: number, height: number, relief = true): HTMLCanvasElement {
+  const key = `${width}x${height}${relief ? '' : ':flat'}`;
   const hit = earthBaseBySize.get(key);
   if (hit) return hit;
   const [canvas, ctx] = canvas2d(width, height);
@@ -257,7 +321,19 @@ function earthBaseCanvas(width: number, height: number): HTMLCanvasElement {
   ctx.fillStyle = landGradient;
   ctx.fillRect(0, 0, width, height);
 
-  // 4) 柔和山脉地形着色 + 沙漠/森林斑块（逐像素，值噪声）
+  // 4) 柔和山脉地形着色 + 沙漠/森林斑块（逐像素，值噪声）。软件渲染可跳过，气候色带另算。
+  if (!relief) {
+    ctx.restore();
+    ctx.save();
+    ctx.beginPath();
+    path(land as never);
+    ctx.lineWidth = Math.max(1, width / 2048);
+    ctx.strokeStyle = 'rgba(18,42,66,.28)';
+    ctx.stroke();
+    ctx.restore();
+    earthBaseBySize.set(key, canvas);
+    return canvas;
+  }
   const image = ctx.getImageData(0, 0, width, height);
   const data = image.data;
   const invW = 1 / width;
@@ -324,9 +400,9 @@ function earthBaseCanvas(width: number, height: number): HTMLCanvasElement {
  */
 export function createEarthTexture(
   renderer: THREE.WebGLRenderer,
-  { width = 4096, height = 2048 }: { width?: number; height?: number } = {},
+  { width = 4096, height = 2048, relief = true }: { width?: number; height?: number; relief?: boolean } = {},
 ): EarthTextureResult {
-  const base = earthBaseCanvas(width, height);
+  const base = earthBaseCanvas(width, height, relief);
   const [canvas, ctx] = canvas2d(width, height);
   ctx.drawImage(base, 0, 0, width, height);
   const texture = asTexture(canvas, renderer);

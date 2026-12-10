@@ -58,7 +58,7 @@ function relieveSoftwareScene(scene: THREE.Scene): void {
   scene.add(hemi);
 }
 
-function glIsSoftware(gl: WebGLRenderingContext): boolean {
+function glIsSoftware(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
   const ext = gl.getExtension('WEBGL_debug_renderer_info');
   const raw = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
   return /swiftshader|llvmpipe|softpipe|software/i.test(String(raw ?? ''));
@@ -66,17 +66,31 @@ function glIsSoftware(gl: WebGLRenderingContext): boolean {
 
 function getSharedRenderer(): SharedRenderer {
   if (shared) return shared;
-  const canvas = document.createElement('canvas');
+  // 先不开抗锯齿。SwiftShader 上 MSAA 上下文的创建是分钟级；认出软件渲染后就保持关闭。
+  let canvas = document.createElement('canvas');
   canvas.className = 'th-gl';
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  let renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'low-power' });
+  const software = glIsSoftware(renderer.getContext());
+  if (!software) {
+    renderer.dispose();
+    canvas = document.createElement('canvas');
+    canvas.className = 'th-gl';
+    renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: true,
+      powerPreference: 'high-performance',
+    });
+  }
   renderer.setClearColor(0, 0);
   renderer.setPixelRatio(1);
   renderer.setSize(64, 64, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  const software = glIsSoftware(renderer.getContext());
-  renderer.shadowMap.enabled = !software;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  if (!software) {
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  }
   let envTexture: THREE.Texture;
   if (software) {
     // SwiftShader 上 PMREM 的立方体模糊是分钟级，环境贴图还会让每个标准材质多编一份采样器。

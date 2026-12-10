@@ -21,7 +21,7 @@ import type {
 } from '@/contracts/scene3d';
 import { createWorldSceneModule, type WorldHostContext } from '@/components/three/worldHost';
 import { Y0, addLights, buildGlobeRig, buildRoom, canvas2d, clamp } from '@/components/three/room3d';
-import { DEG, createEarthTexture, latCode, lonCode, lonLatToVec3, vec3ToLonLat, wrapLon } from '@/components/three/globeUtils';
+import { DEG, createEarthTexture, equirectLandCover, latCode, lonCode, lonLatToVec3, vec3ToLonLat, wrapLon } from '@/components/three/globeUtils';
 import { valueNoise } from '@/components/three/terrainUtils';
 import { placeProp, type PropParams } from '@/components/three/props';
 
@@ -246,13 +246,64 @@ export function climateIndexAt(lat: number, lon: number): number {
 export const zoneAt = (lat: number, lon: number): Zone => ZONES[climateIndexAt(lat, wrapLon(lon))];
 
 // ───────────────────────── 气候底图（LUT 降采样 + 画布缓存） ─────────────────────────
-let cachedClimateBase: { canvas: HTMLCanvasElement; mask: Uint8Array; w: number; h: number } | null = null;
+let cachedClimateBase: { canvas: HTMLCanvasElement; mask: Uint8Array; w: number; h: number; relief: boolean } | null = null;
 
-function buildClimateTexture(renderer: THREE.WebGLRenderer, size = 1024): { texture: THREE.CanvasTexture; mask: Uint8Array; w: number; h: number } {
-  if (!cachedClimateBase || cachedClimateBase.w !== size) {
+function buildFastClimateTexture(renderer: THREE.WebGLRenderer, _size: number): { texture: THREE.Texture; mask: Uint8Array; w: number; h: number } {
+  // 512×256 才能让 land-110m 的短边跨过扫描线，大陆才连得起来。
+  const w = Math.max(512, _size);
+  const h = w / 2;
+  const land = equirectLandCover(w, h);
+  const data = new Uint8Array(w * h * 4);
+  const lw = Math.max(32, w >> 2);
+  const lh = Math.max(16, h >> 2);
+  const lut = new Uint8Array(lw * lh);
+  for (let ly = 0; ly < lh; ly += 1) {
+    const lat = 90 - ((ly + 0.5) / lh) * 180;
+    const row = ly * lw;
+    for (let lx = 0; lx < lw; lx += 1) {
+      const lon = ((lx + 0.5) / lw) * 360 - 180;
+      lut[row + lx] = climateIndexAt(lat, lon);
+    }
+  }
+  for (let y = 0; y < h; y += 1) {
+    const lutRow = Math.min(lh - 1, Math.floor((y * lh) / h)) * lw;
+    const row = y * w;
+    for (let x = 0; x < w; x += 1) {
+      const i = (y * w + x) * 4;
+      if (land[row + x] === 0) {
+        data[i] = 20;
+        data[i + 1] = 70;
+        data[i + 2] = 118;
+        data[i + 3] = 255;
+        continue;
+      }
+      const zoneItem = ZONES[lut[lutRow + Math.min(lw - 1, Math.floor((x * lw) / w))]];
+      data[i] = zoneItem.rgb[0];
+      data[i + 1] = zoneItem.rgb[1];
+      data[i + 2] = zoneItem.rgb[2];
+      data[i + 3] = 255;
+    }
+  }
+  const texture = new THREE.DataTexture(data, w, h);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.flipY = true;
+  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  texture.needsUpdate = true;
+  return { texture, mask: land, w, h };
+}
+
+function buildClimateTexture(
+  renderer: THREE.WebGLRenderer,
+  size = 1024,
+  relief = true,
+): { texture: THREE.Texture; mask: Uint8Array; w: number; h: number } {
+  if (!relief) return buildFastClimateTexture(renderer, size);
+  if (!cachedClimateBase || cachedClimateBase.w !== size || cachedClimateBase.relief !== relief) {
     const w = size;
     const h = size / 2;
-    const earth = createEarthTexture(renderer, { width: w, height: h });
+    const earth = createEarthTexture(renderer, { width: w, height: h, relief });
     const [canvas, ctx] = canvas2d(w, h);
     ctx.drawImage(earth.canvas, 0, 0);
     const image = ctx.getImageData(0, 0, w, h);
@@ -302,7 +353,7 @@ function buildClimateTexture(renderer: THREE.WebGLRenderer, size = 1024): { text
     }
     ctx.putImageData(image, 0, 0);
     earth.texture.dispose();
-    cachedClimateBase = { canvas, mask, w, h };
+    cachedClimateBase = { canvas, mask, w, h, relief };
   }
 
   const texture = new THREE.CanvasTexture(cachedClimateBase.canvas);
@@ -593,23 +644,58 @@ const WALK_LON = 22;
 const walkLat = (t: number): number => 0 + clamp(t, 0, 1) * 70;
 
 // ───────────────────────── 场景工厂 ─────────────────────────
-/** 软件渲染上书房和微缩模型改用 Lambert，只留地球仪是标准材质，避免每个标准材质都编一套多灯着色器。 */
-function softenStandardMaterials(root: THREE.Object3D): void {
+const TINY_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+const TINY_MAP_FS = 'uniform sampler2D uMap; varying vec2 vUv; void main(){ gl_FragColor = texture2D(uMap, vUv); }';
+const TINY_COLOR_FS = 'uniform vec3 uColor; void main(){ gl_FragColor = vec4(uColor, 1.0); }';
+
+/**
+ * 软件渲染不用 Three 的材质块。Basic/Lambert 仍会编进灯光和色调映射，SwiftShader 上一次编译是分钟级。
+ * 这里收成两套很短的着色器：贴图一张、纯色一张。
+ */
+function flattenToBasic(root: THREE.Object3D): void {
+  const mapMat = new Map<THREE.Texture, THREE.ShaderMaterial>();
+  const colorMat = new Map<string, THREE.ShaderMaterial>();
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
-    if (!mesh.isMesh || mesh.name === 'zonesEarth') return;
+    if (!mesh.isMesh) return;
     const convert = (material: THREE.Material): THREE.Material => {
-      if (!(material instanceof THREE.MeshStandardMaterial) && !(material instanceof THREE.MeshPhysicalMaterial)) return material;
-      return new THREE.MeshLambertMaterial({
-        color: material.color.clone(),
-        map: material.map,
-        transparent: material.transparent,
+      if (material instanceof THREE.ShaderMaterial) return material;
+      if (!(material instanceof THREE.MeshStandardMaterial) && !(material instanceof THREE.MeshPhysicalMaterial) && !(material instanceof THREE.MeshLambertMaterial) && !(material instanceof THREE.MeshBasicMaterial)) {
+        return material;
+      }
+      const transparent = material.transparent === true && material.opacity < 0.999;
+      if (material.map) {
+        const cached = mapMat.get(material.map);
+        if (cached && cached.transparent === transparent) return cached;
+        const next = new THREE.ShaderMaterial({
+          uniforms: { uMap: { value: material.map } },
+          vertexShader: TINY_VS,
+          fragmentShader: TINY_MAP_FS,
+          transparent,
+          opacity: material.opacity,
+          depthWrite: material.depthWrite,
+          side: material.side,
+          blending: material.blending,
+        });
+        mapMat.set(material.map, next);
+        return next;
+      }
+      const hex = material.color?.getHexString?.() ?? 'ffffff';
+      const key = `${hex}|${transparent}|${material.opacity}`;
+      const cached = colorMat.get(key);
+      if (cached) return cached;
+      const next = new THREE.ShaderMaterial({
+        uniforms: { uColor: { value: material.color?.clone?.() ?? new THREE.Color('#ffffff') } },
+        vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: TINY_COLOR_FS,
+        transparent,
         opacity: material.opacity,
-        side: material.side,
-        alphaTest: material.alphaTest,
         depthWrite: material.depthWrite,
-        name: material.name,
+        side: material.side,
+        blending: material.blending,
       });
+      colorMat.set(key, next);
+      return next;
     };
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(convert) : convert(mesh.material);
     mesh.castShadow = false;
@@ -634,21 +720,20 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
       })()
     : addLights(scene);
   buildRoom(renderer, scene, host.software);
-  const rig = buildGlobeRig(renderer, { texture: host.envTexture } as unknown as THREE.WebGLRenderTarget, scene);
+  const rig = buildGlobeRig(renderer, { texture: host.envTexture } as unknown as THREE.WebGLRenderTarget, scene, host.software);
 
-  const globeDetail = host.software ? 512 : 1024;
-  const { texture: climateTexture } = buildClimateTexture(renderer, globeDetail);
+  const globeDetail = host.software ? 256 : 1024;
+  const { texture: climateTexture } = buildClimateTexture(renderer, globeDetail, !host.software);
   const earth = new THREE.Mesh(
-    new THREE.SphereGeometry(1, host.software ? 48 : 96, host.software ? 32 : 72),
+    new THREE.SphereGeometry(1, host.software ? 32 : 96, host.software ? 24 : 72),
     host.software
-      ? new THREE.MeshLambertMaterial({ map: climateTexture })
+      ? new THREE.MeshBasicMaterial({ map: climateTexture })
       : new THREE.MeshStandardMaterial({ map: climateTexture, roughness: 0.78, metalness: 0.02 }),
   );
   earth.castShadow = !host.software;
   earth.receiveShadow = true;
   earth.name = 'zonesEarth';
   rig.spinG.add(earth);
-  if (host.software) softenStandardMaterials(scene);
 
   // 大气辉光（背面菲涅尔）
   const atmosMaterial = new THREE.ShaderMaterial({
@@ -704,7 +789,12 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
   for (let i = 0; i <= 70; i += 1) walkPoints.push(lonLatToVec3(WALK_LON, walkLat(i / 70), new V3(), 1.006));
   const walkLine = new THREE.Line(
     new THREE.BufferGeometry().setFromPoints(walkPoints),
-    new THREE.LineDashedMaterial({ color: '#c8452e', dashSize: 0.03, gapSize: 0.02, toneMapped: false }),
+    host.software
+      ? new THREE.ShaderMaterial({
+          vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          fragmentShader: 'void main(){ gl_FragColor = vec4(0.78, 0.27, 0.18, 1.0); }',
+        })
+      : new THREE.LineDashedMaterial({ color: '#c8452e', dashSize: 0.03, gapSize: 0.02, toneMapped: false }),
   );
   walkLine.computeLineDistances();
   rig.spinG.add(walkLine);
@@ -725,13 +815,14 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
   dioramaRoot.position.copy(DIORAMA_POS);
   scene.add(dioramaRoot);
   let dioramaZone: Zone | null = null;
+  let dioramaFrames = 0;
   const setDiorama = (zoneItem: Zone | null): void => {
     if (dioramaZone === zoneItem) return;
     dioramaZone = zoneItem;
     clearGroup(dioramaRoot);
     if (zoneItem) {
       const diorama = buildDiorama(zoneItem);
-      if (host.software) softenStandardMaterials(diorama);
+      if (host.software) flattenToBasic(diorama);
       dioramaRoot.add(diorama);
     }
   };
@@ -744,7 +835,8 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
     if (host.software) {
       lights.hemi.intensity = dark ? 0.5 : 0.95;
       lights.key.intensity = dark ? 1.05 : 1.65;
-      renderer.toneMappingExposure = dark ? 1.05 : 1.25;
+      // Basic 不吃灯光，曝光拉回 1，避免木纹和气候色被 ACES 冲白
+      renderer.toneMappingExposure = dark ? 0.9 : 1.02;
       scene.environmentIntensity = 0;
       return;
     }
@@ -824,7 +916,7 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
 
   const definition: World3DDefinition<ZonesState> = {
     scene,
-    exposure: 1,
+    exposure: host.software ? 0.7 : 1,
     style: { bgTop: '#dfe7ea', bgBottom: '#f6f1e6' },
     cam: { fov: 30, near: 0.5, far: 60, dist: [3.2, 14], el: [-78, 78], az: [-180, 180], pan: 0.9 },
 
@@ -919,8 +1011,9 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
       (probeHalo.material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - pulse * 0.7);
       probe.visible = state.step !== 2 || hoverProbe !== null || Boolean(state.play);
 
-      // 小景（pop 为 true 时把立体小景压平）
-      setDiorama(currentZone(state));
+      // 小景（pop 为 true 时把立体小景压平）。软件渲染等首帧画完书房再摆，避免和首帧着色器编译叠在同一次长任务里。
+      dioramaFrames += 1;
+      if (!host.software || dioramaFrames > 2) setDiorama(currentZone(state));
       dioramaRoot.visible = str(state.houseKey, '') !== '' || str(state.selectedZone, '') !== '' || Boolean(state.play);
       const flatTarget = state.pop === true ? 0.06 : 1;
       dioramaRoot.scale.y += (flatTarget - dioramaRoot.scale.y) * (1 - Math.exp(-dt * 6));
@@ -1025,6 +1118,7 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
     },
   };
 
+  if (host.software) flattenToBasic(scene);
   return definition;
 };
 
