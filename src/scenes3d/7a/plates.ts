@@ -67,7 +67,7 @@ const THICK = 0.22;
 const FLAT_W = 12.6;
 const FLAT_H = 6.3;
 /** 板块向质心收缩系数（< 1 才有拼图缝） */
-const GAP = 0.972;
+const GAP = 0.992;
 const LON_STEP = 4;
 const LAT_STEP = 4;
 

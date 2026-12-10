@@ -176,6 +176,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
     new THREE.MeshStandardMaterial({ color: '#2a2818' }),
   );
   floor.position.y = 0.05;
+  if (host.software) (floor.material as THREE.MeshStandardMaterial).color.set('#5d7348');
   canopy.add(floor);
 
   let themeDark = isDarkTheme();
@@ -192,7 +193,9 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
   const definition: ThemedWorld3DDefinition<RainforestState> = {
     scene,
     exposure: 0.9,
-    style: { bgTop: '#081018', bgBottom: '#142030' },
+    style: host.software
+      ? { bgTop: '#6e94aa', bgBottom: '#d7e3d6' }
+      : { bgTop: '#081018', bgBottom: '#142030' },
     theme: { dark: { bgTop: '#040810', bgBottom: '#0c1820', exposure: 0.68 } },
     cam: { ...DEFAULT_CAM, dist: [3, 45] as const, far: 100 },
 

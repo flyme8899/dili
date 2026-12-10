@@ -584,9 +584,21 @@ export interface Room {
   fadeMat: <T extends THREE.Material>(material: T) => T;
 }
 
-export function buildRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene): Room {
-  const deskWood = woodTexture(renderer, { tones: ['#6a3c1e', '#80502b', '#6e4223', '#5c331a'], seed: 3 });
-  const floorWood = woodTexture(renderer, { tones: ['#7b5a3e', '#8d6a4a', '#74543a'], seed: 23, lines: 260 });
+export function buildRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, software = false): Room {
+  const deskWood = woodTexture(renderer, {
+    w: software ? 512 : 2048,
+    h: software ? 256 : 1024,
+    tones: ['#6a3c1e', '#80502b', '#6e4223', '#5c331a'],
+    seed: 3,
+    lines: software ? 80 : 340,
+  });
+  const floorWood = woodTexture(renderer, {
+    w: software ? 512 : 2048,
+    h: software ? 256 : 1024,
+    tones: ['#7b5a3e', '#8d6a4a', '#74543a'],
+    seed: 23,
+    lines: software ? 70 : 260,
+  });
   floorWood.repeat.set(3, 3);
   const plaster = plasterTexture(renderer);
   plaster.repeat.set(7, 3);

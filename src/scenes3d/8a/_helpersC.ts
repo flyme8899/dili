@@ -271,6 +271,43 @@ function chinaCoastTexture(): THREE.DataTexture {
       data[index + 3] = 255;
     }
   }
+  // 被陆地围住的湖和栅格孔补回陆地。只有连到贴图边缘的低值才是海。
+  const seaAt = (col: number, row: number): boolean => {
+    const i = (row * width + col) * 4;
+    return data[i] < 90 && data[i + 1] < 90;
+  };
+  const outside = new Uint8Array(width * height);
+  const queue: number[] = [];
+  const push = (col: number, row: number): void => {
+    if (col < 0 || row < 0 || col >= width || row >= height) return;
+    const id = row * width + col;
+    if (outside[id] || !seaAt(col, row)) return;
+    outside[id] = 1;
+    queue.push(id);
+  };
+  for (let col = 0; col < width; col += 1) {
+    push(col, 0);
+    push(col, height - 1);
+  }
+  for (let row = 0; row < height; row += 1) {
+    push(0, row);
+    push(width - 1, row);
+  }
+  for (let qi = 0; qi < queue.length; qi += 1) {
+    const id = queue[qi];
+    const col = id % width;
+    const row = (id - col) / width;
+    push(col - 1, row);
+    push(col + 1, row);
+    push(col, row - 1);
+    push(col, row + 1);
+  }
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      const id = row * width + col;
+      if (!outside[id] && seaAt(col, row)) data[id * 4] = 255;
+    }
+  }
   const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
   texture.colorSpace = THREE.NoColorSpace;
   texture.wrapS = THREE.ClampToEdgeWrapping;
@@ -313,6 +350,7 @@ export function buildChinaTerrain(options?: {
   const pos = geometry.getAttribute('position') as THREE.BufferAttribute;
   const aH = geometry.getAttribute('aH') as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
+  const seaFlag = new Float32Array(pos.count);
   const cLow = new THREE.Color();
   const cMid = new THREE.Color();
   const cHigh = new THREE.Color();
@@ -347,6 +385,7 @@ export function buildChinaTerrain(options?: {
     const z = pos.getZ(i);
     const { lon, lat } = xzToLonLat(x, z);
     const kind = landKind(lon, lat);
+    seaFlag[i] = kind === 'sea' ? 1 : 0;
     if (kind === 'sea') {
       colors[i * 3] = cSea.r;
       colors[i * 3 + 1] = cSea.g;
@@ -370,6 +409,7 @@ export function buildChinaTerrain(options?: {
     }
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.setAttribute('aSea', new THREE.BufferAttribute(seaFlag, 1));
   relaxCliffs(geometry, seg + 1, 0.48, 5);
   geometry.computeVertexNormals();
 
@@ -388,11 +428,20 @@ export function buildChinaTerrain(options?: {
   // 岸线和国界按高分辨率掩码在片元里裁，不再跟着顶点网格走出台阶。
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uCoast = { value: coastMap };
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+attribute float aSea;
+varying float vSea;`,
+      )
+      .replace('#include <uv_vertex>', `#include <uv_vertex>\nvSea = aSea;`);
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-uniform sampler2D uCoast;`,
+uniform sampler2D uCoast;
+varying float vSea;`,
       )
       .replace(
         '#include <color_fragment>',
@@ -402,13 +451,14 @@ uniform sampler2D uCoast;`,
   float china = coast.r;
   float land = coast.g;
   float cover = max(china, land);
-  if (cover < 0.36) discard;
-  float foreign = smoothstep(0.34, 0.52, land) * (1.0 - smoothstep(0.40, 0.62, china));
+  // 只裁靠海的三角形。内陆顶点是陆地时，掩码上的湖和栅格孔不再挖成蓝洞。
+  if (cover < 0.36 && vSea > 0.82) discard;
+  float foreign = smoothstep(0.34, 0.52, land) * (1.0 - smoothstep(0.40, 0.62, china)) * smoothstep(0.15, 0.55, vSea);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.408, 0.400, 0.376), foreign);
 }`,
       );
   };
-  material.customProgramCacheKey = () => 'china-coast-mask';
+  material.customProgramCacheKey = () => 'china-coast-mask-v2';
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
   mesh.castShadow = true;

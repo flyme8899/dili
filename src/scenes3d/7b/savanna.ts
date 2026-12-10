@@ -35,6 +35,66 @@ export interface SavannaState extends BaseLab3DState {
 
 const MIGRATION_MONTH_T: ReadonlyArray<number> = [0, 0.05, 0.15, 0.35, 0.55, 0.7, 0.85, 0.95, 0.88, 0.75, 0.5, 0.2];
 
+function africaLandTexture(): THREE.DataTexture {
+  const { lon0, lon1, lat0, lat1 } = AFRICA_BOX;
+  const width = 420;
+  const height = 280;
+  const data = new Uint8Array(width * height * 4);
+  for (let row = 0; row < height; row += 1) {
+    const lat = lat0 + ((row + 0.5) / height) * (lat1 - lat0);
+    for (let col = 0; col < width; col += 1) {
+      const lon = lon0 + ((col + 0.5) / width) * (lon1 - lon0);
+      const index = (row * width + col) * 4;
+      data[index] = Math.round(worldLandMask(lon, lat) * 255);
+      data[index + 3] = 255;
+    }
+  }
+  const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.flipY = false;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.needsUpdate = true;
+  texture.userData.shared = true;
+  return texture;
+}
+
+/** 气候色按片元纬度铺到海岸线像素，避免顶点网格把雨林东缘切成直线。 */
+function paintSavannaClimate(mesh: THREE.Mesh, box: { lat0: number; lat1: number }): void {
+  const material = mesh.material as THREE.MeshStandardMaterial;
+  const landMap = africaLandTexture();
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uAfrica = { value: landMap };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nvarying vec2 vLandUv;`)
+      .replace('#include <uv_vertex>', `#include <uv_vertex>\nvLandUv = uv;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>\nuniform sampler2D uAfrica;\nvarying vec2 vLandUv;`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+{
+  float land = texture2D(uAfrica, vLandUv).r;
+  float lat = mix(${box.lat0.toFixed(1)}, ${box.lat1.toFixed(1)}, vLandUv.y);
+  float eq = 1.0 - smoothstep(6.0, 14.0, abs(lat));
+  float desert = smoothstep(16.0, 26.0, abs(lat));
+  if (land > 0.22) {
+    vec3 col = vec3(0.776, 0.635, 0.290);
+    col = mix(col, vec3(0.110, 0.420, 0.220), eq);
+    col = mix(col, vec3(0.902, 0.843, 0.643), desert * (1.0 - eq));
+    diffuseColor.rgb = col;
+  }
+}`,
+      );
+  };
+  material.customProgramCacheKey = () => 'savanna-climate-edge';
+}
+
 function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaState> {
   const scene = new THREE.Scene();
   const lights = addWorldLights(scene, '#ffd8a0');
@@ -61,6 +121,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
     africaCol.setXYZ(i, bandColor.r, bandColor.g, bandColor.b);
   }
   africaCol.needsUpdate = true;
+  paintSavannaClimate(terrain.mesh, AFRICA_BOX);
 
   const mapRoot = new THREE.Group();
   const serengetiRoot = new THREE.Group();
@@ -130,18 +191,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
   field.add(ground);
 
   const grassMat = new THREE.MeshStandardMaterial({ color: savannaGrassColor(6), roughness: 0.88 });
-  const grassPatch = (x: number, z: number, sx: number, sz: number, color: string): void => {
-    const patch = new THREE.Mesh(
-      new THREE.CircleGeometry(1, 18),
-      new THREE.MeshBasicMaterial({ color }),
-    );
-    patch.rotation.x = -Math.PI / 2;
-    patch.position.set(x, 0.09, z);
-    patch.scale.set(sx, sz, 1);
-    field.add(patch);
-  };
-  grassPatch(-0.6, 0.15, 2.1, 1.15, '#3d7a36');
-  grassPatch(1.7, -0.7, 1.35, 0.85, '#6d8a3c');
 
   const acacia = (px: number, pz: number): void => {
     const trunk = new THREE.Mesh(
@@ -151,7 +200,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
     trunk.position.set(px, 0.35, pz);
     field.add(trunk);
     const crown = new THREE.Mesh(
-      new THREE.SphereGeometry(0.45, 8, 6),
+      new THREE.SphereGeometry(0.45, 18, 14),
       new THREE.MeshStandardMaterial({ color: '#5a7a38' }),
     );
     crown.position.set(px, 0.85, pz);
@@ -161,66 +210,71 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
   acacia(2.4, -1.8);
   acacia(0.5, 2);
 
-  const pond = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.9, 0.9, 0.03, 24),
-    new THREE.MeshStandardMaterial({ color: '#4a88b0', roughness: 0.2, metalness: 0.15 }),
-  );
-  pond.position.set(-1.2, 0.08, -0.6);
-  field.add(pond);
-
   const herd = new THREE.Group();
   field.add(herd);
-  const hideMat = new THREE.MeshBasicMaterial({ color: '#f4f1ea' });
-  const stripeMat = new THREE.MeshBasicMaterial({ color: '#1c1a17' });
-  const gnuMat = new THREE.MeshBasicMaterial({ color: '#6b4428' });
-  const gnuDark = new THREE.MeshBasicMaterial({ color: '#3a2418' });
+  const stripeCanvas = document.createElement('canvas');
+  stripeCanvas.width = 64;
+  stripeCanvas.height = 32;
+  const stripeCtx = stripeCanvas.getContext('2d');
+  if (stripeCtx) {
+    stripeCtx.fillStyle = '#f6f3ec';
+    stripeCtx.fillRect(0, 0, 64, 32);
+    stripeCtx.fillStyle = '#1b1916';
+    for (let x = 3; x < 64; x += 9) stripeCtx.fillRect(x, 0, 3, 32);
+  }
+  const stripeMap = new THREE.CanvasTexture(stripeCanvas);
+  stripeMap.colorSpace = THREE.SRGBColorSpace;
+  const zebraHide = new THREE.MeshBasicMaterial({ map: stripeMap });
+  const gnuHide = new THREE.MeshBasicMaterial({ color: '#6a4226' });
+  const gnuDark = new THREE.MeshBasicMaterial({ color: '#2e2118' });
+  const zebraDark = new THREE.MeshBasicMaterial({ color: '#241f1b' });
   const quadruped = (striped: boolean): THREE.Group => {
     const g = new THREE.Group();
-    const hide = striped ? hideMat : gnuMat;
-    const dark = striped ? stripeMat : gnuDark;
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.26, 0.22), hide);
-    body.position.set(0, 0.46, 0);
+    const hide = striped ? zebraHide : gnuHide;
+    const dark = striped ? zebraDark : gnuDark;
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 12), hide);
+    body.scale.set(1.65, 0.72, 0.62);
+    body.position.set(0, 0.48, 0);
     g.add(body);
-    if (striped) {
-      for (let s = 0; s < 4; s += 1) {
-        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.27, 0.23), dark);
-        stripe.position.set(-0.22 + s * 0.15, 0.46, 0);
-        g.add(stripe);
-      }
-    } else {
-      const hump = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.1, 0.18), dark);
-      hump.position.set(-0.06, 0.62, 0);
+    if (!striped) {
+      const hump = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), dark);
+      hump.scale.set(1.3, 0.7, 0.8);
+      hump.position.set(-0.06, 0.64, 0);
       g.add(hump);
     }
-    const legGeo = new THREE.BoxGeometry(0.06, 0.34, 0.06);
-    for (const [x, z] of [[-0.22, 0.07], [-0.22, -0.07], [0.2, 0.07], [0.2, -0.07]] as const) {
+    const legGeo = new THREE.CylinderGeometry(0.035, 0.028, 0.36, 6);
+    for (const [x, z] of [[-0.22, 0.07], [-0.22, -0.07], [0.22, 0.07], [0.22, -0.07]] as const) {
       const leg = new THREE.Mesh(legGeo, dark);
-      leg.position.set(x, 0.17, z);
+      leg.position.set(x, 0.18, z);
       g.add(leg);
     }
-    const neck = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.12), hide);
-    neck.position.set(0.38, 0.56, 0);
-    neck.rotation.z = -0.7;
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.18, 8), hide);
+    neck.position.set(0.36, 0.58, 0);
+    neck.rotation.z = -0.9;
     g.add(neck);
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.12), hide);
-    head.position.set(0.52, 0.62, 0);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), hide);
+    head.scale.set(1.25, 0.85, 0.75);
+    head.position.set(0.5, 0.66, 0);
     g.add(head);
-    const snout = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.08), hide);
-    snout.position.set(0.64, 0.58, 0);
+    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), hide);
+    snout.scale.set(1.4, 0.7, 0.7);
+    snout.position.set(0.6, 0.62, 0);
     g.add(snout);
-    for (const z of [-0.045, 0.045]) {
-      const ear = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.08, 0.025), dark);
-      ear.position.set(0.48, 0.7, z);
+    for (const z of [-0.04, 0.04]) {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 5), dark);
+      ear.scale.set(0.6, 1.4, 0.4);
+      ear.position.set(0.46, 0.74, z);
       g.add(ear);
       if (!striped) {
-        const horn = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.02, 0.11, 5), dark);
-        horn.position.set(0.46, 0.74, z);
-        horn.rotation.z = z > 0 ? -0.5 : 0.5;
+        const horn = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.1, 5), dark);
+        horn.position.set(0.48, 0.78, z);
+        horn.rotation.z = z > 0 ? -0.4 : 0.4;
         g.add(horn);
       }
     }
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 0.03), dark);
-    tail.position.set(-0.42, 0.5, 0);
+    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.02, 0.22, 5), dark);
+    tail.position.set(-0.4, 0.46, 0);
+    tail.rotation.z = 1.1;
     g.add(tail);
     return g;
   };
@@ -229,13 +283,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
     animal.position.set(-2.4 + i * 0.72, 0.08, i % 2 === 0 ? 0.4 : -0.4);
     herd.add(animal);
   }
-  const waterHole = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.35, 0.35, 0.04, 16),
-    new THREE.MeshStandardMaterial({ color: '#5088a8' }),
-  );
-  waterHole.position.set(1.8, 0.07, 0.4);
-  field.add(waterHole);
-
   let themeDark = isDarkTheme();
   const labelVec = new THREE.Vector3();
   let migrateT = 0.35;
