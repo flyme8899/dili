@@ -36,17 +36,17 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NortheastS
   const rims = new THREE.Group();
   scene.add(rims);
 
-  const mountains: ReadonlyArray<readonly [string, number, number]> = [
-    ['大兴安岭', 122, 48],
-    ['小兴安岭', 127, 47],
-    ['长白山', 128, 42],
+  const mMat = new THREE.MeshStandardMaterial({ color: '#3f6a3a', roughness: 0.9 });
+  const ridges: ReadonlyArray<{ lon: number; lat: number; len: number; rot: number; h: number }> = [
+    { lon: 122.2, lat: 48.2, len: 3.4, rot: 0.35, h: 0.7 },
+    { lon: 128.2, lat: 48.4, len: 2.6, rot: 1.15, h: 0.55 },
+    { lon: 128.2, lat: 42.4, len: 2.2, rot: 0.15, h: 0.85 },
   ];
-  const mGeo = new THREE.ConeGeometry(0.55, 1.6, 6);
-  const mMat = new THREE.MeshStandardMaterial({ color: '#5a7a4a', roughness: 0.9 });
-  for (const [, lon, lat] of mountains) {
-    const m = new THREE.Mesh(mGeo, mMat);
-    const { x, z } = lonLatToXZ(lon, lat);
-    m.position.set(x, terrain.sampleY(lon, lat) + 0.8, z);
+  for (const ridge of ridges) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.55, ridge.h, ridge.len), mMat);
+    const { x, z } = lonLatToXZ(ridge.lon, ridge.lat);
+    m.position.set(x, terrain.sampleY(ridge.lon, ridge.lat) + ridge.h / 2, z);
+    m.rotation.y = ridge.rot;
     rims.add(m);
   }
 
@@ -179,7 +179,11 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NortheastS
         if (p) helper.tag('soil', `黑土层剖面 · 腐殖质 ${(sd * 60 + 20).toFixed(0)} cm`, p.x, p.y, { key: '#2a2018', size: 0.88, op: alpha });
       }
       tagLonLat(helper, 'dxal', '大兴安岭', 122, 48, terrain.sampleY, { size: 0.82, op: alpha });
+      tagLonLat(helper, 'xxal', '小兴安岭', 128, 48.5, terrain.sampleY, { size: 0.82, op: alpha });
       tagLonLat(helper, 'cbs', '长白山', 128, 42, terrain.sampleY, { size: 0.82, op: alpha });
+      tagLonLat(helper, 'sj', '三江平原', 132, 47.2, terrain.sampleY, { size: 0.78, op: alpha });
+      tagLonLat(helper, 'sn', '松嫩平原', 125, 46.2, terrain.sampleY, { size: 0.78, op: alpha });
+      tagLonLat(helper, 'lh', '辽河平原', 123, 42.2, terrain.sampleY, { size: 0.78, op: alpha });
       if (boolOf(state, 'showWetland', true)) {
         tagLonLat(helper, 'zl', '扎龙湿地', 124.2, 47.2, terrain.sampleY, { key: '#6a9890', size: 0.8, op: alpha });
       }
@@ -195,7 +199,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NortheastS
 
     dispose() {
       terrain.dispose();
-      mGeo.dispose();
       mMat.dispose();
       snowGeo.dispose();
       snowMat.dispose();

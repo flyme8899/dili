@@ -240,7 +240,7 @@ const TERRAIN_FS_OPAQUE = `{
     if (uI > 0.0 && uMark > 0.0) {
       float k = h / uI, lev = floor(k + 0.5) * uI, px = abs(k - floor(k + 0.5)) * uI / fw;
       float show = step(0.5, lev) * step(lev, uMark + 0.5), idx = step(abs(mod(lev, 500.0)), 0.5);
-      float w = 0.55 + 0.4 * idx;
+      float w = 1.35 + 0.7 * idx;
       vec3 lc = mix(uLineR, uLineM * mix(1.0, 1.5, uMap), max(uMap, uTint));
       outgoingLight = mix(outgoingLight, lc, (1.0 - smoothstep(w, w + 0.9, px)) * show * (h < uW ? 0.4 : 0.9));
     }
@@ -1679,8 +1679,8 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
     terrainU.uW.value = activeW;
     terrainU.uMap.value = mapBlend;
     terrainU.uTint.value = view.step === 3 && view.tint ? 1 : 0;
-    terrainU.uI.value = view.step === 1 ? view.interval : 100;
-    terrainU.uMark.value = activeMark;
+    terrainU.uI.value = view.step === 1 || view.step === 2 ? view.interval : 100;
+    terrainU.uMark.value = view.step === 1 || view.step === 2 ? 1e9 : activeMark;
     terrainU.uShore.value = view.step === 1 && water > 1 ? 1 : 0;
     terrainU.uTime.value = elapsed;
     terrainU.uDetail.value = 0.15;
@@ -1915,8 +1915,8 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
       }
     }
 
-    // 第 3 步：山体五部位高亮 + 防剧透测验标点
-    if (view.step === 2) {
+    // 第 2 步就要在小岛上读出部位；第 3 步继续高亮
+    if (view.step === 1 || view.step === 2) {
       const drawPart = (partKey: string, withText: boolean): void => {
         const info = ISLAND_PARTS.find((item) => item.key === partKey);
         if (!info) return;
@@ -1991,6 +1991,8 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
         }
       } else if (view.part) {
         drawPart(view.part, true);
+      } else if (view.step === 1) {
+        for (const key of ['peak', 'ridge', 'valley', 'saddle', 'cliff'] as const) drawPart(key, true);
       }
     }
 

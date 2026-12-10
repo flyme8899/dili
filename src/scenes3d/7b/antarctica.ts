@@ -245,7 +245,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
     exposure: 0.88,
     style: { bgTop: '#0a1420', bgBottom: '#1a2838' },
     theme: { dark: { bgTop: '#060c14', bgBottom: '#101c28', exposure: 0.65 } },
-    cam: { ...DEFAULT_CAM, dist: [3, 50] as const, far: 110 },
+    cam: { ...DEFAULT_CAM, dist: [2.6, 50] as const, el: [-89, 80] as const, az: [-180, 180] as const, far: 110 },
 
     poseKey(state) {
       return `${resolveMode(state)}|${strOf(state, 'view', '')}`;
@@ -259,7 +259,8 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
       if (mode === 'icecap') {
         return { target: new THREE.Vector3(0, 0.8, 0), az: -35, el: 42, dist: 20 };
       }
-      return { target: new THREE.Vector3(0, 0, 0), az: 0, el: -28, dist: 4.5 };
+      // 默认从南极上空看，南极大陆占画面主体
+      return { target: new THREE.Vector3(0, -0.2, 0), az: 30, el: -84, dist: 4.6 };
     },
 
     update(state, dt, elapsed) {
@@ -328,10 +329,17 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
         }
         return;
       }
-      lonLatToVec3(0, -75, globeLabelVec, EARTH_R * 1.04);
+      lonLatToVec3(76, -80, globeLabelVec, EARTH_R * 1.02);
       globe.earth.localToWorld(globeLabelVec);
       let p = helper.scr(globeLabelVec);
-      if (p) helper.tag('ant', '南极大陆', p.x, p.y, { key: '#d0e8f8', size: 0.85, op: alpha });
+      if (p) helper.tag('ant', '南极大陆', p.x, p.y, { key: '#d0e8f8', size: 0.9, op: alpha });
+      for (const st of CHINA_STATIONS) {
+        if (st.lat > -60) continue;
+        lonLatToVec3(st.lon, st.lat, globeLabelVec, EARTH_R * 1.05);
+        globe.earth.localToWorld(globeLabelVec);
+        const sp = helper.scr(globeLabelVec);
+        if (sp) helper.tag(`st-${st.id}`, st.name, sp.x, sp.y, { key: '#e85040', size: 0.72, op: alpha * 0.95 });
+      }
       lonLatToVec3(0, 85, globeLabelVec, EARTH_R * 1.04);
       globe.earth.localToWorld(globeLabelVec);
       p = helper.scr(globeLabelVec);

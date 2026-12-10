@@ -565,9 +565,12 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
   };
 
   const poseFor = (state: ClimateState): { target: THREE.Vector3; az: number; el: number; dist: number } => {
-    // 课意是气温折线 + 降水柱。太阳高度仍留在院里，但默认和「看太阳高度」都先对准这张图。
-    if (state.view === 'compare' || state.view === 'sunAngle' || !state.view) {
-      return { target: poseCompare, az: state.view === 'sunAngle' ? 18 : 0, el: state.view === 'sunAngle' ? 22 : 14, dist: 15 };
+    // 第 4 步看四合院和正午太阳高度；其余步骤对准气温折线与降水柱。
+    if (state.view === 'sunAngle') {
+      return { target: new THREE.Vector3(CX, 1.5, CZ), az: 28, el: 24, dist: 16 };
+    }
+    if (state.view === 'compare' || !state.view) {
+      return { target: poseCompare, az: 0, el: 14, dist: 15 };
     }
     if (state.view === 'top') return { target: poseTop, az: 0, el: 78, dist: 44 };
     if (state.view === 'tilt') return { target: poseDefault, az: 34, el: 26, dist: 40 };

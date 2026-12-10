@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import type { BaseLab3DState, World3DPose } from '@/contracts/scene3d';
 import { buildGenericHeightfield, fbm, relaxCliffs, valueNoise } from '@/components/three/terrainUtils';
+import { CHINA_ISLANDS, CHINA_MAIN, pointInRing } from './_helpersA';
 
 export const DEG = Math.PI / 180;
 
@@ -69,28 +70,13 @@ export function heightToY(hMeters: number): number {
   return Math.max(hMeters, -80) * CN.hScale;
 }
 
-/** 粗略中国陆地掩码（示意多边形 + 噪声扰动，供着色/拾取） */
+/** 中国陆地掩码：真实国界外环 + 海南、台湾等岛屿，不再用矩形地台。 */
 export function chinaLandMask(lon: number, lat: number): number {
-  const n = (valueNoise(lon * 0.12 + 3.1, lat * 0.14 + 7.7) - 0.5) * 1.8;
-  const la = lat + n * 0.35;
-  const lo = lon + n * 0.45;
-  // 主陆矩形 + 东北凸出 + 海南/台湾近似
-  let m = 0;
-  if (lo > 73 && lo < 135 && la > 18 && la < 53.8) {
-    // 西北沙漠盆地仍算陆地
-    m = 1;
-    // 切割南海大片空白：南方沿海以南、经度偏东的开阔海
-    if (la < 20.2 && lo > 108 && lo < 120) m *= smoothstep(20.2, 18.5, la);
-    // 渤海/黄海凹口
-    if (la > 36 && la < 41 && lo > 119.5 && lo < 124.5) m *= 0.35 + 0.65 * smoothstep(119.5, 117.8, lo);
+  if (pointInRing(lon, lat, CHINA_MAIN)) return 1;
+  for (const island of CHINA_ISLANDS) {
+    if (pointInRing(lon, lat, island)) return 1;
   }
-  // 台湾
-  if (lo > 119.8 && lo < 122.2 && la > 21.8 && la < 25.4) m = Math.max(m, 1);
-  // 海南
-  if (lo > 108.5 && lo < 111.2 && la > 18.0 && la < 20.2) m = Math.max(m, 1);
-  // 西边界收紧（帕米尔尖角）
-  if (lo < 78 && la < 38) m *= smoothstep(73, 78, lo);
-  return clamp(m, 0, 1);
+  return 0;
 }
 
 /**
@@ -177,6 +163,7 @@ export function buildChinaTerrain(options?: {
   const pos = geometry.getAttribute('position') as THREE.BufferAttribute;
   const aH = geometry.getAttribute('aH') as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
+  const landAttr = new Float32Array(pos.count);
   const cLow = new THREE.Color();
   const cMid = new THREE.Color();
   const cHigh = new THREE.Color();
@@ -211,6 +198,7 @@ export function buildChinaTerrain(options?: {
     const z = pos.getZ(i);
     const { lon, lat } = xzToLonLat(x, z);
     const land = chinaLandMask(lon, lat);
+    landAttr[i] = land >= 0.5 && h >= 0 ? 1 : 0;
     if (land < 0.35 || h < 0) {
       colors[i * 3] = cSea.r;
       colors[i * 3 + 1] = cSea.g;
@@ -231,6 +219,7 @@ export function buildChinaTerrain(options?: {
     }
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.setAttribute('aLand', new THREE.BufferAttribute(landAttr, 1));
   relaxCliffs(geometry, seg + 1, 0.48, 5);
   geometry.computeVertexNormals();
 
@@ -240,6 +229,15 @@ export function buildChinaTerrain(options?: {
     metalness: 0.02,
     flatShading: false,
   });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aLand;\nvarying float vLand;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLand = aLand;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vLand;')
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vLand < 0.5) discard;');
+  };
+  material.customProgramCacheKey = () => 'china-outline-discard';
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
   mesh.castShadow = true;

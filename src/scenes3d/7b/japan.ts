@@ -66,7 +66,10 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<JapanState>
     new THREE.MeshStandardMaterial({ color: '#8a9aaa', roughness: 0.85, emissive: '#4a3038', emissiveIntensity: 0.08 }),
   );
   const fujiPos = lonLatToXZ(JAPAN_REG, 138.7, 35.36);
-  fuji.position.set(fujiPos.x, terrain.sampleY(138.7, 35.36) + 0.7, fujiPos.z);
+  const tokyo = lonLatToXZ(JAPAN_REG, 139.7, 35.7);
+  const tokyoY = terrain.sampleY(139.7, 35.7);
+  fuji.position.set(tokyo.x - 0.7, Math.max(tokyoY, 0.2) + 0.22, tokyo.z + 0.05);
+  fuji.scale.set(0.38, 0.48, 0.38);
   const fujiSnow = new THREE.Mesh(
     new THREE.ConeGeometry(0.11, 0.32, 12),
     new THREE.MeshStandardMaterial({ color: '#f4f7fb', roughness: 0.45 }),
@@ -99,7 +102,8 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<JapanState>
     new THREE.BoxGeometry(0.35, 0.08, 9),
     new THREE.MeshStandardMaterial({ color: '#1a4878', roughness: 0.3, metalness: 0.25 }),
   );
-  trench.position.set(fujiPos.x + 1.4, terrain.sampleY(139.5, 36) - 0.15, fujiPos.z);
+  trench.position.set(tokyo.x + 0.85, Math.max(tokyoY, 0) - 0.35, tokyo.z);
+  trench.scale.set(1, 1, 0.45);
   scene.add(trench);
 
   // 震源散点
@@ -188,9 +192,9 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<JapanState>
       terrain.tray.visible = !section;
 
       const prog = clamp(numOf(state, 'subductProgress', 0.35), 0, 1);
-      // 俯冲板块和海沟只在剖面视角出现，列岛全景留给富士山和岛弧
-      subductGroup.visible = section;
-      trench.visible = section;
+      // 全景也要看见俯冲：板块在岛弧东侧下插，剖面步只是把切口剖开
+      subductGroup.visible = true;
+      trench.visible = true;
       subductGroup.position.y = -0.4 + prog * 0.5;
       (mantle.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.5 + prog * 0.6;
 

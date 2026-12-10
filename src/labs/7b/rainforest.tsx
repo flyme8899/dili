@@ -57,7 +57,7 @@ const INITIAL: BrExtra = {
 };
 
 const STEP_DEFAULTS: Record<number, Partial<BrExtra>> = {
-  0: { sceneMode: 'earth', view: 'earth' },
+  0: { sceneMode: 'canopy', view: 'canopy' },
   1: { sceneMode: 'brazil', view: 'brazil', cropMetric: 'coffee' },
   2: { sceneMode: 'brazil', view: 'brazil', cropMetric: 'soy' },
   3: { sceneMode: 'canopy', view: 'canopy', deforestYear: 2005, canopyHeight: 3.2 },

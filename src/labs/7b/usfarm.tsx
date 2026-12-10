@@ -61,7 +61,7 @@ const INITIAL: UsExtra = {
 };
 
 const STEP_DEFAULTS: Record<number, Partial<UsExtra>> = {
-  0: { sceneMode: 'earth', view: 'earth', month: 7 },
+  0: { sceneMode: 'usa', view: 'usa', month: 7 },
   1: { sceneMode: 'usa', view: 'usa', sectionLat: 40 },
   2: { sceneMode: 'usa', view: 'usa', selectedBelt: 'all', dragCrop: '' },
   3: { sceneMode: 'farm', view: 'farm', month: 7 },

@@ -20,7 +20,7 @@ import type {
   World3DLabelHelper,
 } from '@/contracts/scene3d';
 import { createWorldSceneModule, type WorldHostContext } from '@/components/three/worldHost';
-import { Y0, addLights, buildGlobeRig, buildRoom, canvas2d, clamp } from '@/components/three/room3d';
+import { Y0, addLights, buildGlobeRig, canvas2d, clamp } from '@/components/three/room3d';
 import { DEG, createEarthTexture, latCode, lonCode, lonLatToVec3, vec3ToLonLat, wrapLon } from '@/components/three/globeUtils';
 import { valueNoise } from '@/components/three/terrainUtils';
 import { placeProp, type PropParams } from '@/components/three/props';
@@ -598,16 +598,20 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
   const scene = new THREE.Scene();
   scene.environmentIntensity = 0.26;
   const lights = addLights(scene);
-  buildRoom(renderer, scene);
+  const deskMat = new THREE.MeshStandardMaterial({ color: '#8d6238', roughness: 0.84 });
+  const desk = new THREE.Mesh(new THREE.BoxGeometry(12, 0.18, 7), deskMat);
+  desk.position.set(0.3, -1.82, 0.15);
+  desk.receiveShadow = true;
+  scene.add(desk);
   const rig = buildGlobeRig(renderer, { texture: host.envTexture } as unknown as THREE.WebGLRenderTarget, scene);
 
-  const { texture: climateTexture } = buildClimateTexture(renderer, 1024);
+  const { texture: climateTexture } = buildClimateTexture(renderer, 512);
   const earth = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 96, 72),
+    new THREE.SphereGeometry(1, 48, 32),
     new THREE.MeshStandardMaterial({ map: climateTexture, roughness: 0.78, metalness: 0.02 }),
   );
-  earth.castShadow = true;
-  earth.receiveShadow = true;
+  earth.castShadow = false;
+  earth.receiveShadow = false;
   rig.spinG.add(earth);
 
   // 大气辉光（背面菲涅尔）
@@ -847,8 +851,7 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
         if (lat !== ringLat) {
           ringLat = lat;
           const r = Math.max(0.05, Math.cos(lat * DEG));
-          latRing.geometry.dispose();
-          latRing.geometry = new THREE.TorusGeometry(r * 1.006, 0.008, 8, 160);
+          latRing.scale.set(r, r, 1);
           latDisc.scale.setScalar(r);
           latGroup.position.y = Math.sin(lat * DEG) * 1.006;
         }

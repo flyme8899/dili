@@ -20,6 +20,7 @@ import {
   savannaGrassColor,
   strOf,
   tagLonLatRegion,
+  xzToLonLat,
 } from './_helpersC';
 
 export interface SavannaState extends BaseLab3DState {
@@ -38,6 +39,17 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
   const lights = addWorldLights(scene, '#ffd8a0');
   const terrain = buildRegionTerrain(AFRICA_BOX, africaHeight, 'savanna');
   scene.add(terrain.root);
+  const africaPos = terrain.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+  const africaCol = terrain.mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+  const bandColor = new THREE.Color();
+  for (let i = 0; i < africaPos.count; i += 1) {
+    if (africaPos.getY(i) < 0.02) continue;
+    const { lat } = xzToLonLat(AFRICA_BOX, africaPos.getX(i), africaPos.getZ(i));
+    const a = Math.abs(lat);
+    bandColor.set(a < 8 ? '#1f6b34' : a < 16 ? '#c6b24a' : a < 32 ? '#d2b07a' : '#7ea06a');
+    africaCol.setXYZ(i, bandColor.r, bandColor.g, bandColor.b);
+  }
+  africaCol.needsUpdate = true;
 
   const mapRoot = new THREE.Group();
   const serengetiRoot = new THREE.Group();
@@ -107,13 +119,21 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
   field.add(ground);
 
   const grassMat = new THREE.MeshStandardMaterial({ color: savannaGrassColor(6), roughness: 0.88 });
-  for (let row = 0; row < 10; row += 1) {
-    for (let col = 0; col < 14; col += 1) {
-      const h = 0.06 + ((row + col) % 4) * 0.03;
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.28, h, 0.2), grassMat);
-      blade.position.set(-3.6 + col * 0.52, 0.06 + h / 2, -2.4 + row * 0.48);
-      field.add(blade);
-    }
+  // 南北对称气候带：雨林—草原—沙漠，不再用方格草地
+  const climateBands: ReadonlyArray<readonly [number, string]> = [
+    [-2.4, '#c4a36a'],
+    [-1.15, '#c6b24a'],
+    [0, '#2f7a3a'],
+    [1.15, '#c6b24a'],
+    [2.4, '#c4a36a'],
+  ];
+  for (const [z, color] of climateBands) {
+    const band = new THREE.Mesh(
+      new THREE.BoxGeometry(7.4, 0.06, 1.05),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.9 }),
+    );
+    band.position.set(0, 0.1, z);
+    field.add(band);
   }
 
   const acacia = (px: number, pz: number): void => {
@@ -141,11 +161,14 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
   pond.position.set(-1.2, 0.08, -0.6);
   field.add(pond);
 
-  const herdCount = 48;
-  const herdGeo = new THREE.ConeGeometry(0.06, 0.14, 4);
-  const herdMat = new THREE.MeshStandardMaterial({ color: '#3a3028' });
-  const herd = new THREE.InstancedMesh(herdGeo, herdMat, herdCount);
+  const herdCount = 14;
+  const beastMat = new THREE.MeshStandardMaterial({ color: '#4a3828', roughness: 0.8, side: THREE.DoubleSide });
+  const zebraMat = new THREE.MeshStandardMaterial({ color: '#f2f0ea', roughness: 0.75, side: THREE.DoubleSide });
+  const beastGeo = new THREE.BoxGeometry(0.34, 0.1, 0.045);
+  const herd = new THREE.InstancedMesh(beastGeo, beastMat, herdCount);
   field.add(herd);
+  const stripes = new THREE.InstancedMesh(new THREE.BoxGeometry(0.34, 0.1, 0.02), zebraMat, 6);
+  field.add(stripes);
   const tmp = new THREE.Object3D();
 
   const waterHole = new THREE.Mesh(
@@ -180,12 +203,12 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
     pose(state, viewKey) {
       const mode = resolveMode(state, viewKey);
       if (mode === 'serengeti') {
-        return { target: new THREE.Vector3(9, 0.8, -1), az: 28, el: 32, dist: 11 };
+        return { target: new THREE.Vector3(9, 0.6, -1), az: 6, el: 16, dist: 12 };
       }
       if (viewKey === 'rift') {
         return poseAtRegion(AFRICA_BOX, 36.5, 0, terrain.sampleY, { az: -10, el: 38, dist: 16 });
       }
-      return poseAtRegion(AFRICA_BOX, 22, -2, terrain.sampleY, { az: -38, el: 50, dist: 28 });
+      return poseAtRegion(AFRICA_BOX, 20, 0, terrain.sampleY, { az: -20, el: 62, dist: 26 });
     },
 
     update(state, dt) {
@@ -219,15 +242,18 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
         const baseT = MIGRATION_MONTH_T[month - 1] ?? 0.5;
         migrateT = play ? (playPhase * 0.08) % 1 : baseT;
         for (let i = 0; i < herdCount; i += 1) {
-          const u = (migrateT + i / herdCount + (i % 3) * 0.04) % 1;
-          const angle = u * Math.PI * 1.6 - 0.8;
-          const rad = 1.2 + (i % 5) * 0.08;
-          tmp.position.set(Math.cos(angle) * rad, 0.1, Math.sin(angle) * rad * 0.7);
-          tmp.rotation.y = -angle + Math.PI / 2;
+          const u = (migrateT + i / herdCount) % 1;
+          const x = -3.1 + u * 6.2;
+          const savannaSide = i % 2 === 0 ? 1.15 : -1.15;
+          tmp.position.set(x, 0.2, savannaSide + (i % 3) * 0.05);
+          tmp.rotation.set(0, 0, 0);
+          tmp.scale.set(i < 6 ? 1 : 0.85, 1, 1);
           tmp.updateMatrix();
           herd.setMatrixAt(i, tmp.matrix);
+          if (i < 6) stripes.setMatrixAt(i, tmp.matrix);
         }
         herd.instanceMatrix.needsUpdate = true;
+        stripes.instanceMatrix.needsUpdate = true;
       }
 
       const trade = strOf(state, 'tradeLayer', 'none');
@@ -267,8 +293,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
 
     dispose() {
       terrain.dispose();
-      herdGeo.dispose();
-      herdMat.dispose();
+      beastGeo.dispose();
+      beastMat.dispose();
       disposeObject3D(mapRoot);
       disposeObject3D(serengetiRoot);
       releaseWorldResources(scene);

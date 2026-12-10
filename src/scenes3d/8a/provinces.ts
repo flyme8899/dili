@@ -27,12 +27,12 @@ import {
   bool,
   buildChinaBaseMesh,
   disposeObject,
-  extrudeLonLatRing,
   isDarkTheme,
   lonLatToSand,
   str,
   type LonLat,
 } from './_helpersA';
+import { PROVINCE_PARTS, type ProvincePart } from '@/data/geo/provinceRings';
 
 type FilterGroup =
   | 'all'
@@ -123,23 +123,31 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
-/** 数据里的省界是绕行政中心的小环，原样挤出就像一堆小圆。按面积从质心放大，铺成中国布局。 */
-function enlargedRing(def: ProvinceDef): LonLat[] {
-  const ring = def.ring;
-  let lon = 0;
-  let lat = 0;
-  for (const [x, y] of ring) {
-    lon += x;
-    lat += y;
+function extrudePart(part: ProvincePart): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  const plot = (ring: readonly LonLat[], path: THREE.Shape | THREE.Path): void => {
+    ring.forEach(([lon, lat], index) => {
+      const [x, z] = lonLatToSand(lon, lat);
+      if (index === 0) path.moveTo(x, -z);
+      else path.lineTo(x, -z);
+    });
+  };
+  plot(part.outer, shape);
+  for (const hole of part.holes) {
+    const path = new THREE.Path();
+    plot(hole, path);
+    shape.holes.push(path);
   }
-  lon /= ring.length;
-  lat /= ring.length;
-  const cos = Math.cos((lat * Math.PI) / 180);
-  let radius = 0.25;
-  for (const [x, y] of ring) radius = Math.max(radius, Math.hypot((x - lon) * cos, y - lat));
-  const target = Math.min(6.4, Math.max(1.05, Math.sqrt(Math.max(def.area, 0.4)) * 0.55));
-  const scale = target / radius;
-  return ring.map(([x, y]) => [lon + (x - lon) * scale, lat + (y - lat) * scale] as LonLat);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: TILE_DEPTH,
+    bevelEnabled: true,
+    bevelThickness: 0.008,
+    bevelSize: 0.006,
+    bevelSegments: 1,
+    curveSegments: 1,
+  });
+  geo.rotateX(-Math.PI / 2);
+  return geo;
 }
 
 function makeStampTexture(abbr: string, name: string): THREE.CanvasTexture {
@@ -249,7 +257,8 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
   const byId = new Map<string, ProvTile>();
 
   for (const def of PROVINCES) {
-    const geo = extrudeLonLatRing(enlargedRing(def), TILE_DEPTH, 0.012);
+    const parts = PROVINCE_PARTS[def.id] ?? [{ outer: def.ring, holes: [] }];
+    const geo = extrudePart(parts[0]);
     const material = new THREE.MeshStandardMaterial({
       color: def.color,
       roughness: 0.78,
@@ -261,6 +270,12 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.userData.provId = def.id;
+    for (const extra of parts.slice(1)) {
+      const island = new THREE.Mesh(extrudePart(extra), material);
+      island.castShadow = true;
+      island.receiveShadow = true;
+      mesh.add(island);
+    }
 
     const [cx, cz] = lonLatToSand(def.lon, def.lat);
     const stampMap = makeStampTexture(def.abbr, def.name);
@@ -277,6 +292,10 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
     stamp.rotation.x = Math.PI / 2;
     stamp.position.set(cx, -0.02, cz);
     stamp.visible = false;
+    const face = stamp.clone();
+    face.position.set(cx, TILE_DEPTH + 0.03, cz);
+    face.visible = true;
+    mesh.add(face);
     mesh.add(stamp);
 
     // group 置于质心，mesh 反向偏移 → 绕质心翻转

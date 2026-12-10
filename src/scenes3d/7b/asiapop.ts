@@ -72,6 +72,30 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
   shareBoard.position.set(lonToX(74), 2.2, latToZ(18));
   scene.add(shareBoard);
 
+  const people = new THREE.Group();
+  const personGeo = new THREE.CapsuleGeometry(0.07, 0.12, 2, 6);
+  const shares: ReadonlyArray<readonly [number, string]> = [
+    [59, '#d23b2e'],
+    [18, '#3d8f4a'],
+    [9, '#3a6fbf'],
+    [8, '#e0a030'],
+    [5, '#7a4ea3'],
+    [1, '#4aa0c8'],
+  ];
+  let personIndex = 0;
+  for (const [count, color] of shares) {
+    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
+    for (let n = 0; n < count; n += 1) {
+      const fig = new THREE.Mesh(personGeo, mat);
+      const col = personIndex % 10;
+      const row = Math.floor(personIndex / 10);
+      fig.position.set(lonToX(62) + col * 0.28, 0.2, latToZ(22) - row * 0.32);
+      people.add(fig);
+      personIndex += 1;
+    }
+  }
+  scene.add(people);
+
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
   const barMeta: Array<{ lon: number; lat: number }> = [];
@@ -153,6 +177,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
       terrainMat.opacity = overlay === 'none' ? 1 : overlay === 'relief' ? 0.82 : 0.55;
       terrainMat.needsUpdate = true;
       updateBars(state);
+      const viewName = strOf(state, 'view', 'overview');
+      const showPeople = viewName === 'overview' && strOf(state, 'barMetric', 'pop') === 'pop';
+      people.visible = showPeople;
+      bars.visible = !showPeople;
     },
     labels(helper: World3DLabelHelper, state, alpha) {
       const metric = strOf(state, 'barMetric', 'pop');

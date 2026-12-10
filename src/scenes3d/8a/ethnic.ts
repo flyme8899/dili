@@ -381,7 +381,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<EthnicStat
     root.userData.houseKey = ethnic.house;
 
     const blob = new THREE.Mesh(
-      new THREE.CircleGeometry(0.85, 28),
+      new THREE.CircleGeometry(2.15, 28),
       new THREE.MeshStandardMaterial({
         color: ethnic.color,
         transparent: true,
@@ -395,7 +395,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<EthnicStat
     root.add(blob);
 
     const cone = new THREE.Mesh(
-      new THREE.ConeGeometry(0.18, 0.42, 10),
+      new THREE.ConeGeometry(0.1, 0.16, 8),
       new THREE.MeshStandardMaterial({
         color: ethnic.color,
         emissive: ethnic.color,

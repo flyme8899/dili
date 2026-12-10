@@ -86,7 +86,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IsothermSt
   const qhPts = QINLING_HUAIHE.map(([lon, lat]) => lonLatToWorld(lon, lat, 0));
   for (const p of qhPts) p.y = terrain.tempToY(0) + 0.02;
   const qhCurve = new THREE.CatmullRomCurve3(qhPts);
-  const qhGeo = new THREE.TubeGeometry(qhCurve, 48, 0.035, 6, false);
+  const qhGeo = new THREE.TubeGeometry(qhCurve, 64, 0.09, 8, false);
   const qhMat = new THREE.MeshStandardMaterial({
     color: '#2b67a3',
     emissive: '#2b67a3',
@@ -95,6 +95,41 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IsothermSt
   });
   const qhLine = new THREE.Mesh(qhGeo, qhMat);
   scene.add(qhLine);
+  const zeroTagCanvas = document.createElement('canvas');
+  zeroTagCanvas.width = 512;
+  zeroTagCanvas.height = 128;
+  const zeroCtx = zeroTagCanvas.getContext('2d');
+  if (zeroCtx) {
+    zeroCtx.fillStyle = '#f4f8fc';
+    zeroCtx.fillRect(0, 0, 512, 128);
+    zeroCtx.fillStyle = '#1d4e89';
+    zeroCtx.font = 'bold 42px sans-serif';
+    zeroCtx.fillText('1月 0°C · 秦岭—淮河', 24, 78);
+  }
+  const zeroTag = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 0.8),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(zeroTagCanvas), toneMapped: false, side: THREE.DoubleSide }),
+  );
+  zeroTag.position.set(lonToX(112), terrain.tempToY(0) + 0.9, latToZ(34));
+  scene.add(zeroTag);
+  const profile = new THREE.Group();
+  const nsCities: ReadonlyArray<readonly [string, number]> = [
+    ['哈尔滨', -18],
+    ['北京', -4],
+    ['武汉', 3],
+    ['广州', 14],
+    ['海口', 18],
+  ];
+  nsCities.forEach(([, temp], index) => {
+    const h = 0.2 + (temp + 22) * 0.045;
+    const bar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, h, 0.28),
+      new THREE.MeshStandardMaterial({ color: temp < 0 ? '#3a6ea5' : '#d06048', roughness: 0.6 }),
+    );
+    bar.position.set(lonToX(132), h / 2, latToZ(48 - index * 4));
+    profile.add(bar);
+  });
+  scene.add(profile);
 
   // 温度计探针
   const probeGroup = new THREE.Group();

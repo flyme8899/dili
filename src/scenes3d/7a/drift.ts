@@ -495,7 +495,7 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
         case 'top':
           return { target, az: 0, el: 80, dist: 5.4 };
         default:
-          return { target, az: 18, el: 20, dist: 5.6 };
+          return { target, az: -48, el: 16, dist: 4.6 };
       }
     },
     update(state, dt) {
