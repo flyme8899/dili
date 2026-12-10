@@ -75,9 +75,17 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<UsfarmState
   globe.earth.add(hi);
 
   const lights = addWorldLights(scene, '#b0c8e8');
-  lights.key.intensity = 0.55;
   const amb = new THREE.AmbientLight('#304060', 0.35);
   scene.add(amb);
+  if (host.software) {
+    lights.key.intensity = 1.85;
+    lights.hemi.intensity = 1.15;
+    lights.fill.intensity = 0.75;
+    amb.color.set('#f4efe4');
+    amb.intensity = 0.72;
+  } else {
+    lights.key.intensity = 0.55;
+  }
   const terrain = buildRegionTerrain(USA_BOX, usaHeight, 'usa');
   usaRoot.add(terrain.root);
 

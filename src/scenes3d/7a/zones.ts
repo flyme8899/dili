@@ -593,11 +593,46 @@ const WALK_LON = 22;
 const walkLat = (t: number): number => 0 + clamp(t, 0, 1) * 70;
 
 // ───────────────────────── 场景工厂 ─────────────────────────
+/** 软件渲染上书房和微缩模型改用 Lambert，只留地球仪是标准材质，避免每个标准材质都编一套多灯着色器。 */
+function softenStandardMaterials(root: THREE.Object3D): void {
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh || mesh.name === 'zonesEarth') return;
+    const convert = (material: THREE.Material): THREE.Material => {
+      if (!(material instanceof THREE.MeshStandardMaterial) && !(material instanceof THREE.MeshPhysicalMaterial)) return material;
+      return new THREE.MeshLambertMaterial({
+        color: material.color.clone(),
+        map: material.map,
+        transparent: material.transparent,
+        opacity: material.opacity,
+        side: material.side,
+        alphaTest: material.alphaTest,
+        depthWrite: material.depthWrite,
+        name: material.name,
+      });
+    };
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(convert) : convert(mesh.material);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+  });
+}
+
 const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
   const { renderer } = host;
   const scene = new THREE.Scene();
   scene.environmentIntensity = 0.26;
-  const lights = addLights(scene);
+  // 软件渲染上影棚 6 灯会让每个标准材质的着色器编译到数分钟。只留半球光和一盏方向光。
+  const lights = host.software
+    ? (() => {
+        scene.userData.softwareLit = true;
+        const hemi = new THREE.HemisphereLight(0xe8eff6, 0x4a3120, 0.9);
+        const key = new THREE.DirectionalLight(0xffe0b2, 1.55);
+        key.position.set(-4.2, 8.2, 6);
+        key.castShadow = false;
+        scene.add(hemi, key);
+        return { hemi, key, fill: key, rim: key, room: key, camFill: key };
+      })()
+    : addLights(scene);
   buildRoom(renderer, scene);
   const rig = buildGlobeRig(renderer, { texture: host.envTexture } as unknown as THREE.WebGLRenderTarget, scene);
 
@@ -607,9 +642,11 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
     new THREE.SphereGeometry(1, host.software ? 48 : 96, host.software ? 32 : 72),
     new THREE.MeshStandardMaterial({ map: climateTexture, roughness: 0.78, metalness: 0.02 }),
   );
-  earth.castShadow = true;
+  earth.castShadow = !host.software;
   earth.receiveShadow = true;
+  earth.name = 'zonesEarth';
   rig.spinG.add(earth);
+  if (host.software) softenStandardMaterials(scene);
 
   // 大气辉光（背面菲涅尔）
   const atmosMaterial = new THREE.ShaderMaterial({
@@ -690,7 +727,11 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
     if (dioramaZone === zoneItem) return;
     dioramaZone = zoneItem;
     clearGroup(dioramaRoot);
-    if (zoneItem) dioramaRoot.add(buildDiorama(zoneItem));
+    if (zoneItem) {
+      const diorama = buildDiorama(zoneItem);
+      if (host.software) softenStandardMaterials(diorama);
+      dioramaRoot.add(diorama);
+    }
   };
 
   // ── 主题 ──
@@ -698,6 +739,13 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
   let frameTick = 0;
   const applyTheme = (dark: boolean): void => {
     themeDark = dark;
+    if (host.software) {
+      lights.hemi.intensity = dark ? 0.5 : 0.95;
+      lights.key.intensity = dark ? 1.05 : 1.65;
+      renderer.toneMappingExposure = dark ? 1.05 : 1.25;
+      scene.environmentIntensity = 0;
+      return;
+    }
     lights.hemi.intensity = dark ? 0.1 : 0.5;
     lights.key.intensity = dark ? 2.7 : 3.5;
     lights.fill.intensity = dark ? 0.1 : 0.34;

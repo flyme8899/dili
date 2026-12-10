@@ -216,6 +216,8 @@ function morphMaterial(
         '#include <common>',
         `#include <common>
 attribute vec3 aFlat;
+attribute vec3 aFlat0;
+attribute vec3 aSph0;
 attribute vec3 aSphN;
 attribute vec3 aFlatN;
 attribute float aPlate;
@@ -233,8 +235,11 @@ uniform float uSelOn;`,
         '#include <begin_vertex>',
         `float plateSel = step(abs(aPlate - uSel), 0.5) * uSelOn;
 float plateLift = (aLift + plateSel * 0.42) * uSplit;
-vec3 plateSph = position + normalize(position) * plateLift;
-vec3 plateFlat = aFlat + vec3(0.0, plateLift, 0.0);
+float seam = smoothstep(0.08, 0.55, uCurl);
+vec3 sphBase = mix(aSph0, position, seam);
+vec3 flatBase = mix(aFlat0, aFlat, seam);
+vec3 plateSph = sphBase + normalize(sphBase) * plateLift;
+vec3 plateFlat = flatBase + vec3(0.0, plateLift, 0.0);
 vec3 transformed = mix(plateFlat, plateSph, uCurl);`,
       );
   };
@@ -246,6 +251,9 @@ vec3 transformed = mix(plateFlat, plateSph, uCurl);`,
 interface Corner {
   sph: THREE.Vector3;
   flat: THREE.Vector3;
+  /** 未向质心收缩的位置。平面图用它拼严，卷成地球后再露出拼图缝。 */
+  sph0: THREE.Vector3;
+  flat0: THREE.Vector3;
   sn: THREE.Vector3;
   fn: THREE.Vector3;
   u: number;
@@ -311,6 +319,8 @@ function buildPlateMeshes(earth: THREE.Texture, uniforms: MorphUniforms): PlateM
     const definition = PLATES[plate];
     const positions: number[] = [];
     const flats: number[] = [];
+    const sph0s: number[] = [];
+    const flat0s: number[] = [];
     const sphNormals: number[] = [];
     const flatNormals: number[] = [];
     const uvs: number[] = [];
@@ -325,6 +335,8 @@ function buildPlateMeshes(earth: THREE.Texture, uniforms: MorphUniforms): PlateM
     const push = (
       sph: THREE.Vector3,
       flat: THREE.Vector3,
+      sph0: THREE.Vector3,
+      flat0: THREE.Vector3,
       sn: THREE.Vector3,
       fn: THREE.Vector3,
       u: number,
@@ -333,6 +345,8 @@ function buildPlateMeshes(earth: THREE.Texture, uniforms: MorphUniforms): PlateM
     ): void => {
       positions.push(sph.x, sph.y, sph.z);
       flats.push(flat.x, flat.y, flat.z);
+      sph0s.push(sph0.x, sph0.y, sph0.z);
+      flat0s.push(flat0.x, flat0.y, flat0.z);
       sphNormals.push(sn.x, sn.y, sn.z);
       flatNormals.push(fn.x, fn.y, fn.z);
       uvs.push(u, v);
@@ -358,6 +372,8 @@ function buildPlateMeshes(earth: THREE.Texture, uniforms: MorphUniforms): PlateM
       return {
         sph: shrunkSph,
         flat: shrunkFlat,
+        sph0: sph,
+        flat0: flat,
         sn,
         fn: new THREE.Vector3(0, 1, 0),
         u: (lon + 180) / 360,
@@ -365,17 +381,19 @@ function buildPlateMeshes(earth: THREE.Texture, uniforms: MorphUniforms): PlateM
       };
     };
 
-    const innerOf = (corner: Corner): { sph: THREE.Vector3; flat: THREE.Vector3; sn: THREE.Vector3; fn: THREE.Vector3 } => ({
+    const innerOf = (corner: Corner): { sph: THREE.Vector3; flat: THREE.Vector3; sph0: THREE.Vector3; flat0: THREE.Vector3; sn: THREE.Vector3; fn: THREE.Vector3 } => ({
       sph: corner.sph.clone().normalize().multiplyScalar(R - THICK),
       flat: new THREE.Vector3(corner.flat.x, -THICK, corner.flat.z),
+      sph0: corner.sph0.clone().normalize().multiplyScalar(R - THICK),
+      flat0: new THREE.Vector3(corner.flat0.x, -THICK, corner.flat0.z),
       sn: corner.sn.clone().negate(),
       fn: new THREE.Vector3(0, -1, 0),
     });
 
     const tri = (a: Corner, b: Corner, c: Corner, outer: boolean): void => {
-      push(a.sph, a.flat, a.sn, a.fn, a.u, a.v, outer);
-      push(b.sph, b.flat, b.sn, b.fn, b.u, b.v, outer);
-      push(c.sph, c.flat, c.sn, c.fn, c.u, c.v, outer);
+      push(a.sph, a.flat, a.sph0, a.flat0, a.sn, a.fn, a.u, a.v, outer);
+      push(b.sph, b.flat, b.sph0, b.flat0, b.sn, b.fn, b.u, b.v, outer);
+      push(c.sph, c.flat, c.sph0, c.flat0, c.sn, c.fn, c.u, c.v, outer);
     };
 
     const wall = (a: Corner, b: Corner, towardSph: THREE.Vector3, towardFlat: THREE.Vector3): void => {
@@ -392,15 +410,15 @@ function buildPlateMeshes(earth: THREE.Texture, uniforms: MorphUniforms): PlateM
       nFlat.normalize();
       const ai = innerOf(a);
       const bi = innerOf(b);
-      const quad: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3, number, number]> = [
-        [a.sph, a.flat, nSph, nFlat, a.u, a.v],
-        [b.sph, b.flat, nSph, nFlat, b.u, b.v],
-        [bi.sph, bi.flat, nSph, nFlat, b.u, b.v],
-        [ai.sph, ai.flat, nSph, nFlat, a.u, a.v],
+      const quad: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3, number, number]> = [
+        [a.sph, a.flat, a.sph0, a.flat0, nSph, nFlat, a.u, a.v],
+        [b.sph, b.flat, b.sph0, b.flat0, nSph, nFlat, b.u, b.v],
+        [bi.sph, bi.flat, bi.sph0, bi.flat0, nSph, nFlat, b.u, b.v],
+        [ai.sph, ai.flat, ai.sph0, ai.flat0, nSph, nFlat, a.u, a.v],
       ];
       for (const index of [0, 1, 2, 0, 2, 3]) {
-        const [sph, flat, sn, fn, u, v] = quad[index];
-        push(sph, flat, sn, fn, u, v, false);
+        const [sph, flat, sph0, flat0, sn, fn, u, v] = quad[index];
+        push(sph, flat, sph0, flat0, sn, fn, u, v, false);
       }
     };
 
@@ -408,9 +426,9 @@ function buildPlateMeshes(earth: THREE.Texture, uniforms: MorphUniforms): PlateM
       const ia = innerOf(a);
       const ib = innerOf(b);
       const ic = innerOf(c);
-      push(ia.sph, ia.flat, ia.sn, ia.fn, a.u, a.v, false);
-      push(ib.sph, ib.flat, ib.sn, ib.fn, b.u, b.v, false);
-      push(ic.sph, ic.flat, ic.sn, ic.fn, c.u, c.v, false);
+      push(ia.sph, ia.flat, ia.sph0, ia.flat0, ia.sn, ia.fn, a.u, a.v, false);
+      push(ib.sph, ib.flat, ib.sph0, ib.flat0, ib.sn, ib.fn, b.u, b.v, false);
+      push(ic.sph, ic.flat, ic.sph0, ic.flat0, ic.sn, ic.fn, c.u, c.v, false);
     };
 
     // Pass 1：全部外表面（必须连续排在缓冲区最前面，才能让 addGroup(0, outerCount, 0) 精确覆盖全部外表面）
@@ -478,6 +496,8 @@ function buildPlateMeshes(earth: THREE.Texture, uniforms: MorphUniforms): PlateM
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setAttribute('aFlat', new THREE.Float32BufferAttribute(flats, 3));
+    geometry.setAttribute('aFlat0', new THREE.Float32BufferAttribute(flat0s, 3));
+    geometry.setAttribute('aSph0', new THREE.Float32BufferAttribute(sph0s, 3));
     geometry.setAttribute('aSphN', new THREE.Float32BufferAttribute(sphNormals, 3));
     geometry.setAttribute('aFlatN', new THREE.Float32BufferAttribute(flatNormals, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));

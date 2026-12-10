@@ -47,8 +47,12 @@ interface SharedRenderer {
 
 let shared: SharedRenderer | null = null;
 
-/** 软件渲染没有环境贴图。只补一盏半球光，不替换材质，避免丢掉 onBeforeCompile。 */
+/**
+ * 软件渲染没有环境贴图。补一盏半球光，不替换材质，避免丢掉 onBeforeCompile。
+ * 自己已经按软件渲染减过灯的场景（五带）不再加第二盏，否则每个标准材质都要多编一套灯光。
+ */
 function relieveSoftwareScene(scene: THREE.Scene): void {
+  if (scene.userData.softwareLit === true) return;
   const hemi = new THREE.HemisphereLight('#f7f4ee', '#c9d3de', 1.15);
   hemi.name = 'softwareHemi';
   scene.add(hemi);

@@ -252,6 +252,38 @@ export type ChinaTerrainBundle = {
   dispose: () => void;
 };
 
+let coastTexture: THREE.DataTexture | null = null;
+
+/** 沙盘范围的中国/全球陆地掩码。片元按它裁岸线，分辨率高于地形网格。 */
+function chinaCoastTexture(): THREE.DataTexture {
+  if (coastTexture) return coastTexture;
+  const res = 0.05;
+  const width = Math.ceil((CN.lon1 - CN.lon0) / res);
+  const height = Math.ceil((CN.lat1 - CN.lat0) / res);
+  const data = new Uint8Array(width * height * 4);
+  for (let row = 0; row < height; row += 1) {
+    const lat = CN.lat0 + ((row + 0.5) / height) * (CN.lat1 - CN.lat0);
+    for (let col = 0; col < width; col += 1) {
+      const lon = CN.lon0 + ((col + 0.5) / width) * (CN.lon1 - CN.lon0);
+      const index = (row * width + col) * 4;
+      data[index] = Math.round(clamp(chinaAmount(lon, lat), 0, 1) * 255);
+      data[index + 1] = Math.round(clamp(worldLandMask(lon, lat), 0, 1) * 255);
+      data[index + 3] = 255;
+    }
+  }
+  const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;
+  texture.flipY = false;
+  texture.needsUpdate = true;
+  texture.userData.shared = true;
+  coastTexture = texture;
+  return texture;
+}
+
 /** 构建中国立体地形底座（顶点着色按海拔+陆地掩码） */
 export function buildChinaTerrain(options?: {
   seg?: number;
@@ -341,12 +373,42 @@ export function buildChinaTerrain(options?: {
   relaxCliffs(geometry, seg + 1, 0.48, 5);
   geometry.computeVertexNormals();
 
+  const coastMap = chinaCoastTexture();
+  const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  white.colorSpace = THREE.SRGBColorSpace;
+  white.needsUpdate = true;
+  white.userData.shared = true;
   const material = new THREE.MeshStandardMaterial({
+    map: white,
     vertexColors: true,
     roughness: 0.92,
     metalness: 0.02,
     flatShading: false,
   });
+  // 岸线和国界按高分辨率掩码在片元里裁，不再跟着顶点网格走出台阶。
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uCoast = { value: coastMap };
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform sampler2D uCoast;`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+{
+  vec2 coast = texture2D(uCoast, vMapUv).rg;
+  float china = coast.r;
+  float land = coast.g;
+  float cover = max(china, land);
+  if (cover < 0.36) discard;
+  float foreign = smoothstep(0.34, 0.52, land) * (1.0 - smoothstep(0.40, 0.62, china));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.408, 0.400, 0.376), foreign);
+}`,
+      );
+  };
+  material.customProgramCacheKey = () => 'china-coast-mask';
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
   mesh.castShadow = true;
@@ -355,6 +417,14 @@ export function buildChinaTerrain(options?: {
   const root = new THREE.Group();
   root.name = 'chinaTerrainRoot';
   root.add(mesh);
+  const ocean = new THREE.Mesh(
+    new THREE.PlaneGeometry(CN.worldW, CN.worldD),
+    new THREE.MeshBasicMaterial({ color: '#3e86ae' }),
+  );
+  ocean.rotation.x = -Math.PI / 2;
+  ocean.position.y = heightToY(-70);
+  ocean.name = 'chinaOcean';
+  root.add(ocean);
 
   const sampleY = (lon: number, lat: number): number => heightToY(chinaHeight(lon, lat));
 
@@ -367,6 +437,8 @@ export function buildChinaTerrain(options?: {
     dispose: () => {
       geometry.dispose();
       material.dispose();
+      ocean.geometry.dispose();
+      (ocean.material as THREE.Material).dispose();
     },
   };
 }

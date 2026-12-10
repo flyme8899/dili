@@ -54,8 +54,17 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
   globe.earth.add(brGlow);
 
   const lights = addWorldLights(scene, '#a8c8e0');
-  lights.key.intensity = 0.55;
-  scene.add(new THREE.AmbientLight('#203040', 0.32));
+  const canopyAmbient = new THREE.AmbientLight('#203040', 0.32);
+  scene.add(canopyAmbient);
+  if (host.software) {
+    lights.key.intensity = 1.85;
+    lights.hemi.intensity = 1.15;
+    lights.fill.intensity = 0.75;
+    canopyAmbient.color.set('#f4efe4');
+    canopyAmbient.intensity = 0.72;
+  } else {
+    lights.key.intensity = 0.55;
+  }
   const terrain = buildRegionTerrain(BRAZIL_BOX, brazilHeight, 'brazil');
   brazilRoot.add(terrain.root);
 

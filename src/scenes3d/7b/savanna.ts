@@ -45,18 +45,18 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
   const bandColor = new THREE.Color();
   for (let i = 0; i < africaPos.count; i += 1) {
     const { lon, lat } = xzToLonLat(AFRICA_BOX, africaPos.getX(i), africaPos.getZ(i));
+    if (africaHeight(lon, lat) <= -20) continue;
     const land = worldLandMask(lon, lat);
-    if (land < 0.42) continue;
     const fade = (e0: number, e1: number, v: number): number => {
       const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0)));
       return t * t * (3 - 2 * t);
     };
-    // 只按纬度分带，再被海岸线裁切。赤道雨林、两侧草原、南北沙漠都跟着大陆轮廓走。
-    const equator = 1 - fade(5, 12, Math.abs(lat));
-    const desert = fade(15, 23, Math.abs(lat));
-    const coast = fade(0.42, 0.68, land);
+    // 赤道雨林铺到同一套海岸线上，不再在内陆留一条竖直切边。
+    const equator = 1 - fade(6, 14, Math.abs(lat));
+    const desert = fade(16, 26, Math.abs(lat));
+    const shore = fade(0.02, 0.22, land);
     bandColor.set('#c6a24a');
-    bandColor.lerp(new THREE.Color('#1c6b38'), equator * coast);
+    bandColor.lerp(new THREE.Color('#1c6b38'), equator * shore);
     bandColor.lerp(new THREE.Color('#e6d7a4'), desert * (1 - equator));
     africaCol.setXYZ(i, bandColor.r, bandColor.g, bandColor.b);
   }
@@ -130,22 +130,18 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
   field.add(ground);
 
   const grassMat = new THREE.MeshStandardMaterial({ color: savannaGrassColor(6), roughness: 0.88 });
-  // 南北对称气候带：雨林—草原—沙漠，不再用方格草地
-  const climateBands: ReadonlyArray<readonly [number, string]> = [
-    [-2.4, '#c4a36a'],
-    [-1.15, '#c6b24a'],
-    [0, '#2f7a3a'],
-    [1.15, '#c6b24a'],
-    [2.4, '#c4a36a'],
-  ];
-  for (const [z, color] of climateBands) {
-    const band = new THREE.Mesh(
-      new THREE.BoxGeometry(7.4, 0.06, 1.05),
-      new THREE.MeshStandardMaterial({ color, roughness: 0.9 }),
+  const grassPatch = (x: number, z: number, sx: number, sz: number, color: string): void => {
+    const patch = new THREE.Mesh(
+      new THREE.CircleGeometry(1, 18),
+      new THREE.MeshBasicMaterial({ color }),
     );
-    band.position.set(0, 0.1, z);
-    field.add(band);
-  }
+    patch.rotation.x = -Math.PI / 2;
+    patch.position.set(x, 0.09, z);
+    patch.scale.set(sx, sz, 1);
+    field.add(patch);
+  };
+  grassPatch(-0.6, 0.15, 2.1, 1.15, '#3d7a36');
+  grassPatch(1.7, -0.7, 1.35, 0.85, '#6d8a3c');
 
   const acacia = (px: number, pz: number): void => {
     const trunk = new THREE.Mesh(
@@ -174,48 +170,58 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
 
   const herd = new THREE.Group();
   field.add(herd);
-  const ungulate = new THREE.Shape();
-  ungulate.moveTo(0.64, 0.56);
-  ungulate.lineTo(0.56, 0.68);
-  ungulate.lineTo(0.44, 0.58);
-  ungulate.quadraticCurveTo(0.12, 0.54, -0.3, 0.48);
-  ungulate.lineTo(-0.5, 0.54);
-  ungulate.lineTo(-0.4, 0.4);
-  ungulate.lineTo(-0.36, 0);
-  ungulate.lineTo(-0.26, 0);
-  ungulate.lineTo(-0.28, 0.32);
-  ungulate.lineTo(-0.06, 0.3);
-  ungulate.lineTo(-0.02, 0);
-  ungulate.lineTo(0.08, 0);
-  ungulate.lineTo(0.06, 0.3);
-  ungulate.lineTo(0.24, 0.32);
-  ungulate.lineTo(0.22, 0);
-  ungulate.lineTo(0.32, 0);
-  ungulate.lineTo(0.36, 0.36);
-  ungulate.lineTo(0.5, 0.48);
-  ungulate.lineTo(0.66, 0.5);
-  ungulate.closePath();
-  const beastGeo = new THREE.ExtrudeGeometry(ungulate, { depth: 0.14, bevelEnabled: false, curveSegments: 6 });
-  beastGeo.translate(0, 0, -0.07);
-  const stripeCanvas = document.createElement('canvas');
-  stripeCanvas.width = 128;
-  stripeCanvas.height = 64;
-  const stripeCtx = stripeCanvas.getContext('2d');
-  if (stripeCtx) {
-    stripeCtx.fillStyle = '#f3f0e8';
-    stripeCtx.fillRect(0, 0, 128, 64);
-    stripeCtx.fillStyle = '#1a1814';
-    for (let x = 6; x < 128; x += 16) stripeCtx.fillRect(x, 0, 6, 64);
-  }
-  const stripeMap = new THREE.CanvasTexture(stripeCanvas);
-  stripeMap.colorSpace = THREE.SRGBColorSpace;
-  const zebraMat = new THREE.MeshBasicMaterial({ map: stripeMap });
+  const hideMat = new THREE.MeshBasicMaterial({ color: '#f4f1ea' });
+  const stripeMat = new THREE.MeshBasicMaterial({ color: '#1c1a17' });
   const gnuMat = new THREE.MeshBasicMaterial({ color: '#6b4428' });
+  const gnuDark = new THREE.MeshBasicMaterial({ color: '#3a2418' });
   const quadruped = (striped: boolean): THREE.Group => {
     const g = new THREE.Group();
-    const body = new THREE.Mesh(beastGeo, striped ? zebraMat : gnuMat);
-    body.scale.set(0.78, 0.78, 0.78);
+    const hide = striped ? hideMat : gnuMat;
+    const dark = striped ? stripeMat : gnuDark;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.26, 0.22), hide);
+    body.position.set(0, 0.46, 0);
     g.add(body);
+    if (striped) {
+      for (let s = 0; s < 4; s += 1) {
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.27, 0.23), dark);
+        stripe.position.set(-0.22 + s * 0.15, 0.46, 0);
+        g.add(stripe);
+      }
+    } else {
+      const hump = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.1, 0.18), dark);
+      hump.position.set(-0.06, 0.62, 0);
+      g.add(hump);
+    }
+    const legGeo = new THREE.BoxGeometry(0.06, 0.34, 0.06);
+    for (const [x, z] of [[-0.22, 0.07], [-0.22, -0.07], [0.2, 0.07], [0.2, -0.07]] as const) {
+      const leg = new THREE.Mesh(legGeo, dark);
+      leg.position.set(x, 0.17, z);
+      g.add(leg);
+    }
+    const neck = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.12), hide);
+    neck.position.set(0.38, 0.56, 0);
+    neck.rotation.z = -0.7;
+    g.add(neck);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.12), hide);
+    head.position.set(0.52, 0.62, 0);
+    g.add(head);
+    const snout = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.08), hide);
+    snout.position.set(0.64, 0.58, 0);
+    g.add(snout);
+    for (const z of [-0.045, 0.045]) {
+      const ear = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.08, 0.025), dark);
+      ear.position.set(0.48, 0.7, z);
+      g.add(ear);
+      if (!striped) {
+        const horn = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.02, 0.11, 5), dark);
+        horn.position.set(0.46, 0.74, z);
+        horn.rotation.z = z > 0 ? -0.5 : 0.5;
+        g.add(horn);
+      }
+    }
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 0.03), dark);
+    tail.position.set(-0.42, 0.5, 0);
+    g.add(tail);
     return g;
   };
   for (let i = 0; i < 8; i += 1) {
