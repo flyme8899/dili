@@ -45,12 +45,19 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
   const bandColor = new THREE.Color();
   for (let i = 0; i < africaPos.count; i += 1) {
     const { lon, lat } = xzToLonLat(AFRICA_BOX, africaPos.getX(i), africaPos.getZ(i));
-    if (worldLandMask(lon, lat) < 0.45) continue;
-    const sahara = lat > 16 && lat < 31 && lon > -12 && lon < 38;
-    const congo = lat > -5 && lat < 5 && lon > 10 && lon < 30;
-    const kalahari = lat < -18 && lat > -30 && lon > 15 && lon < 26;
-    const cape = lat < -31 || lat > 32;
-    bandColor.set(sahara || kalahari ? '#e6d7a4' : congo ? '#1c6b38' : cape ? '#7f9a62' : '#c6a24a');
+    const land = worldLandMask(lon, lat);
+    if (land < 0.42) continue;
+    const fade = (e0: number, e1: number, v: number): number => {
+      const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0)));
+      return t * t * (3 - 2 * t);
+    };
+    // 只按纬度分带，再被海岸线裁切。赤道雨林、两侧草原、南北沙漠都跟着大陆轮廓走。
+    const equator = 1 - fade(5, 12, Math.abs(lat));
+    const desert = fade(15, 23, Math.abs(lat));
+    const coast = fade(0.42, 0.68, land);
+    bandColor.set('#c6a24a');
+    bandColor.lerp(new THREE.Color('#1c6b38'), equator * coast);
+    bandColor.lerp(new THREE.Color('#e6d7a4'), desert * (1 - equator));
     africaCol.setXYZ(i, bandColor.r, bandColor.g, bandColor.b);
   }
   africaCol.needsUpdate = true;
@@ -167,39 +174,53 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
 
   const herd = new THREE.Group();
   field.add(herd);
-  const makeAnimal = (striped: boolean): THREE.Group => {
+  const ungulate = new THREE.Shape();
+  ungulate.moveTo(0.64, 0.56);
+  ungulate.lineTo(0.56, 0.68);
+  ungulate.lineTo(0.44, 0.58);
+  ungulate.quadraticCurveTo(0.12, 0.54, -0.3, 0.48);
+  ungulate.lineTo(-0.5, 0.54);
+  ungulate.lineTo(-0.4, 0.4);
+  ungulate.lineTo(-0.36, 0);
+  ungulate.lineTo(-0.26, 0);
+  ungulate.lineTo(-0.28, 0.32);
+  ungulate.lineTo(-0.06, 0.3);
+  ungulate.lineTo(-0.02, 0);
+  ungulate.lineTo(0.08, 0);
+  ungulate.lineTo(0.06, 0.3);
+  ungulate.lineTo(0.24, 0.32);
+  ungulate.lineTo(0.22, 0);
+  ungulate.lineTo(0.32, 0);
+  ungulate.lineTo(0.36, 0.36);
+  ungulate.lineTo(0.5, 0.48);
+  ungulate.lineTo(0.66, 0.5);
+  ungulate.closePath();
+  const beastGeo = new THREE.ExtrudeGeometry(ungulate, { depth: 0.14, bevelEnabled: false, curveSegments: 6 });
+  beastGeo.translate(0, 0, -0.07);
+  const stripeCanvas = document.createElement('canvas');
+  stripeCanvas.width = 128;
+  stripeCanvas.height = 64;
+  const stripeCtx = stripeCanvas.getContext('2d');
+  if (stripeCtx) {
+    stripeCtx.fillStyle = '#f3f0e8';
+    stripeCtx.fillRect(0, 0, 128, 64);
+    stripeCtx.fillStyle = '#1a1814';
+    for (let x = 6; x < 128; x += 16) stripeCtx.fillRect(x, 0, 6, 64);
+  }
+  const stripeMap = new THREE.CanvasTexture(stripeCanvas);
+  stripeMap.colorSpace = THREE.SRGBColorSpace;
+  const zebraMat = new THREE.MeshBasicMaterial({ map: stripeMap });
+  const gnuMat = new THREE.MeshBasicMaterial({ color: '#6b4428' });
+  const quadruped = (striped: boolean): THREE.Group => {
     const g = new THREE.Group();
-    const bodyMat = new THREE.MeshBasicMaterial({ color: striped ? '#f2f0ea' : '#4a301c' });
-    const darkMat = new THREE.MeshBasicMaterial({ color: '#2a2118' });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.28, 0.22), bodyMat);
-    body.position.y = 0.42;
+    const body = new THREE.Mesh(beastGeo, striped ? zebraMat : gnuMat);
+    body.scale.set(0.78, 0.78, 0.78);
     g.add(body);
-    if (striped) {
-      for (let s = 0; s < 4; s += 1) {
-        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.3, 0.24), darkMat);
-        stripe.position.set(-0.24 + s * 0.16, 0.42, 0);
-        g.add(stripe);
-      }
-    }
-    for (const x of [-0.22, 0.18]) {
-      for (const z of [-0.06, 0.06]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.32, 0.07), darkMat);
-        leg.position.set(x, 0.16, z);
-        g.add(leg);
-      }
-    }
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.14), bodyMat);
-    head.position.set(0.42, 0.58, 0);
-    g.add(head);
-    const neck = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 0.1), bodyMat);
-    neck.position.set(0.3, 0.52, 0);
-    neck.rotation.z = -0.5;
-    g.add(neck);
     return g;
   };
   for (let i = 0; i < 8; i += 1) {
-    const animal = makeAnimal(i % 2 === 1);
-    animal.position.set(-2.4 + i * 0.7, 0.16, (i % 2 === 0 ? 0.55 : -0.55));
+    const animal = quadruped(i % 2 === 1);
+    animal.position.set(-2.4 + i * 0.72, 0.08, i % 2 === 0 ? 0.4 : -0.4);
     herd.add(animal);
   }
   const waterHole = new THREE.Mesh(
@@ -239,7 +260,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
       if (viewKey === 'rift') {
         return poseAtRegion(AFRICA_BOX, 36.5, 0, terrain.sampleY, { az: -10, el: 38, dist: 16 });
       }
-      return poseAtRegion(AFRICA_BOX, 18, 6, terrain.sampleY, { az: -16, el: 58, dist: 36 });
+      return poseAtRegion(AFRICA_BOX, 20, 2, terrain.sampleY, { az: -20, el: 58, dist: 28 });
     },
 
     update(state, dt) {
@@ -277,7 +298,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
           const u = (migrateT + i / count) % 1;
           const x = -3.1 + u * 6.2;
           const savannaSide = i % 2 === 0 ? 0.85 : -0.85;
-          animal.position.set(x, 0.16, savannaSide);
+          animal.position.set(x, 0.1, savannaSide);
           animal.rotation.y = migrateT > 0.5 ? Math.PI : 0;
         });
       }

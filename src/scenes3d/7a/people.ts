@@ -643,9 +643,10 @@ const factory = (host: WorldHostContext): World3DDefinition<PeopleState> => {
       const showDensity = bool(state.showDensity, true);
       const race = bool(state.raceLayer, false);
       const targetMap = race ? raceTexture : showDensity ? densityTexture : earthRaw.texture;
-      if (earthMaterial.map !== targetMap) {
-        earthMaterial.map = targetMap;
-        earthMaterial.needsUpdate = true;
+      const liveMaterial = earth.material as THREE.MeshStandardMaterial;
+      if (liveMaterial.map !== targetMap) {
+        liveMaterial.map = targetMap;
+        liveMaterial.needsUpdate = true;
       }
       rebuildPillars(year, state.pop !== true, race ? 0.55 : 1);
 

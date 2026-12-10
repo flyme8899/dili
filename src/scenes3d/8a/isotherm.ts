@@ -57,9 +57,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IsothermSt
   scene.fog = new THREE.FogExp2(0xe8eef2, 0.012);
   const sun = addSandboxLights(scene);
   const hemi = scene.getObjectByName('hemi') as THREE.HemisphereLight;
-  scene.add(createBasePlate(-0.55));
-  const ocean = createOceanPlane(-0.42);
-  ocean.visible = false;
+  scene.add(createBasePlate(-1.1));
+  const ocean = createOceanPlane(-0.16);
+  (ocean.material as THREE.MeshStandardMaterial).color.set('#3e86ae');
+  (ocean.material as THREE.MeshStandardMaterial).opacity = 1;
   scene.add(ocean);
 
   const terrain = createTempHeightTerrain(1, 92);
@@ -112,44 +113,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IsothermSt
     new THREE.PlaneGeometry(3.2, 0.8),
     new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(zeroTagCanvas), toneMapped: false, side: THREE.DoubleSide }),
   );
-  zeroTag.position.set(lonToX(104), terrain.tempToY(0) + 1.15, latToZ(33.2));
+  zeroTag.position.set(lonToX(112), terrain.tempToY(0) + 0.85, latToZ(33.6));
   scene.add(zeroTag);
-  const profile = new THREE.Group();
-  const nsCities: ReadonlyArray<readonly [string, number, number, number]> = [
-    ['哈尔滨', 126.6, 45.8, -18],
-    ['北京', 116.4, 39.9, -4],
-    ['武汉', 114.3, 30.6, 3],
-    ['广州', 113.3, 23.1, 14],
-    ['海口', 110.3, 20.0, 18],
-  ];
-  nsCities.forEach(([name, lon, lat, temp]) => {
-    const h = 0.45 + Math.abs(temp) * 0.045;
-    const bar = new THREE.Mesh(
-      new THREE.BoxGeometry(0.22, h, 0.22),
-      new THREE.MeshStandardMaterial({ color: temp < 0 ? '#2f6eae' : '#d06048', roughness: 0.55 }),
-    );
-    const y0 = terrain.tempToY(0);
-    bar.position.set(lonToX(lon), y0 + (temp >= 0 ? h / 2 : -h / 2), latToZ(lat));
-    profile.add(bar);
-    const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 96;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = 'rgba(255,250,240,0.94)';
-      ctx.fillRect(0, 0, 256, 96);
-      ctx.fillStyle = temp < 0 ? '#1d4e89' : '#8a3030';
-      ctx.font = 'bold 36px sans-serif';
-      ctx.fillText(`${name} ${temp}°C`, 16, 60);
-    }
-    const tag = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.35, 0.5),
-      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, toneMapped: false, side: THREE.DoubleSide }),
-    );
-    tag.position.set(lonToX(lon) + 0.9, y0 + h * 0.5 + 0.35, latToZ(lat));
-    profile.add(tag);
-  });
-  scene.add(profile);
 
   // 温度计探针
   const probeGroup = new THREE.Group();

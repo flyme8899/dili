@@ -60,8 +60,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsSta
   const paintRegions = (dividerLat: number, overlay: OverlayKind, selected: string): void => {
     for (let i = 0; i < regionPos.count; i += 1) {
       const { lon, lat } = xzToLonLat(regionPos.getX(i), regionPos.getZ(i));
+      const stride = regionCol.itemSize;
       if (!inChina(lon, lat)) {
-        regionCol.setXYZ(i, baseColors[i * 3], baseColors[i * 3 + 1], baseColors[i * 3 + 2]);
+        regionCol.setXYZ(i, baseColors[i * stride], baseColors[i * stride + 1], baseColors[i * stride + 2]);
         continue;
       }
       regionColorFor(lon, lat, dividerLat, overlay, paintTint);

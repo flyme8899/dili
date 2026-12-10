@@ -399,8 +399,18 @@ export function createTempHeightTerrain(month: number, seg = 88): ChinaTerrainBu
   const tempToY = (t: number): number => t * TEMP_Y;
   let currentMonth = month;
   const heightAt = (lon: number, lat: number): number => {
-    if (!inChina(lon, lat)) return -8;
-    return tempAt(currentMonth, lon, lat);
+    const land = worldLandMask(lon, lat);
+    if (land < 0.45 || !inChina(lon, lat)) return -6;
+    // 四周也要是陆地，否则海南、台湾这种小岛会立成一根气温柱
+    const around =
+      (worldLandMask(lon + 0.9, lat) +
+        worldLandMask(lon - 0.9, lat) +
+        worldLandMask(lon, lat + 0.9) +
+        worldLandMask(lon, lat - 0.9)) /
+      4;
+    const solid = Math.min(land, around);
+    const temp = tempAt(currentMonth, lon, lat);
+    return lerp(-6, temp, smoothstep(0.45, 0.82, solid));
   };
   const bundle = createChinaTerrain({
     seg,
@@ -446,7 +456,7 @@ float landMask(vec2 ll) {
 }
 void main() {
   float mask = landMask(vLonLat);
-  if (mask < 0.35) discard;
+  if (mask < 0.5) discard;
   // vH 这里存的是气温 ℃
   float t = vH;
   vec3 cold = vec3(0.25, 0.45, 0.85);

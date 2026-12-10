@@ -47,41 +47,11 @@ interface SharedRenderer {
 
 let shared: SharedRenderer | null = null;
 
-/** 软件渲染没有环境贴图。补一盏半球光和方向光，并把标准材质换成 Lambert，避免又去编 PBR 着色器。 */
+/** 软件渲染没有环境贴图。只补一盏半球光，不替换材质，避免丢掉 onBeforeCompile。 */
 function relieveSoftwareScene(scene: THREE.Scene): void {
-  const hemi = new THREE.HemisphereLight('#f4f1e8', '#c5d0dc', 1.35);
+  const hemi = new THREE.HemisphereLight('#f7f4ee', '#c9d3de', 1.15);
   hemi.name = 'softwareHemi';
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight('#fff6e8', 1.5);
-  sun.name = 'softwareKey';
-  sun.position.set(6, 14, 8);
-  sun.castShadow = false;
-  scene.add(sun);
-  scene.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.material) return;
-    const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const next = list.map((mat) => {
-      if (!(mat instanceof THREE.MeshStandardMaterial)) return mat;
-      const lambert = new THREE.MeshLambertMaterial();
-      lambert.color.copy(mat.color);
-      lambert.map = mat.map;
-      lambert.emissive.copy(mat.emissive);
-      lambert.emissiveMap = mat.emissiveMap;
-      lambert.emissiveIntensity = mat.emissiveIntensity;
-      lambert.vertexColors = mat.vertexColors;
-      lambert.transparent = mat.transparent;
-      lambert.opacity = mat.opacity;
-      lambert.alphaTest = mat.alphaTest;
-      lambert.side = mat.side;
-      lambert.depthWrite = mat.depthWrite;
-      lambert.alphaMap = mat.alphaMap;
-      lambert.wireframe = mat.wireframe;
-      lambert.name = mat.name;
-      return lambert;
-    });
-    mesh.material = Array.isArray(mesh.material) ? next : next[0];
-  });
 }
 
 function glIsSoftware(gl: WebGLRenderingContext): boolean {
@@ -171,6 +141,8 @@ export interface WorldHostContext {
   envTexture: THREE.Texture;
   /** 是否为触控设备（移动端 LOD） */
   coarse: boolean;
+  /** 软件光栅器。场景可据此降低贴图和网格，不改变真实显卡的画质。 */
+  software: boolean;
 }
 
 /**
@@ -243,7 +215,7 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
 
   const prepare = async (): Promise<PreparedWorld<TState>> => {
     const { renderer, envTexture } = getSharedRenderer();
-    const host: WorldHostContext = { renderer, envTexture, coarse: isCoarse() };
+    const host: WorldHostContext = { renderer, envTexture, coarse: isCoarse(), software: getSharedRenderer().software };
     await yieldFrame();
     const world = await factory(host);
     await yieldFrame();
@@ -332,7 +304,8 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
           const bottom = dark ? (darkSpec?.bgBottom ?? shadeHex(lightBottom, 0.7)) : lightBottom;
           bg.style.background = `linear-gradient(180deg, ${top} 0%, ${bottom} 100%)`;
         }
-        renderer.toneMappingExposure = dark ? (darkSpec?.exposure ?? world.exposure * 0.9) : world.exposure;
+        const exposure = dark ? (darkSpec?.exposure ?? world.exposure * 0.9) : world.exposure;
+        renderer.toneMappingExposure = sharedRenderer.software ? exposure * 1.45 : exposure;
         world.scene.environmentIntensity = dark ? (darkSpec?.envIntensity ?? baseEnv * 0.9) : baseEnv;
       };
       applyTheme();

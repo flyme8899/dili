@@ -72,13 +72,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
   shareBoard.visible = false;
 
   const people = new THREE.Group();
-  const deck = new THREE.Mesh(
-    new THREE.PlaneGeometry(7.4, 7.4),
-    new THREE.MeshStandardMaterial({ color: '#efe6d4', roughness: 0.9 }),
-  );
-  deck.rotation.x = -Math.PI / 2;
-  deck.position.set(lonToX(100), 0.08, latToZ(24));
-  people.add(deck);
   const personGeo = new THREE.CapsuleGeometry(0.16, 0.28, 3, 8);
   const headGeo = new THREE.SphereGeometry(0.13, 8, 6);
   const shares: ReadonlyArray<readonly [number, string]> = [
@@ -170,12 +163,16 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
       if (v === 'eastAsia') return defaultAsiaPose('eastAsia');
       if (v === 'southAsia') return defaultAsiaPose('southAsia');
       if (v === 'westAsia') return defaultAsiaPose('westAsia');
-      return {
-        target: new THREE.Vector3(lonToX(100), 0.6, latToZ(24)),
-        az: 4,
-        el: 50,
-        dist: 16,
-      };
+      const metric = strOf(state, 'barMetric', 'pop');
+      if ((v === 'overview' || !v) && metric === 'pop' && (state.step ?? 0) === 0) {
+        return {
+          target: new THREE.Vector3(lonToX(100), 1.1, latToZ(24)),
+          az: 4,
+          el: 48,
+          dist: 18,
+        };
+      }
+      return defaultAsiaPose('overview');
     },
     update(state) {
       const dark = isDarkTheme();

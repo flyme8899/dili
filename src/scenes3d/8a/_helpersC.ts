@@ -197,8 +197,12 @@ export function chinaLandMask(lon: number, lat: number): number {
  */
 export function chinaHeight(lon: number, lat: number): number {
   const kind = landKind(lon, lat);
-  if (kind === 'sea') return -50 - fbm(lon * 0.2, lat * 0.2) * 30;
-  if (kind === 'foreign') return 70 + fbm(lon * 0.16, lat * 0.16) * 240;
+  const coast = worldLandMask(lon, lat);
+  if (kind === 'sea') return -35;
+  if (kind === 'foreign') {
+    const hForeign = 110 + fbm(lon * 0.16, lat * 0.16) * 140;
+    return lerp(-35, hForeign, smoothstep(0.32, 0.62, coast));
+  }
 
   let h = 180;
   // 青藏高原主体
@@ -235,6 +239,7 @@ export function chinaHeight(lon: number, lat: number): number {
   // 噪声细节
   h += (fbm(lon * 0.35 + 2.2, lat * 0.4 + 5.1) - 0.45) * 420;
   h += (valueNoise(lon * 1.1, lat * 1.2) - 0.5) * 160;
+  if (coast < 0.8) return lerp(-35, h, smoothstep(0.3, 0.8, coast));
   return h;
 }
 
@@ -275,12 +280,12 @@ export function buildChinaTerrain(options?: {
   // 把 aH 抬到真实 Y，并写入顶点色
   const pos = geometry.getAttribute('position') as THREE.BufferAttribute;
   const aH = geometry.getAttribute('aH') as THREE.BufferAttribute;
-  const colors = new Float32Array(pos.count * 4);
+  const colors = new Float32Array(pos.count * 3);
   const cLow = new THREE.Color();
   const cMid = new THREE.Color();
   const cHigh = new THREE.Color();
   const cWork = new THREE.Color();
-  const cSea = new THREE.Color('#6fa3b8');
+  const cSea = new THREE.Color('#3e86ae');
   if (tint === 'agri') {
     cLow.set('#c9b56a');
     cMid.set('#6f9e4a');
@@ -310,31 +315,29 @@ export function buildChinaTerrain(options?: {
     const z = pos.getZ(i);
     const { lon, lat } = xzToLonLat(x, z);
     const kind = landKind(lon, lat);
-    const alpha = kind === 'sea' ? 0 : 1;
     if (kind === 'sea') {
-      colors[i * 4] = cSea.r;
-      colors[i * 4 + 1] = cSea.g;
-      colors[i * 4 + 2] = cSea.b;
+      colors[i * 3] = cSea.r;
+      colors[i * 3 + 1] = cSea.g;
+      colors[i * 3 + 2] = cSea.b;
     } else if (kind === 'foreign') {
-      const shade = 0.9 + 0.1 * fbm(lon * 0.2, lat * 0.2);
-      colors[i * 4] = (196 / 255) * shade;
-      colors[i * 4 + 1] = (194 / 255) * shade;
-      colors[i * 4 + 2] = (186 / 255) * shade;
+      const shade = 0.94 + 0.06 * fbm(lon * 0.2, lat * 0.2);
+      colors[i * 3] = (104 / 255) * shade;
+      colors[i * 3 + 1] = (102 / 255) * shade;
+      colors[i * 3 + 2] = (96 / 255) * shade;
     } else {
       const t = smoothstep(600, 3200, h);
       cWork.copy(cLow).lerp(cMid, smoothstep(80, 1600, h)).lerp(cHigh, t);
       cWork.lerp(new THREE.Color('#e4e0d8'), smoothstep(5600, 6800, h));
-      colors[i * 4] = cWork.r;
-      colors[i * 4 + 1] = cWork.g;
-      colors[i * 4 + 2] = cWork.b;
+      colors[i * 3] = cWork.r;
+      colors[i * 3 + 1] = cWork.g;
+      colors[i * 3 + 2] = cWork.b;
       if (lat > 32 && lat < 35 && lon > 105 && lon < 120) {
-        colors[i * 4] = Math.min(1, colors[i * 4] * 1.08);
-        colors[i * 4 + 1] = colors[i * 4 + 1] * 0.96;
+        colors[i * 3] = Math.min(1, colors[i * 3] * 1.08);
+        colors[i * 3 + 1] = colors[i * 3 + 1] * 0.96;
       }
     }
-    colors[i * 4 + 3] = alpha;
   }
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   relaxCliffs(geometry, seg + 1, 0.48, 5);
   geometry.computeVertexNormals();
 
@@ -343,7 +346,6 @@ export function buildChinaTerrain(options?: {
     roughness: 0.92,
     metalness: 0.02,
     flatShading: false,
-    alphaTest: 0.45,
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;

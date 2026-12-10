@@ -601,9 +601,10 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
   buildRoom(renderer, scene);
   const rig = buildGlobeRig(renderer, { texture: host.envTexture } as unknown as THREE.WebGLRenderTarget, scene);
 
-  const { texture: climateTexture } = buildClimateTexture(renderer, 1024);
+  const globeDetail = host.software ? 512 : 1024;
+  const { texture: climateTexture } = buildClimateTexture(renderer, globeDetail);
   const earth = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 96, 72),
+    new THREE.SphereGeometry(1, host.software ? 48 : 96, host.software ? 32 : 72),
     new THREE.MeshStandardMaterial({ map: climateTexture, roughness: 0.78, metalness: 0.02 }),
   );
   earth.castShadow = true;
