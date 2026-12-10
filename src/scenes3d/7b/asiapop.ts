@@ -69,11 +69,18 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
     new THREE.PlaneGeometry(5.2, 1.62),
     new THREE.MeshBasicMaterial({ map: shareTex, toneMapped: false }),
   );
-  shareBoard.position.set(lonToX(74), 2.2, latToZ(18));
-  scene.add(shareBoard);
+  shareBoard.visible = false;
 
   const people = new THREE.Group();
-  const personGeo = new THREE.CapsuleGeometry(0.07, 0.12, 2, 6);
+  const deck = new THREE.Mesh(
+    new THREE.PlaneGeometry(7.4, 7.4),
+    new THREE.MeshStandardMaterial({ color: '#efe6d4', roughness: 0.9 }),
+  );
+  deck.rotation.x = -Math.PI / 2;
+  deck.position.set(lonToX(96), 0.08, latToZ(8));
+  people.add(deck);
+  const personGeo = new THREE.CapsuleGeometry(0.16, 0.28, 3, 8);
+  const headGeo = new THREE.SphereGeometry(0.13, 8, 6);
   const shares: ReadonlyArray<readonly [number, string]> = [
     [59, '#d23b2e'],
     [18, '#3d8f4a'],
@@ -87,9 +94,12 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
     const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
     for (let n = 0; n < count; n += 1) {
       const fig = new THREE.Mesh(personGeo, mat);
+      const head = new THREE.Mesh(headGeo, mat);
+      head.position.y = 0.38;
+      fig.add(head);
       const col = personIndex % 10;
       const row = Math.floor(personIndex / 10);
-      fig.position.set(lonToX(62) + col * 0.28, 0.2, latToZ(22) - row * 0.32);
+      fig.position.set(lonToX(96) + (col - 4.5) * 0.62, 0.36, latToZ(8) + (4.5 - row) * 0.62);
       people.add(fig);
       personIndex += 1;
     }
@@ -189,7 +199,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
         gdp: '经济总量（示意柱高）',
         gdpPerCapita: '人均 GDP（示意）',
       };
-      helper.hand('metric', titles[metric] ?? titles.pop, helper.VW * 0.5, helper.VH * 0.06, {
+      const viewName = strOf(state, 'view', 'overview');
+      const peopleTitle = metric === 'pop' && (viewName === 'overview' || viewName === '');
+      helper.hand('metric', peopleTitle ? '100 人里约 59 人在亚洲' : (titles[metric] ?? titles.pop), helper.VW * 0.5, helper.VH * 0.06, {
         color: '#c06f17',
         size: 0.86,
         op: alpha,

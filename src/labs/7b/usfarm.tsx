@@ -67,7 +67,7 @@ const STEP_DEFAULTS: Record<number, Partial<UsExtra>> = {
   3: { sceneMode: 'farm', view: 'farm', month: 7 },
 };
 
-const STEP_VIEWS: Record<number, string> = { 0: 'earth', 1: 'usa', 2: 'usa', 3: 'farm' };
+const STEP_VIEWS: Record<number, string> = { 0: 'usa', 1: 'usa', 2: 'usa', 3: 'farm' };
 
 const LEGENDS: Record<number, LegendItem[]> = {
   0: [

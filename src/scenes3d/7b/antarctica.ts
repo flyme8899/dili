@@ -338,7 +338,11 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
         lonLatToVec3(st.lon, st.lat, globeLabelVec, EARTH_R * 1.05);
         globe.earth.localToWorld(globeLabelVec);
         const sp = helper.scr(globeLabelVec);
-        if (sp) helper.tag(`st-${st.id}`, st.name, sp.x, sp.y, { key: '#e85040', size: 0.72, op: alpha * 0.95 });
+        if (sp) {
+          const nudge =
+            st.id === 'taishan' ? [42, 6] : st.id === 'zhongshan' ? [-36, -4] : st.id === 'kunlun' ? [8, 22] : [0, 0];
+          helper.tag(`st-${st.id}`, st.name, sp.x + nudge[0], sp.y + nudge[1], { key: '#e85040', size: 0.74, op: alpha * 0.95 });
+        }
       }
       lonLatToVec3(0, 85, globeLabelVec, EARTH_R * 1.04);
       globe.earth.localToWorld(globeLabelVec);

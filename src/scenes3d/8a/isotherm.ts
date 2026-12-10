@@ -86,7 +86,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IsothermSt
   const qhPts = QINLING_HUAIHE.map(([lon, lat]) => lonLatToWorld(lon, lat, 0));
   for (const p of qhPts) p.y = terrain.tempToY(0) + 0.02;
   const qhCurve = new THREE.CatmullRomCurve3(qhPts);
-  const qhGeo = new THREE.TubeGeometry(qhCurve, 64, 0.09, 8, false);
+  const qhGeo = new THREE.TubeGeometry(qhCurve, 64, 0.2, 8, false);
   const qhMat = new THREE.MeshStandardMaterial({
     color: '#2b67a3',
     emissive: '#2b67a3',
@@ -110,24 +110,42 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IsothermSt
     new THREE.PlaneGeometry(3.2, 0.8),
     new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(zeroTagCanvas), toneMapped: false, side: THREE.DoubleSide }),
   );
-  zeroTag.position.set(lonToX(112), terrain.tempToY(0) + 0.9, latToZ(34));
+  zeroTag.position.set(lonToX(104), terrain.tempToY(0) + 1.15, latToZ(33.2));
   scene.add(zeroTag);
   const profile = new THREE.Group();
-  const nsCities: ReadonlyArray<readonly [string, number]> = [
-    ['哈尔滨', -18],
-    ['北京', -4],
-    ['武汉', 3],
-    ['广州', 14],
-    ['海口', 18],
+  const nsCities: ReadonlyArray<readonly [string, number, number, number]> = [
+    ['哈尔滨', 126.6, 45.8, -18],
+    ['北京', 116.4, 39.9, -4],
+    ['武汉', 114.3, 30.6, 3],
+    ['广州', 113.3, 23.1, 14],
+    ['海口', 110.3, 20.0, 18],
   ];
-  nsCities.forEach(([, temp], index) => {
-    const h = 0.2 + (temp + 22) * 0.045;
+  nsCities.forEach(([name, lon, lat, temp]) => {
+    const h = 0.45 + Math.abs(temp) * 0.045;
     const bar = new THREE.Mesh(
-      new THREE.BoxGeometry(0.28, h, 0.28),
-      new THREE.MeshStandardMaterial({ color: temp < 0 ? '#3a6ea5' : '#d06048', roughness: 0.6 }),
+      new THREE.BoxGeometry(0.22, h, 0.22),
+      new THREE.MeshStandardMaterial({ color: temp < 0 ? '#2f6eae' : '#d06048', roughness: 0.55 }),
     );
-    bar.position.set(lonToX(132), h / 2, latToZ(48 - index * 4));
+    const y0 = terrain.tempToY(0);
+    bar.position.set(lonToX(lon), y0 + (temp >= 0 ? h / 2 : -h / 2), latToZ(lat));
     profile.add(bar);
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = 'rgba(255,250,240,0.94)';
+      ctx.fillRect(0, 0, 256, 96);
+      ctx.fillStyle = temp < 0 ? '#1d4e89' : '#8a3030';
+      ctx.font = 'bold 36px sans-serif';
+      ctx.fillText(`${name} ${temp}°C`, 16, 60);
+    }
+    const tag = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.35, 0.5),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, toneMapped: false, side: THREE.DoubleSide }),
+    );
+    tag.position.set(lonToX(lon) + 0.9, y0 + h * 0.5 + 0.35, latToZ(lat));
+    profile.add(tag);
   });
   scene.add(profile);
 

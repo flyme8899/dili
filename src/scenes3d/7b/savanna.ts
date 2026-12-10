@@ -19,6 +19,7 @@ import {
   poseAtRegion,
   savannaGrassColor,
   strOf,
+  worldLandMask,
   tagLonLatRegion,
   xzToLonLat,
 } from './_helpersC';
@@ -43,8 +44,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
   const africaCol = terrain.mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
   const bandColor = new THREE.Color();
   for (let i = 0; i < africaPos.count; i += 1) {
-    if (africaPos.getY(i) < 0.02) continue;
-    const { lat } = xzToLonLat(AFRICA_BOX, africaPos.getX(i), africaPos.getZ(i));
+    const { lon, lat } = xzToLonLat(AFRICA_BOX, africaPos.getX(i), africaPos.getZ(i));
+    if (worldLandMask(lon, lat) < 0.45) continue;
     const a = Math.abs(lat);
     bandColor.set(a < 8 ? '#1f6b34' : a < 16 ? '#c6b24a' : a < 32 ? '#d2b07a' : '#7ea06a');
     africaCol.setXYZ(i, bandColor.r, bandColor.g, bandColor.b);
@@ -161,16 +162,36 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
   pond.position.set(-1.2, 0.08, -0.6);
   field.add(pond);
 
-  const herdCount = 14;
-  const beastMat = new THREE.MeshStandardMaterial({ color: '#4a3828', roughness: 0.8, side: THREE.DoubleSide });
-  const zebraMat = new THREE.MeshStandardMaterial({ color: '#f2f0ea', roughness: 0.75, side: THREE.DoubleSide });
-  const beastGeo = new THREE.BoxGeometry(0.34, 0.1, 0.045);
-  const herd = new THREE.InstancedMesh(beastGeo, beastMat, herdCount);
+  const beastShape = new THREE.Shape();
+  beastShape.moveTo(-0.55, 0.16);
+  beastShape.lineTo(-0.2, 0.22);
+  beastShape.lineTo(0.05, 0.48);
+  beastShape.lineTo(0.22, 0.7);
+  beastShape.lineTo(0.38, 0.58);
+  beastShape.lineTo(0.16, 0.4);
+  beastShape.lineTo(0.46, 0.24);
+  beastShape.lineTo(0.4, 0.1);
+  beastShape.lineTo(0.22, 0.1);
+  beastShape.lineTo(0.18, 0);
+  beastShape.lineTo(0.06, 0);
+  beastShape.lineTo(0.08, 0.1);
+  beastShape.lineTo(-0.08, 0.1);
+  beastShape.lineTo(-0.12, 0);
+  beastShape.lineTo(-0.26, 0);
+  beastShape.lineTo(-0.2, 0.12);
+  beastShape.lineTo(-0.55, 0.1);
+  beastShape.closePath();
+  const beastGeo = new THREE.ShapeGeometry(beastShape);
+  const beastMat = new THREE.MeshBasicMaterial({ color: '#3a2a1c', side: THREE.DoubleSide });
+  const zebraMat = new THREE.MeshBasicMaterial({ color: '#f4f1ea', side: THREE.DoubleSide });
+  const herd = new THREE.Group();
   field.add(herd);
-  const stripes = new THREE.InstancedMesh(new THREE.BoxGeometry(0.34, 0.1, 0.02), zebraMat, 6);
-  field.add(stripes);
-  const tmp = new THREE.Object3D();
-
+  for (let i = 0; i < 8; i += 1) {
+    const animal = new THREE.Mesh(beastGeo, i % 2 === 0 ? beastMat : zebraMat);
+    animal.scale.setScalar(1.35);
+    animal.position.set(-2.4 + i * 0.7, 0.16, -0.4 + (i % 3) * 0.35);
+    herd.add(animal);
+  }
   const waterHole = new THREE.Mesh(
     new THREE.CylinderGeometry(0.35, 0.35, 0.04, 16),
     new THREE.MeshStandardMaterial({ color: '#5088a8' }),
@@ -241,19 +262,14 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
         if (play) playPhase += dt;
         const baseT = MIGRATION_MONTH_T[month - 1] ?? 0.5;
         migrateT = play ? (playPhase * 0.08) % 1 : baseT;
-        for (let i = 0; i < herdCount; i += 1) {
-          const u = (migrateT + i / herdCount) % 1;
+        const count = herd.children.length;
+        herd.children.forEach((animal, i) => {
+          const u = (migrateT + i / count) % 1;
           const x = -3.1 + u * 6.2;
-          const savannaSide = i % 2 === 0 ? 1.15 : -1.15;
-          tmp.position.set(x, 0.2, savannaSide + (i % 3) * 0.05);
-          tmp.rotation.set(0, 0, 0);
-          tmp.scale.set(i < 6 ? 1 : 0.85, 1, 1);
-          tmp.updateMatrix();
-          herd.setMatrixAt(i, tmp.matrix);
-          if (i < 6) stripes.setMatrixAt(i, tmp.matrix);
-        }
-        herd.instanceMatrix.needsUpdate = true;
-        stripes.instanceMatrix.needsUpdate = true;
+          const savannaSide = i % 2 === 0 ? 0.85 : -0.85;
+          animal.position.set(x, 0.16, savannaSide);
+          animal.rotation.set(0, migrateT > 0.5 ? Math.PI : 0, 0);
+        });
       }
 
       const trade = strOf(state, 'tradeLayer', 'none');

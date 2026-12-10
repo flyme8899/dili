@@ -5,7 +5,8 @@
 import * as THREE from 'three';
 import type { BaseLab3DState, World3DPose } from '@/contracts/scene3d';
 import { buildGenericHeightfield, fbm, relaxCliffs, valueNoise } from '@/components/three/terrainUtils';
-import { CHINA_ISLANDS, CHINA_MAIN, pointInRing } from './_helpersA';
+import { PROVINCE_PARTS } from '@/data/geo/provinceRings';
+import { CHINA_ISLANDS, CHINA_MAIN, type LonLat } from './_helpersA';
 
 export const DEG = Math.PI / 180;
 
@@ -70,12 +71,140 @@ export function heightToY(hMeters: number): number {
   return Math.max(hMeters, -80) * CN.hScale;
 }
 
-/** 中国陆地掩码：真实国界外环 + 海南、台湾等岛屿，不再用矩形地台。 */
-export function chinaLandMask(lon: number, lat: number): number {
-  if (pointInRing(lon, lat, CHINA_MAIN)) return 1;
-  for (const island of CHINA_ISLANDS) {
-    if (pointInRing(lon, lat, island)) return 1;
+/**
+ * 中国陆地栅格：省级外环 + 国界外环 + 岛屿，闭运算填省界缝，再把被陆地围住的空洞补上。
+ * 顶点不再整片丢弃，否则邻国和国界缺口都会漏出底下的蓝海。
+ */
+const MASK_RES = 0.22;
+const MASK_LON0 = 70;
+const MASK_LAT0 = 15;
+const MASK_LON1 = 140;
+const MASK_LAT1 = 56;
+const MASK_W = Math.ceil((MASK_LON1 - MASK_LON0) / MASK_RES);
+const MASK_H = Math.ceil((MASK_LAT1 - MASK_LAT0) / MASK_RES);
+
+function paintRing(grid: Uint8Array, ring: readonly LonLat[]): void {
+  if (ring.length < 3) return;
+  for (let row = 0; row < MASK_H; row += 1) {
+    const lat = MASK_LAT0 + (row + 0.5) * MASK_RES;
+    const xs: number[] = [];
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+      const y1 = ring[i][1];
+      const y2 = ring[j][1];
+      if ((y1 > lat) === (y2 > lat)) continue;
+      const x1 = ring[i][0];
+      const x2 = ring[j][0];
+      xs.push(x1 + ((lat - y1) * (x2 - x1)) / (y2 - y1));
+    }
+    xs.sort((a, b) => a - b);
+    for (let p = 0; p + 1 < xs.length; p += 2) {
+      let i0 = Math.floor((xs[p] - MASK_LON0) / MASK_RES);
+      let i1 = Math.floor((xs[p + 1] - MASK_LON0) / MASK_RES);
+      if (i1 < i0) {
+        const swap = i0;
+        i0 = i1;
+        i1 = swap;
+      }
+      i0 = Math.max(0, i0);
+      i1 = Math.min(MASK_W - 1, i1);
+      const base = row * MASK_W;
+      for (let col = i0; col <= i1; col += 1) grid[base + col] = 1;
+    }
   }
+}
+
+function buildChinaGrid(): Uint8Array {
+  const grid = new Uint8Array(MASK_W * MASK_H);
+  for (const parts of Object.values(PROVINCE_PARTS)) {
+    for (const part of parts) paintRing(grid, part.outer);
+  }
+  paintRing(grid, CHINA_MAIN);
+  for (const island of CHINA_ISLANDS) paintRing(grid, island);
+  const grown = new Uint8Array(grid.length);
+  for (let row = 0; row < MASK_H; row += 1) {
+    for (let col = 0; col < MASK_W; col += 1) {
+      let on = 0;
+      for (let dj = -1; dj <= 1 && !on; dj += 1) {
+        const rr = row + dj;
+        if (rr < 0 || rr >= MASK_H) continue;
+        for (let di = -1; di <= 1; di += 1) {
+          const cc = col + di;
+          if (cc < 0 || cc >= MASK_W) continue;
+          if (grid[rr * MASK_W + cc]) {
+            on = 1;
+            break;
+          }
+        }
+      }
+      grown[row * MASK_W + col] = on;
+    }
+  }
+  const outside = new Uint8Array(grown.length);
+  const queue: number[] = [];
+  const push = (index: number): void => {
+    if (outside[index] || grown[index]) return;
+    outside[index] = 1;
+    queue.push(index);
+  };
+  for (let col = 0; col < MASK_W; col += 1) {
+    push(col);
+    push((MASK_H - 1) * MASK_W + col);
+  }
+  for (let row = 0; row < MASK_H; row += 1) {
+    push(row * MASK_W);
+    push(row * MASK_W + MASK_W - 1);
+  }
+  for (let qi = 0; qi < queue.length; qi += 1) {
+    const index = queue[qi];
+    const col = index % MASK_W;
+    const row = (index - col) / MASK_W;
+    if (col > 0) push(index - 1);
+    if (col + 1 < MASK_W) push(index + 1);
+    if (row > 0) push(index - MASK_W);
+    if (row + 1 < MASK_H) push(index + MASK_W);
+  }
+  for (let index = 0; index < grown.length; index += 1) {
+    if (!grown[index] && !outside[index]) grown[index] = 1;
+  }
+  return grown;
+}
+
+const CHINA_GRID = buildChinaGrid();
+
+/** 中国境内（含补上的内部空洞）。供民族分布等按国界裁切。 */
+export function inChinaLand(lon: number, lat: number): boolean {
+  const col = Math.floor((lon - MASK_LON0) / MASK_RES);
+  const row = Math.floor((lat - MASK_LAT0) / MASK_RES);
+  if (col < 0 || row < 0 || col >= MASK_W || row >= MASK_H) return false;
+  return CHINA_GRID[row * MASK_W + col] === 1;
+}
+
+/** 沙盘范围内的开阔海域。邻国陆块不在这里，避免被涂成海。 */
+function isOpenSea(lon: number, lat: number): boolean {
+  if (lat < 18.8) return true;
+  if (lat < 20.6 && lon > 108.8 && lon < 122) return true;
+  if (lon > 122.4 && lat > 23 && lat < 33.6) return true;
+  if (lon > 121.6 && lon < 126.2 && lat > 32.8 && lat < 37.6) return true;
+  if (lon > 117.8 && lon < 122 && lat > 37.6 && lat < 40.8) return true;
+  if (lon > 128 && lat < 32) return true;
+  if (lon > 130.8 && lat > 34.5 && lat < 42) return true;
+  return false;
+}
+
+export type LandKind = 'china' | 'foreign' | 'sea';
+
+export function landKind(lon: number, lat: number): LandKind {
+  if (inChinaLand(lon, lat)) return 'china';
+  if (isOpenSea(lon, lat)) return 'sea';
+  if (lon >= CN.lon0 - 1 && lon <= CN.lon1 + 1 && lat >= CN.lat0 - 1 && lat <= CN.lat1 + 1) return 'foreign';
+  return 'sea';
+}
+
+/** 1 = 中国，0.62 = 邻国陆地，0 = 海。 */
+export function chinaLandMask(lon: number, lat: number): number {
+  const kind = landKind(lon, lat);
+  if (kind === 'china') return 1;
+  if (kind === 'foreign') return 0.62;
   return 0;
 }
 
@@ -84,8 +213,9 @@ export function chinaLandMask(lon: number, lat: number): number {
  * 东北平原、东南丘陵、华北平原、云贵高原示意。
  */
 export function chinaHeight(lon: number, lat: number): number {
-  const land = chinaLandMask(lon, lat);
-  if (land < 0.05) return -40 - fbm(lon * 0.2, lat * 0.2) * 60;
+  const kind = landKind(lon, lat);
+  if (kind === 'sea') return -50 - fbm(lon * 0.2, lat * 0.2) * 30;
+  if (kind === 'foreign') return 70 + fbm(lon * 0.16, lat * 0.16) * 240;
 
   let h = 180;
   // 青藏高原主体
@@ -122,7 +252,7 @@ export function chinaHeight(lon: number, lat: number): number {
   // 噪声细节
   h += (fbm(lon * 0.35 + 2.2, lat * 0.4 + 5.1) - 0.45) * 420;
   h += (valueNoise(lon * 1.1, lat * 1.2) - 0.5) * 160;
-  return lerp(-30, h, land);
+  return h;
 }
 
 export type ChinaTerrainBundle = {
@@ -139,7 +269,7 @@ export function buildChinaTerrain(options?: {
   seg?: number;
   tint?: 'natural' | 'agri' | 'industry' | 'disaster' | 'water';
 }): ChinaTerrainBundle {
-  const seg = options?.seg ?? (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 96 : 140);
+  const seg = options?.seg ?? (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 96 : 200);
   const tint = options?.tint ?? 'natural';
 
   const { geometry, heights } = buildGenericHeightfield({
@@ -163,7 +293,6 @@ export function buildChinaTerrain(options?: {
   const pos = geometry.getAttribute('position') as THREE.BufferAttribute;
   const aH = geometry.getAttribute('aH') as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
-  const landAttr = new Float32Array(pos.count);
   const cLow = new THREE.Color();
   const cMid = new THREE.Color();
   const cHigh = new THREE.Color();
@@ -197,21 +326,23 @@ export function buildChinaTerrain(options?: {
     const x = pos.getX(i);
     const z = pos.getZ(i);
     const { lon, lat } = xzToLonLat(x, z);
-    const land = chinaLandMask(lon, lat);
-    landAttr[i] = land >= 0.5 && h >= 0 ? 1 : 0;
-    if (land < 0.35 || h < 0) {
+    const kind = landKind(lon, lat);
+    if (kind === 'sea') {
       colors[i * 3] = cSea.r;
       colors[i * 3 + 1] = cSea.g;
       colors[i * 3 + 2] = cSea.b;
+    } else if (kind === 'foreign') {
+      const shade = 0.9 + 0.1 * fbm(lon * 0.2, lat * 0.2);
+      colors[i * 3] = (196 / 255) * shade;
+      colors[i * 3 + 1] = (194 / 255) * shade;
+      colors[i * 3 + 2] = (186 / 255) * shade;
     } else {
       const t = smoothstep(600, 3200, h);
       cWork.copy(cLow).lerp(cMid, smoothstep(80, 1600, h)).lerp(cHigh, t);
       cWork.lerp(new THREE.Color('#e4e0d8'), smoothstep(5600, 6800, h));
-      const shade = 0.88 + 0.12 * land;
-      colors[i * 3] = cWork.r * shade;
-      colors[i * 3 + 1] = cWork.g * shade;
-      colors[i * 3 + 2] = cWork.b * shade;
-      // 秦岭—淮河附近略微偏暖，便于南北对照
+      colors[i * 3] = cWork.r;
+      colors[i * 3 + 1] = cWork.g;
+      colors[i * 3 + 2] = cWork.b;
       if (lat > 32 && lat < 35 && lon > 105 && lon < 120) {
         colors[i * 3] = Math.min(1, colors[i * 3] * 1.08);
         colors[i * 3 + 1] = colors[i * 3 + 1] * 0.96;
@@ -219,7 +350,6 @@ export function buildChinaTerrain(options?: {
     }
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geometry.setAttribute('aLand', new THREE.BufferAttribute(landAttr, 1));
   relaxCliffs(geometry, seg + 1, 0.48, 5);
   geometry.computeVertexNormals();
 
@@ -229,15 +359,6 @@ export function buildChinaTerrain(options?: {
     metalness: 0.02,
     flatShading: false,
   });
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aLand;\nvarying float vLand;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLand = aLand;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vLand;')
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vLand < 0.5) discard;');
-  };
-  material.customProgramCacheKey = () => 'china-outline-discard';
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
   mesh.castShadow = true;

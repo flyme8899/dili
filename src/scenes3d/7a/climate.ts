@@ -567,7 +567,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
   const poseFor = (state: ClimateState): { target: THREE.Vector3; az: number; el: number; dist: number } => {
     // 第 4 步看四合院和正午太阳高度；其余步骤对准气温折线与降水柱。
     if (state.view === 'sunAngle') {
-      return { target: new THREE.Vector3(CX, 1.5, CZ), az: 28, el: 24, dist: 16 };
+      return { target: new THREE.Vector3(CX, 3.2, CZ), az: 180, el: 18, dist: 20 };
     }
     if (state.view === 'compare' || !state.view) {
       return { target: poseCompare, az: 0, el: 14, dist: 15 };
@@ -618,7 +618,8 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       const altitude = 90 - Math.abs(city.lat - delta);
       const altitudeRad = altitude * DEG;
       scratch.set(0, Math.sin(altitudeRad), Math.cos(altitudeRad)).normalize();
-      sunBall.position.copy(sceneOrigin).addScaledVector(scratch, SUN_DIST);
+      const sunVis = 9.5;
+      sunBall.position.copy(sceneOrigin).addScaledVector(scratch, sunVis);
       sunHalo.position.copy(sunBall.position);
       sun.position.copy(sceneOrigin).addScaledVector(scratch, 46);
       sun.target.position.copy(sceneOrigin);
@@ -634,7 +635,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
         const east = -Math.cos(deltaRad) * Math.sin(omega);
         const north = Math.cos(phi) * Math.sin(deltaRad) - Math.sin(phi) * Math.cos(deltaRad) * Math.cos(omega);
         const up = Math.sin(phi) * Math.sin(deltaRad) + Math.cos(phi) * Math.cos(deltaRad) * Math.cos(omega);
-        arcAttribute.setXYZ(index, sceneOrigin.x + east * SUN_DIST, Math.max(0.2, up * SUN_DIST), sceneOrigin.z - north * SUN_DIST);
+        arcAttribute.setXYZ(index, sceneOrigin.x + east * 9.5, Math.max(0.2, up * 9.5), sceneOrigin.z - north * 9.5);
       }
       arcAttribute.needsUpdate = true;
 

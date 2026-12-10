@@ -1934,7 +1934,7 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
             if (!pt) continue;
             dotAt(`pd${id}`, pt[0], pt[1], labelOp);
             if (withText) {
-              tag(`pt${id}`, partKey === 'peak' ? `山峰 ${spot.z} 米` : `鞍部 约 ${spot.z} 米`, pt[0], pt[1] - fs * 1.45, {
+              tag(`pt${id}`, partKey === 'peak' ? `山顶 ${spot.z} 米` : `鞍部 约 ${spot.z} 米`, pt[0], pt[1] - fs * 1.7, {
                 size: 0.86,
                 color: col,
                 border: col,
@@ -1961,7 +1961,7 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
             }
             const mid = pts[Math.floor(pts.length / 2)];
             if (withText) {
-              tag(`pt${partKey}`, info.name, mid[0] + fs * 1.8, mid[1] - fs * 0.6, {
+              tag(`pt${partKey}`, info.name, mid[0] + (partKey === 'ridge' ? -fs * 2.4 : fs * 1.8), mid[1] - fs * 0.2, {
                 size: 0.9,
                 color: col,
                 border: col,

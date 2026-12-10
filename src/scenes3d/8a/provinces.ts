@@ -444,7 +444,7 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
 
       helper.hand(
         'prov-count',
-        `已放入 ${placed.size} / 34`,
+        placed.size > 0 ? `已放入 ${placed.size} / 34` : '34 个省级行政区 · 简称与省会',
         helper.VW * 0.5,
         helper.VH - helper.fs * 4.6,
         { color: '#8a6a3a', size: 0.78, op: alpha * 0.85 },
@@ -480,15 +480,17 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
             { key: sel.def.color, op: alpha },
           );
         }
-      } else if (filter !== 'all') {
+      } else {
         for (const tile of tiles) {
           if (!matchesFilter(tile.def, filter)) continue;
-          const at = helper.scr(scratch.set(tile.cx, 0.35, tile.cz));
+          const at = helper.scr(scratch.set(tile.cx, 0.48, tile.cz));
           if (!at) continue;
-          helper.tag(`f-${tile.def.id}`, tile.def.abbr, at.x, at.y, {
-            op: alpha * 0.8,
-            size: 0.72,
+          helper.tag(`f-${tile.def.id}`, `${tile.def.abbr}·${tile.def.capital}`, at.x, at.y, {
+            op: alpha * 0.94,
+            size: 0.64,
             dot: tile.def.color,
+            fill: 'rgba(255,250,236,.94)',
+            color: '#2c241c',
           });
         }
       }

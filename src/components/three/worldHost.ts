@@ -37,6 +37,8 @@ interface SharedRenderer {
   canvas: HTMLCanvasElement;
   renderer: THREE.WebGLRenderer;
   envTexture: THREE.Texture;
+  /** 软件光栅器上不做 PMREM / 阴影，否则首帧编译是分钟级 */
+  software: boolean;
   /** 当前占用共享渲染器的场景（切换时调用其 teardown 释放旧资源） */
   owner: { teardown: () => void } | null;
   /** WebGL 上下文丢失期间为 true。Three.js 会在 restored 时重建 GL 缓存，这里不能 dispose 场景。 */
@@ -44,6 +46,12 @@ interface SharedRenderer {
 }
 
 let shared: SharedRenderer | null = null;
+
+function glIsSoftware(gl: WebGLRenderingContext): boolean {
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  const raw = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  return /swiftshader|llvmpipe|softpipe|software/i.test(String(raw ?? ''));
+}
 
 function getSharedRenderer(): SharedRenderer {
   if (shared) return shared;
@@ -55,15 +63,24 @@ function getSharedRenderer(): SharedRenderer {
   renderer.setSize(64, 64, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.shadowMap.enabled = true;
+  const software = glIsSoftware(renderer.getContext());
+  renderer.shadowMap.enabled = !software;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const room = new RoomEnvironment();
-  const envRT = pmrem.fromScene(room, 0.04);
-  room.dispose();
-  pmrem.dispose();
-  // 共享环境贴图不得被任何世界的 teardown 释放
-  envRT.texture.userData.shared = true;
+  let envTexture: THREE.Texture;
+  if (software) {
+    // SwiftShader 上 PMREM 的立方体模糊是分钟级，环境贴图还会让每个标准材质多编一份采样器。
+    // 软件渲染不挂环境贴图、也不开阴影。书房和书仍由场景自己摆。
+    envTexture = new THREE.Texture();
+    envTexture.userData.shared = true;
+  } else {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    const envRT = pmrem.fromScene(room, 0.04);
+    room.dispose();
+    pmrem.dispose();
+    envRT.texture.userData.shared = true;
+    envTexture = envRT.texture;
+  }
   canvas.addEventListener('webglcontextlost', (event) => {
     event.preventDefault();
     if (shared?.canvas === canvas) shared.lost = true;
@@ -74,7 +91,7 @@ function getSharedRenderer(): SharedRenderer {
     current.lost = false;
     current.renderer.shadowMap.needsUpdate = true;
   });
-  shared = { canvas, renderer, envTexture: envRT.texture, owner: null, lost: false };
+  shared = { canvas, renderer, envTexture, software, owner: null, lost: false };
   return shared;
 }
 
@@ -208,7 +225,8 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
       // 预热：同步编译着色器（避免 Three.js r176 compileAsync 在快速退场 dispose 时触发 isReady 竞态）
       const camera = new THREE.PerspectiveCamera(world.cam.fov, 1, world.cam.near, world.cam.far);
       try {
-        renderer.compile(world.scene, camera);
+        // 软件渲染上同步 compile 会把打开实验卡在主线程上数分钟，挂载后首帧再编即可。
+        if (!getSharedRenderer().software) renderer.compile(world.scene, camera);
       } catch {
         /* 预热失败不阻塞正式挂载 */
       }
@@ -267,7 +285,7 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
       const lightTop = style.bgTop ?? style.sky ?? '#dfe7ea';
       const lightBottom = style.bgBottom ?? '#f6f1e6';
       // ── 灯光：PMREM 柔光（先挂环境贴图，再由 applyTheme 按明暗主题决定强度与曝光） ──
-      world.scene.environment = world.scene.environment ?? host.envTexture;
+      if (!sharedRenderer.software) world.scene.environment = world.scene.environment ?? host.envTexture;
       const baseEnv = world.scene.environmentIntensity || 0.3;
       const applyTheme = (): void => {
         const dark = isDarkTheme();

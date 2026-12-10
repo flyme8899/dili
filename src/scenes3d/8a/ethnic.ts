@@ -31,6 +31,7 @@ import {
   lonLatToSand,
   str,
 } from './_helpersA';
+import { inChinaLand } from './_helpersC';
 
 export interface EthnicState extends BaseLab3DState {
   sceneMode?: string;
@@ -380,14 +381,34 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<EthnicStat
     root.userData.ethnicKey = ethnic.key;
     root.userData.houseKey = ethnic.house;
 
+    const shape = new THREE.Shape();
+    const stepsN = 24;
+    for (let s = 0; s <= stepsN; s += 1) {
+      const ang = (s / stepsN) * Math.PI * 2;
+      let reach = 0.45;
+      for (let probe = 5.2; probe >= 0.45; probe -= 0.4) {
+        const qlon = ethnic.lon + Math.cos(ang) * probe;
+        const qlat = ethnic.lat + Math.sin(ang) * probe * 0.82;
+        if (inChinaLand(qlon, qlat)) {
+          reach = probe;
+          break;
+        }
+      }
+      const at = ethnicSandPos(ethnic.lon + Math.cos(ang) * reach, ethnic.lat + Math.sin(ang) * reach * 0.82);
+      const lx = at.x - pos.x;
+      const lz = at.z - pos.z;
+      if (s === 0) shape.moveTo(lx, -lz);
+      else shape.lineTo(lx, -lz);
+    }
     const blob = new THREE.Mesh(
-      new THREE.CircleGeometry(2.15, 28),
+      new THREE.ShapeGeometry(shape),
       new THREE.MeshStandardMaterial({
         color: ethnic.color,
         transparent: true,
-        opacity: 0.38,
+        opacity: 0.42,
         roughness: 0.85,
         depthWrite: false,
+        side: THREE.DoubleSide,
       }),
     );
     blob.rotation.x = -Math.PI / 2;

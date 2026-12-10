@@ -63,7 +63,7 @@ const STEP_DEFAULTS: Record<number, Partial<BrExtra>> = {
   3: { sceneMode: 'canopy', view: 'canopy', deforestYear: 2005, canopyHeight: 3.2 },
 };
 
-const STEP_VIEWS: Record<number, string> = { 0: 'earth', 1: 'brazil', 2: 'brazil', 3: 'canopy' };
+const STEP_VIEWS: Record<number, string> = { 0: 'canopy', 1: 'brazil', 2: 'brazil', 3: 'canopy' };
 
 const LEGENDS: Record<number, LegendItem[]> = {
   0: [
