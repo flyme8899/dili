@@ -644,58 +644,22 @@ const WALK_LON = 22;
 const walkLat = (t: number): number => 0 + clamp(t, 0, 1) * 70;
 
 // ───────────────────────── 场景工厂 ─────────────────────────
-const TINY_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
-const TINY_MAP_FS = 'uniform sampler2D uMap; varying vec2 vUv; void main(){ gl_FragColor = texture2D(uMap, vUv); }';
-const TINY_COLOR_FS = 'uniform vec3 uColor; void main(){ gl_FragColor = vec4(uColor, 1.0); }';
-
-/**
- * 软件渲染不用 Three 的材质块。Basic/Lambert 仍会编进灯光和色调映射，SwiftShader 上一次编译是分钟级。
- * 这里收成两套很短的着色器：贴图一张、纯色一张。
- */
+/** 软件渲染把书房收成 Lambert，少编物理材质那套清漆和光泽。 */
 function flattenToBasic(root: THREE.Object3D): void {
-  const mapMat = new Map<THREE.Texture, THREE.ShaderMaterial>();
-  const colorMat = new Map<string, THREE.ShaderMaterial>();
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
     const convert = (material: THREE.Material): THREE.Material => {
-      if (material instanceof THREE.ShaderMaterial) return material;
-      if (!(material instanceof THREE.MeshStandardMaterial) && !(material instanceof THREE.MeshPhysicalMaterial) && !(material instanceof THREE.MeshLambertMaterial) && !(material instanceof THREE.MeshBasicMaterial)) {
-        return material;
-      }
-      const transparent = material.transparent === true && material.opacity < 0.999;
-      if (material.map) {
-        const cached = mapMat.get(material.map);
-        if (cached && cached.transparent === transparent) return cached;
-        const next = new THREE.ShaderMaterial({
-          uniforms: { uMap: { value: material.map } },
-          vertexShader: TINY_VS,
-          fragmentShader: TINY_MAP_FS,
-          transparent,
-          opacity: material.opacity,
-          depthWrite: material.depthWrite,
-          side: material.side,
-          blending: material.blending,
-        });
-        mapMat.set(material.map, next);
-        return next;
-      }
-      const hex = material.color?.getHexString?.() ?? 'ffffff';
-      const key = `${hex}|${transparent}|${material.opacity}`;
-      const cached = colorMat.get(key);
-      if (cached) return cached;
-      const next = new THREE.ShaderMaterial({
-        uniforms: { uColor: { value: material.color?.clone?.() ?? new THREE.Color('#ffffff') } },
-        vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: TINY_COLOR_FS,
-        transparent,
+      if (!(material instanceof THREE.MeshStandardMaterial) && !(material instanceof THREE.MeshPhysicalMaterial)) return material;
+      return new THREE.MeshLambertMaterial({
+        color: material.color.clone(),
+        map: material.map,
+        transparent: material.transparent === true && material.opacity < 0.999,
         opacity: material.opacity,
-        depthWrite: material.depthWrite,
         side: material.side,
-        blending: material.blending,
+        depthWrite: material.depthWrite,
+        name: material.name,
       });
-      colorMat.set(key, next);
-      return next;
     };
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(convert) : convert(mesh.material);
     mesh.castShadow = false;
@@ -789,12 +753,7 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
   for (let i = 0; i <= 70; i += 1) walkPoints.push(lonLatToVec3(WALK_LON, walkLat(i / 70), new V3(), 1.006));
   const walkLine = new THREE.Line(
     new THREE.BufferGeometry().setFromPoints(walkPoints),
-    host.software
-      ? new THREE.ShaderMaterial({
-          vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-          fragmentShader: 'void main(){ gl_FragColor = vec4(0.78, 0.27, 0.18, 1.0); }',
-        })
-      : new THREE.LineDashedMaterial({ color: '#c8452e', dashSize: 0.03, gapSize: 0.02, toneMapped: false }),
+    new THREE.LineDashedMaterial({ color: '#c8452e', dashSize: 0.03, gapSize: 0.02, toneMapped: false }),
   );
   walkLine.computeLineDistances();
   rig.spinG.add(walkLine);
