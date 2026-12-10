@@ -483,7 +483,13 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
       } else {
         for (const tile of tiles) {
           if (!matchesFilter(tile.def, filter)) continue;
-          const at = helper.scr(scratch.set(tile.cx, 0.48, tile.cz));
+          if (tile.def.id === 'HE') continue;
+          const labelAt: Record<string, [number, number]> = {
+            HB: [112.2, 31.05],
+          };
+          const shifted = labelAt[tile.def.id];
+          const anchor = shifted ? lonLatToSand(shifted[0], shifted[1]) : [tile.cx, tile.cz];
+          const at = helper.scr(scratch.set(anchor[0], 0.48, anchor[1]));
           if (!at) continue;
           helper.tag(`f-${tile.def.id}`, `${tile.def.abbr}·${tile.def.capital}`, at.x, at.y, {
             op: alpha * 0.94,
@@ -492,6 +498,20 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
             fill: 'rgba(255,250,236,.94)',
             color: '#2c241c',
           });
+        }
+        const hebei = tiles.find((tile) => tile.def.id === 'HE');
+        const beijing = tiles.find((tile) => tile.def.id === 'BJ');
+        if (hebei && beijing) {
+          const bj = helper.scr(scratch.set(beijing.cx, 0.48, beijing.cz));
+          if (bj) {
+            helper.tag('f-HE', `${hebei.def.abbr}·${hebei.def.capital}`, bj.x + 40, bj.y + 74, {
+              op: alpha * 0.94,
+              size: 0.6,
+              dot: hebei.def.color,
+              fill: 'rgba(255,250,236,.94)',
+              color: '#2c241c',
+            });
+          }
         }
       }
     },

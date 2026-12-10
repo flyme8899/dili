@@ -57,8 +57,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IsothermSt
   scene.fog = new THREE.FogExp2(0xe8eef2, 0.012);
   const sun = addSandboxLights(scene);
   const hemi = scene.getObjectByName('hemi') as THREE.HemisphereLight;
-  scene.add(createBasePlate(-0.35));
-  scene.add(createOceanPlane(-0.22));
+  scene.add(createBasePlate(-0.55));
+  const ocean = createOceanPlane(-0.42);
+  ocean.visible = false;
+  scene.add(ocean);
 
   const terrain = createTempHeightTerrain(1, 92);
   scene.add(terrain.mesh);

@@ -47,6 +47,43 @@ interface SharedRenderer {
 
 let shared: SharedRenderer | null = null;
 
+/** 软件渲染没有环境贴图。补一盏半球光和方向光，并把标准材质换成 Lambert，避免又去编 PBR 着色器。 */
+function relieveSoftwareScene(scene: THREE.Scene): void {
+  const hemi = new THREE.HemisphereLight('#f4f1e8', '#c5d0dc', 1.35);
+  hemi.name = 'softwareHemi';
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight('#fff6e8', 1.5);
+  sun.name = 'softwareKey';
+  sun.position.set(6, 14, 8);
+  sun.castShadow = false;
+  scene.add(sun);
+  scene.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const next = list.map((mat) => {
+      if (!(mat instanceof THREE.MeshStandardMaterial)) return mat;
+      const lambert = new THREE.MeshLambertMaterial();
+      lambert.color.copy(mat.color);
+      lambert.map = mat.map;
+      lambert.emissive.copy(mat.emissive);
+      lambert.emissiveMap = mat.emissiveMap;
+      lambert.emissiveIntensity = mat.emissiveIntensity;
+      lambert.vertexColors = mat.vertexColors;
+      lambert.transparent = mat.transparent;
+      lambert.opacity = mat.opacity;
+      lambert.alphaTest = mat.alphaTest;
+      lambert.side = mat.side;
+      lambert.depthWrite = mat.depthWrite;
+      lambert.alphaMap = mat.alphaMap;
+      lambert.wireframe = mat.wireframe;
+      lambert.name = mat.name;
+      return lambert;
+    });
+    mesh.material = Array.isArray(mesh.material) ? next : next[0];
+  });
+}
+
 function glIsSoftware(gl: WebGLRenderingContext): boolean {
   const ext = gl.getExtension('WEBGL_debug_renderer_info');
   const raw = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
@@ -286,6 +323,7 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
       const lightBottom = style.bgBottom ?? '#f6f1e6';
       // ── 灯光：PMREM 柔光（先挂环境贴图，再由 applyTheme 按明暗主题决定强度与曝光） ──
       if (!sharedRenderer.software) world.scene.environment = world.scene.environment ?? host.envTexture;
+      else relieveSoftwareScene(world.scene);
       const baseEnv = world.scene.environmentIntensity || 0.3;
       const applyTheme = (): void => {
         const dark = isDarkTheme();

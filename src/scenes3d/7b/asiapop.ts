@@ -77,7 +77,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
     new THREE.MeshStandardMaterial({ color: '#efe6d4', roughness: 0.9 }),
   );
   deck.rotation.x = -Math.PI / 2;
-  deck.position.set(lonToX(96), 0.08, latToZ(8));
+  deck.position.set(lonToX(100), 0.08, latToZ(24));
   people.add(deck);
   const personGeo = new THREE.CapsuleGeometry(0.16, 0.28, 3, 8);
   const headGeo = new THREE.SphereGeometry(0.13, 8, 6);
@@ -99,7 +99,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
       fig.add(head);
       const col = personIndex % 10;
       const row = Math.floor(personIndex / 10);
-      fig.position.set(lonToX(96) + (col - 4.5) * 0.62, 0.36, latToZ(8) + (4.5 - row) * 0.62);
+      fig.position.set(lonToX(100) + (col - 4.5) * 0.42, 0.36, latToZ(24) + (4.5 - row) * 0.42);
       people.add(fig);
       personIndex += 1;
     }
@@ -170,7 +170,12 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
       if (v === 'eastAsia') return defaultAsiaPose('eastAsia');
       if (v === 'southAsia') return defaultAsiaPose('southAsia');
       if (v === 'westAsia') return defaultAsiaPose('westAsia');
-      return defaultAsiaPose('overview');
+      return {
+        target: new THREE.Vector3(lonToX(100), 0.6, latToZ(24)),
+        az: 4,
+        el: 50,
+        dist: 16,
+      };
     },
     update(state) {
       const dark = isDarkTheme();

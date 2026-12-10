@@ -3,6 +3,7 @@
  * 严禁改名为通用共享文件，避免与并行 Batch A/C 冲突。
  */
 import * as THREE from 'three';
+import { worldLandMask } from '@/components/three/globeUtils';
 import { buildGenericHeightfield, fbm, valueNoise } from '@/components/three/terrainUtils';
 import type { World3DPose } from '@/contracts/scene3d';
 
@@ -408,6 +409,24 @@ export function createTempHeightTerrain(month: number, seg = 88): ChinaTerrainBu
     tint: '#c9d8e6',
   });
   // 换气温色带
+  const landW = 480;
+  const landH = 280;
+  const landData = new Uint8Array(landW * landH);
+  for (let row = 0; row < landH; row += 1) {
+    const lat = LAT1 - ((row + 0.5) / landH) * (LAT1 - LAT0);
+    for (let col = 0; col < landW; col += 1) {
+      const lon = LON0 + ((col + 0.5) / landW) * (LON1 - LON0);
+      landData[row * landW + col] = Math.round(worldLandMask(lon, lat) * 255);
+    }
+  }
+  const landTex = new THREE.DataTexture(landData, landW, landH, THREE.RedFormat);
+  landTex.colorSpace = THREE.NoColorSpace;
+  landTex.wrapS = THREE.ClampToEdgeWrapping;
+  landTex.wrapT = THREE.ClampToEdgeWrapping;
+  landTex.magFilter = THREE.LinearFilter;
+  landTex.minFilter = THREE.LinearFilter;
+  landTex.needsUpdate = true;
+  bundle.material.uniforms.uLand = { value: landTex };
   bundle.material.onBeforeCompile = () => undefined;
   bundle.material.fragmentShader = /* glsl */ `
 varying float vH;
@@ -416,15 +435,18 @@ varying float vSlope;
 uniform float uDark;
 uniform float uSeaLevel;
 uniform vec3 uTint;
+uniform sampler2D uLand;
+uniform vec4 uBounds;
 float landMask(vec2 ll) {
-  float lon = ll.x; float lat = ll.y;
-  float m = smoothstep(72.0, 78.0, lon) * (1.0 - smoothstep(133.0, 136.0, lon));
-  m *= smoothstep(17.5, 20.0, lat) * (1.0 - smoothstep(53.0, 55.0, lat));
-  return clamp(m, 0.0, 1.0);
+  vec2 uv = vec2(
+    (ll.x - uBounds.x) / (uBounds.y - uBounds.x),
+    (uBounds.w - ll.y) / (uBounds.w - uBounds.z)
+  );
+  return texture2D(uLand, clamp(uv, 0.0, 1.0)).r;
 }
 void main() {
   float mask = landMask(vLonLat);
-  if (mask < 0.1) discard;
+  if (mask < 0.35) discard;
   // vH 这里存的是气温 ℃
   float t = vH;
   vec3 cold = vec3(0.25, 0.45, 0.85);

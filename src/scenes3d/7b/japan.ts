@@ -63,7 +63,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<JapanState>
   // 富士山锥
   const fuji = new THREE.Mesh(
     new THREE.ConeGeometry(0.35, 1.4, 16),
-    new THREE.MeshStandardMaterial({ color: '#8a9aaa', roughness: 0.85, emissive: '#4a3038', emissiveIntensity: 0.08 }),
+    new THREE.MeshStandardMaterial({ color: '#c4beb4', roughness: 0.9 }),
   );
   const fujiPos = lonLatToXZ(JAPAN_REG, 138.7, 35.36);
   const tokyo = lonLatToXZ(JAPAN_REG, 139.7, 35.7);
@@ -94,10 +94,10 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<JapanState>
   fuji.userData.fujiLon = fujiLon;
   fuji.userData.fujiLat = fujiLat;
   const fujiSnow = new THREE.Mesh(
-    new THREE.ConeGeometry(0.11, 0.32, 12),
-    new THREE.MeshStandardMaterial({ color: '#f4f7fb', roughness: 0.45 }),
+    new THREE.ConeGeometry(0.24, 0.62, 14),
+    new THREE.MeshBasicMaterial({ color: '#ffffff' }),
   );
-  fujiSnow.position.y = 0.62;
+  fujiSnow.position.y = 0.48;
   fuji.add(fujiSnow);
   scene.add(fuji);
 

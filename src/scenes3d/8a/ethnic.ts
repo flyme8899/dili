@@ -31,7 +31,6 @@ import {
   lonLatToSand,
   str,
 } from './_helpersA';
-import { inChinaLand } from './_helpersC';
 
 export interface EthnicState extends BaseLab3DState {
   sceneMode?: string;
@@ -345,22 +344,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<EthnicStat
   const china = buildChinaBaseMesh(0.24, '#cbb892');
   mapRoot.add(china);
 
-  // 浅海底板
-  const ocean = new THREE.Mesh(
-    new THREE.CircleGeometry(18, 64),
-    new THREE.MeshStandardMaterial({
-      color: '#7aa0b4',
-      transparent: true,
-      opacity: 0.28,
-      roughness: 0.55,
-      metalness: 0.05,
-    }),
-  );
-  ocean.rotation.x = -Math.PI / 2;
-  ocean.position.y = -0.06;
-  ocean.receiveShadow = true;
-  mapRoot.add(ocean);
-
   const markers = new THREE.Group();
   mapRoot.add(markers);
 
@@ -381,38 +364,16 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<EthnicStat
     root.userData.ethnicKey = ethnic.key;
     root.userData.houseKey = ethnic.house;
 
-    const shape = new THREE.Shape();
-    const stepsN = 24;
-    for (let s = 0; s <= stepsN; s += 1) {
-      const ang = (s / stepsN) * Math.PI * 2;
-      let reach = 0.45;
-      for (let probe = 5.2; probe >= 0.45; probe -= 0.4) {
-        const qlon = ethnic.lon + Math.cos(ang) * probe;
-        const qlat = ethnic.lat + Math.sin(ang) * probe * 0.82;
-        if (inChinaLand(qlon, qlat)) {
-          reach = probe;
-          break;
-        }
-      }
-      const at = ethnicSandPos(ethnic.lon + Math.cos(ang) * reach, ethnic.lat + Math.sin(ang) * reach * 0.82);
-      const lx = at.x - pos.x;
-      const lz = at.z - pos.z;
-      if (s === 0) shape.moveTo(lx, -lz);
-      else shape.lineTo(lx, -lz);
-    }
     const blob = new THREE.Mesh(
-      new THREE.ShapeGeometry(shape),
+      new THREE.SphereGeometry(0.16, 10, 8),
       new THREE.MeshStandardMaterial({
         color: ethnic.color,
-        transparent: true,
-        opacity: 0.42,
-        roughness: 0.85,
-        depthWrite: false,
-        side: THREE.DoubleSide,
+        emissive: ethnic.color,
+        emissiveIntensity: 0.35,
+        roughness: 0.55,
       }),
     );
-    blob.rotation.x = -Math.PI / 2;
-    blob.position.y = 0.02;
+    blob.position.y = 0.2;
     root.add(blob);
 
     const cone = new THREE.Mesh(
@@ -482,7 +443,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<EthnicStat
     hemi.intensity = dark ? 0.45 : 0.72;
     sun.intensity = dark ? 0.85 : 1.15;
     fill.intensity = dark ? 0.22 : 0.35;
-    (ocean.material as THREE.MeshStandardMaterial).opacity = dark ? 0.18 : 0.28;
     (china.material as THREE.MeshStandardMaterial).color.set(dark ? '#8a7a58' : '#cbb892');
   };
   applyTheme(themeDark);
@@ -535,7 +495,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<EthnicStat
         entry.glow.scale.setScalar(active ? 1.35 * pulse : pulse);
         (entry.glow.material as THREE.MeshStandardMaterial).emissiveIntensity = active ? 1.2 : 0.7;
         (entry.cone.material as THREE.MeshStandardMaterial).emissiveIntensity = active ? 0.75 : 0.4;
-        (entry.blob.material as THREE.MeshStandardMaterial).opacity = active ? 0.55 : 0.32;
+        (entry.blob.material as THREE.MeshStandardMaterial).emissiveIntensity = active ? 0.8 : 0.35;
+        entry.blob.scale.setScalar(active ? 1.45 : 1);
         entry.root.position.y = entry.baseY + (active ? 0.06 : 0);
         entry.root.scale.setScalar(active ? 1.15 : 1);
       }

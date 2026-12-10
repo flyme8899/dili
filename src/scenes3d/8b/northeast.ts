@@ -36,30 +36,14 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NortheastS
   const rims = new THREE.Group();
   scene.add(rims);
 
-  const ridgeRock = new THREE.MeshStandardMaterial({ color: '#8a7560', roughness: 0.92 });
-  const ridgeSnow = new THREE.MeshStandardMaterial({ color: '#f3f6fb', roughness: 0.45 });
-  const ridges: ReadonlyArray<{ lon: number; lat: number; len: number; rot: number; h: number }> = [
-    { lon: 122.2, lat: 48.2, len: 3.4, rot: 0.35, h: 0.85 },
-    { lon: 128.2, lat: 48.4, len: 2.6, rot: 1.15, h: 0.7 },
-    { lon: 128.2, lat: 42.4, len: 2.2, rot: 0.15, h: 1.05 },
+  const ranges: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
+    [[120.6, 52.4], [121.3, 50.2], [122.2, 47.6], [123.2, 45.2], [124.1, 43.2]],
+    [[126.2, 49.5], [127.8, 48.8], [129.4, 48.2], [131.2, 47.5]],
+    [[126.6, 43.5], [127.6, 42.6], [128.4, 41.8], [128.2, 41.1]],
   ];
-  for (const ridge of ridges) {
-    const { x, z } = lonLatToXZ(ridge.lon, ridge.lat);
-    const baseY = terrain.sampleY(ridge.lon, ridge.lat);
-    const steps = 6;
-    for (let s = 0; s < steps; s += 1) {
-      const t = s / (steps - 1) - 0.5;
-      const peak = new THREE.Mesh(new THREE.ConeGeometry(0.22 + (s % 2) * 0.08, ridge.h * (0.75 + (s % 3) * 0.12), 7), ridgeRock);
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.09, ridge.h * 0.22, 6), ridgeSnow);
-      cap.position.y = ridge.h * 0.42;
-      peak.add(cap);
-      peak.position.set(
-        x + Math.sin(ridge.rot) * t * ridge.len,
-        baseY + ridge.h * 0.32,
-        z + Math.cos(ridge.rot) * t * ridge.len,
-      );
-      rims.add(peak);
-    }
+  for (const path of ranges) {
+    rims.add(buildLonLatTube(path, terrain.sampleY, { color: '#8a7560', radius: 0.28, radialSegments: 7 }, 0.42));
+    rims.add(buildLonLatTube(path, terrain.sampleY, { color: '#f7f8fb', radius: 0.1, radialSegments: 6 }, 0.72));
   }
 
   const rivers: ReadonlyArray<readonly [string, ReadonlyArray<readonly [number, number]>]> = [
@@ -211,8 +195,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NortheastS
 
     dispose() {
       terrain.dispose();
-      ridgeRock.dispose();
-      ridgeSnow.dispose();
       snowGeo.dispose();
       snowMat.dispose();
       snowCap.geometry.dispose();

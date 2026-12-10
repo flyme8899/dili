@@ -329,7 +329,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
         }
         return;
       }
-      lonLatToVec3(76, -80, globeLabelVec, EARTH_R * 1.02);
+      lonLatToVec3(10, -72, globeLabelVec, EARTH_R * 1.02);
       globe.earth.localToWorld(globeLabelVec);
       let p = helper.scr(globeLabelVec);
       if (p) helper.tag('ant', '南极大陆', p.x, p.y, { key: '#d0e8f8', size: 0.9, op: alpha });
@@ -340,7 +340,15 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<AntarcticaS
         const sp = helper.scr(globeLabelVec);
         if (sp) {
           const nudge =
-            st.id === 'taishan' ? [42, 6] : st.id === 'zhongshan' ? [-36, -4] : st.id === 'kunlun' ? [8, 22] : [0, 0];
+            st.id === 'kunlun'
+              ? [-56, -22]
+              : st.id === 'taishan'
+                ? [48, 4]
+                : st.id === 'zhongshan'
+                  ? [-46, 16]
+                  : st.id === 'qinling'
+                    ? [28, -18]
+                    : [0, 0];
           helper.tag(`st-${st.id}`, st.name, sp.x + nudge[0], sp.y + nudge[1], { key: '#e85040', size: 0.74, op: alpha * 0.95 });
         }
       }

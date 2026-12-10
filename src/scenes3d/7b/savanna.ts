@@ -46,8 +46,11 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
   for (let i = 0; i < africaPos.count; i += 1) {
     const { lon, lat } = xzToLonLat(AFRICA_BOX, africaPos.getX(i), africaPos.getZ(i));
     if (worldLandMask(lon, lat) < 0.45) continue;
-    const a = Math.abs(lat);
-    bandColor.set(a < 8 ? '#1f6b34' : a < 16 ? '#c6b24a' : a < 32 ? '#d2b07a' : '#7ea06a');
+    const sahara = lat > 16 && lat < 31 && lon > -12 && lon < 38;
+    const congo = lat > -5 && lat < 5 && lon > 10 && lon < 30;
+    const kalahari = lat < -18 && lat > -30 && lon > 15 && lon < 26;
+    const cape = lat < -31 || lat > 32;
+    bandColor.set(sahara || kalahari ? '#e6d7a4' : congo ? '#1c6b38' : cape ? '#7f9a62' : '#c6a24a');
     africaCol.setXYZ(i, bandColor.r, bandColor.g, bandColor.b);
   }
   africaCol.needsUpdate = true;
@@ -162,34 +165,41 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
   pond.position.set(-1.2, 0.08, -0.6);
   field.add(pond);
 
-  const beastShape = new THREE.Shape();
-  beastShape.moveTo(-0.55, 0.16);
-  beastShape.lineTo(-0.2, 0.22);
-  beastShape.lineTo(0.05, 0.48);
-  beastShape.lineTo(0.22, 0.7);
-  beastShape.lineTo(0.38, 0.58);
-  beastShape.lineTo(0.16, 0.4);
-  beastShape.lineTo(0.46, 0.24);
-  beastShape.lineTo(0.4, 0.1);
-  beastShape.lineTo(0.22, 0.1);
-  beastShape.lineTo(0.18, 0);
-  beastShape.lineTo(0.06, 0);
-  beastShape.lineTo(0.08, 0.1);
-  beastShape.lineTo(-0.08, 0.1);
-  beastShape.lineTo(-0.12, 0);
-  beastShape.lineTo(-0.26, 0);
-  beastShape.lineTo(-0.2, 0.12);
-  beastShape.lineTo(-0.55, 0.1);
-  beastShape.closePath();
-  const beastGeo = new THREE.ShapeGeometry(beastShape);
-  const beastMat = new THREE.MeshBasicMaterial({ color: '#3a2a1c', side: THREE.DoubleSide });
-  const zebraMat = new THREE.MeshBasicMaterial({ color: '#f4f1ea', side: THREE.DoubleSide });
   const herd = new THREE.Group();
   field.add(herd);
+  const makeAnimal = (striped: boolean): THREE.Group => {
+    const g = new THREE.Group();
+    const bodyMat = new THREE.MeshBasicMaterial({ color: striped ? '#f2f0ea' : '#4a301c' });
+    const darkMat = new THREE.MeshBasicMaterial({ color: '#2a2118' });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.28, 0.22), bodyMat);
+    body.position.y = 0.42;
+    g.add(body);
+    if (striped) {
+      for (let s = 0; s < 4; s += 1) {
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.3, 0.24), darkMat);
+        stripe.position.set(-0.24 + s * 0.16, 0.42, 0);
+        g.add(stripe);
+      }
+    }
+    for (const x of [-0.22, 0.18]) {
+      for (const z of [-0.06, 0.06]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.32, 0.07), darkMat);
+        leg.position.set(x, 0.16, z);
+        g.add(leg);
+      }
+    }
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.14), bodyMat);
+    head.position.set(0.42, 0.58, 0);
+    g.add(head);
+    const neck = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 0.1), bodyMat);
+    neck.position.set(0.3, 0.52, 0);
+    neck.rotation.z = -0.5;
+    g.add(neck);
+    return g;
+  };
   for (let i = 0; i < 8; i += 1) {
-    const animal = new THREE.Mesh(beastGeo, i % 2 === 0 ? beastMat : zebraMat);
-    animal.scale.setScalar(1.35);
-    animal.position.set(-2.4 + i * 0.7, 0.16, -0.4 + (i % 3) * 0.35);
+    const animal = makeAnimal(i % 2 === 1);
+    animal.position.set(-2.4 + i * 0.7, 0.16, (i % 2 === 0 ? 0.55 : -0.55));
     herd.add(animal);
   }
   const waterHole = new THREE.Mesh(
@@ -229,7 +239,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
       if (viewKey === 'rift') {
         return poseAtRegion(AFRICA_BOX, 36.5, 0, terrain.sampleY, { az: -10, el: 38, dist: 16 });
       }
-      return poseAtRegion(AFRICA_BOX, 20, 0, terrain.sampleY, { az: -20, el: 62, dist: 26 });
+      return poseAtRegion(AFRICA_BOX, 18, 6, terrain.sampleY, { az: -16, el: 58, dist: 36 });
     },
 
     update(state, dt) {
@@ -268,7 +278,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
           const x = -3.1 + u * 6.2;
           const savannaSide = i % 2 === 0 ? 0.85 : -0.85;
           animal.position.set(x, 0.16, savannaSide);
-          animal.rotation.set(0, migrateT > 0.5 ? Math.PI : 0, 0);
+          animal.rotation.y = migrateT > 0.5 ? Math.PI : 0;
         });
       }
 
@@ -309,8 +319,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
 
     dispose() {
       terrain.dispose();
-      beastGeo.dispose();
-      beastMat.dispose();
       disposeObject3D(mapRoot);
       disposeObject3D(serengetiRoot);
       releaseWorldResources(scene);
