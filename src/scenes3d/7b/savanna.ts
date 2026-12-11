@@ -429,7 +429,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
     }
     g.add(tail);
     const tuft = new THREE.Mesh(new THREE.SphereGeometry(striped ? 0.05 : 0.04, 8, 6), dark);
-    tuft.position.set(striped ? -0.8 : -0.62, striped ? 0.41 : 0.34, 0);
+    // 角马杆长 0.28，中心 (-0.5, 0.5)，绕 Z 转 1.15 后杆端在 (-0.628, 0.557)。球心落在杆端，中间不留缝。
+    tuft.position.set(striped ? -0.8 : -0.628, striped ? 0.41 : 0.557, 0);
     g.add(tuft);
     return g;
   };
