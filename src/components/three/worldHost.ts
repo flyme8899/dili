@@ -82,6 +82,8 @@ function getSharedRenderer(): SharedRenderer {
       powerPreference: 'high-performance',
     });
   }
+  // SwiftShader 上 getShaderInfoLog 一次就要一分多钟，而且不改变像素。软件渲染关掉这步检查。
+  if (software) renderer.debug.checkShaderErrors = false;
   renderer.setClearColor(0, 0);
   renderer.setPixelRatio(1);
   renderer.setSize(64, 64, false);

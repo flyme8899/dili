@@ -615,45 +615,123 @@ const WALK_LON = 22;
 const walkLat = (t: number): number => 0 + clamp(t, 0, 1) * 70;
 
 // ───────────────────────── 场景工厂 ─────────────────────────
-const ROOM_WARM_VERT = `#include <begin_vertex>
-vZoneN = normalize(mat3(modelMatrix) * normal);`;
-const ROOM_WARM_FRAG = `#include <color_fragment>
-{
-  vec3 L = normalize(vec3(-0.42, 0.84, 0.35));
-  float ndl = clamp(dot(normalize(vZoneN), L), 0.0, 1.0);
-  diffuseColor.rgb *= vec3(0.56, 0.44, 0.31) * (0.56 + 0.58 * ndl);
-}`;
-
-/** 软件渲染仍用 Basic，只加一段共用的暖光，避免每个 Lambert 再编一套灯光着色器。 */
+// 软件渲染不走 three 的 MeshBasic 大着色器。那段程序在 SwiftShader 上编译加
+// getShaderInfoLog 大约三分钟。这里用同一套公式：贴图按 sRGB 纹理采样（硬件已解码，
+// 不再乘一次 sRGB），暖光/地球高光在线性空间，再按曝光 1.02 做 ACES。
+const ZONE_VERT = `
+precision highp float;
+attribute vec3 position;
+attribute vec2 uv;
+attribute vec3 normal;
+uniform mat4 modelMatrix;
+uniform mat4 modelViewMatrix;
+uniform mat4 projectionMatrix;
+uniform vec3 uCam;
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vV;
+void main() {
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vUv = uv;
+  vN = normalize(mat3(modelMatrix) * normal);
+  vV = normalize(uCam - world.xyz);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+const ZONE_FRAG = `
+precision highp float;
+uniform vec3 uColor;
+uniform sampler2D uMap;
+uniform float uHasMap;
+uniform float uExposure;
+uniform float uMode;
+uniform float uOpacity;
+uniform float uTone;
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vV;
+float zL2S(float c) { c = clamp(c, 0.0, 1.0); return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 0.4166667) - 0.055; }
+vec3 zFit(vec3 v) { return (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081); }
+vec3 zACES(vec3 color, float exposure) {
+  color *= exposure / 0.6;
+  vec3 x = vec3(
+    dot(color, vec3(0.59719, 0.35458, 0.04823)),
+    dot(color, vec3(0.07600, 0.90834, 0.01566)),
+    dot(color, vec3(0.02840, 0.13383, 0.83777))
+  );
+  x = zFit(x);
+  return clamp(vec3(
+    dot(x, vec3(1.60475, -0.53108, -0.07367)),
+    dot(x, vec3(-0.10208, 1.10813, -0.00605)),
+    dot(x, vec3(-0.00327, -0.07276, 1.07602))
+  ), 0.0, 1.0);
+}
+void main() {
+  vec4 tex = uHasMap > 0.5 ? texture2D(uMap, vUv) : vec4(1.0);
+  vec3 c = uColor * tex.rgb;
+  vec3 N = normalize(vN);
+  if (uMode > 1.5) {
+    vec3 L = normalize(vec3(-0.35, 0.86, 0.4));
+    float ndl = clamp(dot(N, L), 0.0, 1.0);
+    float spec = pow(clamp(dot(N, normalize(L + normalize(vV))), 0.0, 1.0), 36.0);
+    c *= 0.80 + 0.14 * ndl;
+    c += spec * vec3(1.0, 0.97, 0.9) * 0.04;
+  } else if (uMode > 0.5) {
+    vec3 L = normalize(vec3(-0.42, 0.84, 0.35));
+    float ndl = clamp(dot(N, L), 0.0, 1.0);
+    c *= vec3(0.56, 0.44, 0.31) * (0.56 + 0.58 * ndl);
+  }
+  if (uTone > 0.5) c = zACES(c, uExposure);
+  c = vec3(zL2S(c.r), zL2S(c.g), zL2S(c.b));
+  gl_FragColor = vec4(c, tex.a * uOpacity);
+}
+`;
+const zoneMats: THREE.RawShaderMaterial[] = [];
+let zoneWhiteTex: THREE.DataTexture | null = null;
+function zoneWhite(): THREE.DataTexture {
+  if (!zoneWhiteTex) {
+    zoneWhiteTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    zoneWhiteTex.colorSpace = THREE.NoColorSpace;
+    zoneWhiteTex.needsUpdate = true;
+  }
+  return zoneWhiteTex;
+}
+function zoneShade(source: THREE.Material, mode: number): THREE.RawShaderMaterial {
+  const colored = source as THREE.MeshBasicMaterial;
+  const map = colored.map ?? null;
+  const material = new THREE.RawShaderMaterial({
+    uniforms: {
+      uColor: { value: (colored.color ?? new THREE.Color('#ffffff')).clone() },
+      uMap: { value: map ?? zoneWhite() },
+      uHasMap: { value: map ? 1 : 0 },
+      uExposure: { value: 1.02 },
+      uMode: { value: mode },
+      uOpacity: { value: colored.opacity ?? 1 },
+      uTone: { value: colored.toneMapped === false ? 0 : 1 },
+      uCam: { value: new THREE.Vector3(0, 2, 8) },
+    },
+    vertexShader: ZONE_VERT,
+    fragmentShader: ZONE_FRAG,
+    transparent: colored.transparent === true,
+    depthWrite: colored.depthWrite !== false,
+    side: colored.side,
+    toneMapped: false,
+  });
+  zoneMats.push(material);
+  return material;
+}
 function flattenToBasic(root: THREE.Object3D): void {
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
     const convert = (material: THREE.Material): THREE.Material => {
+      if (material instanceof THREE.MeshBasicMaterial) return zoneShade(material, 0);
       if (
-        !(material instanceof THREE.MeshStandardMaterial)
-        && !(material instanceof THREE.MeshPhysicalMaterial)
-        && !(material instanceof THREE.MeshLambertMaterial)
-      ) return material;
-      const basic = new THREE.MeshBasicMaterial({
-        color: material.color.clone(),
-        map: material.map,
-        transparent: material.transparent === true && material.opacity < 0.999,
-        opacity: material.opacity,
-        side: material.side,
-        depthWrite: material.depthWrite,
-        name: material.name,
-      });
-      basic.onBeforeCompile = (shader) => {
-        shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vZoneN;')
-          .replace('#include <begin_vertex>', ROOM_WARM_VERT);
-        shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vZoneN;')
-          .replace('#include <color_fragment>', ROOM_WARM_FRAG);
-      };
-      basic.customProgramCacheKey = () => 'zones-room-warm-v4';
-      return basic;
+        material instanceof THREE.MeshStandardMaterial
+        || material instanceof THREE.MeshPhysicalMaterial
+        || material instanceof THREE.MeshLambertMaterial
+      ) return zoneShade(material, 1);
+      return material;
     };
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(convert) : convert(mesh.material);
     mesh.castShadow = false;
@@ -683,29 +761,8 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
   const globeDetail = host.software ? 512 : 1024;
   const { texture: climateTexture } = buildClimateTexture(renderer, globeDetail, !host.software);
   const earthMaterial = host.software
-    ? new THREE.MeshBasicMaterial({ map: climateTexture })
+    ? zoneShade(new THREE.MeshBasicMaterial({ map: climateTexture, color: '#ffffff' }), 2)
     : new THREE.MeshStandardMaterial({ map: climateTexture, roughness: 0.78, metalness: 0.02 });
-  if (host.software && earthMaterial instanceof THREE.MeshBasicMaterial) {
-    earthMaterial.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vZoneN; varying vec3 vZoneV;')
-        .replace('#include <begin_vertex>', `#include <begin_vertex>
-vZoneN = normalize(mat3(modelMatrix) * normal);
-vZoneV = normalize(cameraPosition - (modelMatrix * vec4(transformed, 1.0)).xyz);`);
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vZoneN; varying vec3 vZoneV;')
-        .replace('#include <color_fragment>', `#include <color_fragment>
-{
-  vec3 N = normalize(vZoneN);
-  vec3 L = normalize(vec3(-0.35, 0.86, 0.4));
-  float ndl = clamp(dot(N, L), 0.0, 1.0);
-  float spec = pow(clamp(dot(N, normalize(L + normalize(vZoneV))), 0.0, 1.0), 36.0);
-  diffuseColor.rgb *= 0.80 + 0.14 * ndl;
-  diffuseColor.rgb += spec * vec3(1.0, 0.97, 0.9) * 0.04;
-}`);
-    };
-    earthMaterial.customProgramCacheKey = () => 'zones-globe-shade-v3';
-  }
   const earth = new THREE.Mesh(
     new THREE.SphereGeometry(1, host.software ? 32 : 96, host.software ? 24 : 72),
     earthMaterial,
@@ -839,7 +896,9 @@ vZoneV = normalize(cameraPosition - (modelMatrix * vec4(transformed, 1.0)).xyz);
       lights.hemi.intensity = dark ? 0.5 : 0.95;
       lights.key.intensity = dark ? 1.05 : 1.65;
       // Basic 不吃灯光，曝光拉回 1，避免木纹和气候色被 ACES 冲白
-      renderer.toneMappingExposure = dark ? 0.9 : 1.02;
+      const exposure = dark ? 0.9 : 1.02;
+      renderer.toneMappingExposure = exposure;
+      for (const material of zoneMats) material.uniforms.uExposure.value = exposure;
       scene.environmentIntensity = 0;
       return;
     }
@@ -926,6 +985,7 @@ vZoneV = normalize(cameraPosition - (modelMatrix * vec4(transformed, 1.0)).xyz);
     clampCam(camPosNow, target) {
       camPos.copy(camPosNow);
       camDir.copy(camPosNow).sub(target).normalize();
+      for (const material of zoneMats) material.uniforms.uCam.value.copy(camPosNow);
     },
 
     poseKey(state) {
