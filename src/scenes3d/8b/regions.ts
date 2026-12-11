@@ -51,46 +51,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsSta
   const lights = addWorldLights(scene, '#fff6e8');
   const terrain = buildChinaTerrain({ tint: 'natural' });
   scene.add(terrain.root);
-  // 只改本场景的片元。water / loess / ricewheat 仍用共享丢弃条件。
-  // 山东、渤海窗口里，贴图硬边盖过 vSea≈0 的整格陆地，台阶不再留在主视角。
-  const baseCompile = terrain.material.onBeforeCompile.bind(terrain.material);
-  terrain.material.onBeforeCompile = (shader, renderer) => {
-    baseCompile(shader, renderer);
-    shader.vertexShader = shader.vertexShader
-      .replace('varying float vSea;', 'varying float vSea;\nvarying vec3 vCoastW;')
-      .replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\nvCoastW = (modelMatrix * vec4(transformed, 1.0)).xyz;',
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace('varying float vSea;', 'varying float vSea;\nvarying vec3 vCoastW;')
-      .replace(
-        'if (cover < 0.42 && vSea > 0.18) discard;',
-        `float coverUse = cover;
-{
-  float uC = vCoastW.x / 28.0 + 0.5;
-  float vC = 0.5 - vCoastW.z / 20.39874957994949;
-  float lonC = 73.0 + uC * 62.0;
-  float latC = 17.5 + vC * 37.0;
-  bool coastBox = lonC >= 117.3 && lonC < 123.4 && latC >= 34.8 && latC <= 41.05
-    && !(lonC >= 121.15 && latC >= 38.2)
-    && (latC <= 38.05 || lonC <= 120.85);
-  if (coastBox) {
-    vec2 ts = vec2(12.0 / 2480.0, 12.0 / 1480.0);
-    float acc = 0.0;
-    for (int j = -2; j <= 2; j++) {
-      for (int i = -2; i <= 2; i++) {
-        vec2 c = texture2D(uCoast, vMapUv + vec2(float(i) * ts.x, float(j) * ts.y)).rg;
-        acc += max(c.r, c.g);
-      }
-    }
-    coverUse = acc / 25.0;
-    if (coverUse < 0.42) discard;
-  } else if (cover < 0.42 && vSea > 0.18) discard;
-}`,
-      );
-  };
-  terrain.material.customProgramCacheKey = () => 'regions-coast-edge-v7';
 
   // 四大区域直接染在地形上，不再铺一格一格的方块
   const regionPos = terrain.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -127,7 +87,27 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsSta
     side: THREE.DoubleSide,
     depthWrite: false,
   });
-  const qhWall = new THREE.Mesh(new THREE.PlaneGeometry(18, 1.6, 1, 1), qhMat);
+  const qhWhite = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  qhWhite.needsUpdate = true;
+  qhMat.map = qhWhite;
+  qhMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vQhUv;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvQhUv = uv;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vQhUv;')
+      .replace(
+        '#include <alphamap_fragment>',
+        `#include <alphamap_fragment>
+{
+  float qhEdge = min(min(vQhUv.x, 1.0 - vQhUv.x), min(vQhUv.y, 1.0 - vQhUv.y));
+  float qhW = clamp(fwidth(qhEdge), 0.003, 0.012);
+  diffuseColor.a *= smoothstep(0.0, qhW, qhEdge);
+}`,
+      );
+  };
+  qhMat.customProgramCacheKey = () => 'qh-wall-aa-v4';
+  const qhWall = new THREE.Mesh(new THREE.PlaneGeometry(18, 1.6, 24, 4), qhMat);
   qhWall.rotation.x = -Math.PI / 2 + 0.65;
   qhRoot.add(qhWall);
   const qhLine = buildLonLatTube(QINLING_HUAIHE, terrain.sampleY, {
