@@ -118,141 +118,39 @@ function paintRing(grid: Uint8Array, ring: readonly LonLat[]): void {
   }
 }
 
-/** 只圆山东、渤海的海陆交界。辽东颈、朝鲜、琼州海峡都不在这个范围里。 */
-function inCoastBox(lon: number, lat: number): boolean {
-  if (lon >= 123.4 || lon < 117.3 || lat < 34.8 || lat > 41.1) return false;
+/** 主视角岸线来自这张 0.1° 中国栅格，不来自 worldLandMask。只挪山东、渤海沿岸的顶点。 */
+function inCoastSmooth(lon: number, lat: number): boolean {
+  if (lon >= 123.4 || lon < 117.3 || lat < 34.8) return false;
   if (lon >= 121.15 && lat >= 38.2) return false;
-  return true;
+  if (lat <= 38.05) return true;
+  return lon <= 120.85 && lat <= 41.05;
 }
 
-function roundCoastCells(
-  grid: Uint8Array,
-  width: number,
-  height: number,
-  lonOf: (col: number) => number,
-  latOf: (row: number) => number,
-  passes: number,
-): void {
-  const at = (col: number, row: number): number => {
-    if (col < 0 || row < 0 || col >= width || row >= height) return 0;
-    return grid[row * width + col] ? 1 : 0;
-  };
+function smoothCoastRing(ring: readonly LonLat[], passes = 3): LonLat[] {
+  let current: LonLat[] = ring.map((point) => [point[0], point[1]]);
+  const count = current.length;
   for (let pass = 0; pass < passes; pass += 1) {
-    const tipCol = new Int16Array(height);
-    tipCol.fill(-1);
-    for (let row = 0; row < height; row += 1) {
-      const lat = latOf(row);
-      if (lat < 36.9 || lat > 37.55) continue;
-      for (let col = width - 1; col >= 0; col -= 1) {
-        if (grid[row * width + col]) {
-          tipCol[row] = col;
-          break;
-        }
-      }
-    }
-    const cut: number[] = [];
-    const add: number[] = [];
-    for (let row = 1; row < height - 1; row += 1) {
-      for (let col = 1; col < width - 1; col += 1) {
-        if (!inCoastBox(lonOf(col), latOf(row))) continue;
-        const id = row * width + col;
-        const here = grid[id] ? 1 : 0;
-        const left = at(col - 1, row);
-        const right = at(col + 1, row);
-        const up = at(col, row - 1);
-        const down = at(col, row + 1);
-        const neighbors = left + right + up + down;
-        const seaNeighbor = neighbors < 4;
-        if (!seaNeighbor && here) continue;
-        if (!here && neighbors < 3) continue;
-        if (here && neighbors >= 3) continue;
-        if (here && neighbors === 2 && ((left && right) || (up && down))) continue;
-        if (here) {
-          if (tipCol[row] === col) continue;
-          cut.push(id);
-        } else if (neighbors >= 3) add.push(id);
-      }
-    }
-    for (const id of cut) grid[id] = 0;
-    for (const id of add) grid[id] = 1;
+    current = current.map((point, index) => {
+      if (!inCoastSmooth(point[0], point[1])) return [point[0], point[1]];
+      const prev = current[(index - 1 + count) % count];
+      const next = current[(index + 1) % count];
+      return [
+        point[0] * 0.62 + (prev[0] + next[0]) * 0.19,
+        point[1] * 0.62 + (prev[1] + next[1]) * 0.19,
+      ];
+    });
   }
+  return current;
 }
 
-/** 窗口里把岸线模糊后再压回 0/1。台阶被抹平，尖端最东点补回圆弧。 */
-function openCoastDisk(
-  grid: Uint8Array,
-  width: number,
-  height: number,
-  lonOf: (col: number) => number,
-  latOf: (row: number) => number,
-  radius: number,
-): void {
-  const prefix = new Float32Array(Math.max(width, height) + 1);
-  const horizontal = new Float32Array(width * height);
-  for (let row = 0; row < height; row += 1) {
-    const base = row * width;
-    prefix[0] = 0;
-    for (let col = 0; col < width; col += 1) prefix[col + 1] = prefix[col] + (grid[base + col] ? 1 : 0);
-    for (let col = 0; col < width; col += 1) {
-      const a = Math.max(0, col - radius);
-      const b = Math.min(width - 1, col + radius);
-      horizontal[base + col] = (prefix[b + 1] - prefix[a]) / (b - a + 1);
-    }
-  }
-  const blurred = new Float32Array(width * height);
-  for (let col = 0; col < width; col += 1) {
-    prefix[0] = 0;
-    for (let row = 0; row < height; row += 1) prefix[row + 1] = prefix[row] + horizontal[row * width + col];
-    for (let row = 0; row < height; row += 1) {
-      const a = Math.max(0, row - radius);
-      const b = Math.min(height - 1, row + radius);
-      blurred[row * width + col] = (prefix[b + 1] - prefix[a]) / (b - a + 1);
-    }
-  }
-  let tipRow = -1;
-  let tipX = -1;
-  for (let row = 0; row < height; row += 1) {
-    const lat = latOf(row);
-    if (lat < 36.85 || lat > 37.6) continue;
-    for (let col = width - 1; col >= 0; col -= 1) {
-      if (!grid[row * width + col] || !inCoastBox(lonOf(col), lat)) continue;
-      if (col > tipX) {
-        tipX = col;
-        tipRow = row;
-      }
-      break;
-    }
-  }
-  for (let row = 0; row < height; row += 1) {
-    const lat = latOf(row);
-    for (let col = 0; col < width; col += 1) {
-      if (!inCoastBox(lonOf(col), lat)) continue;
-      const id = row * width + col;
-      grid[id] = blurred[id] >= 0.5 ? 1 : 0;
-    }
-  }
-  // 尖端补成半圆，东缘停在原来的最东一格，不把半岛缩短成一个刺。
-  if (tipRow >= 0 && tipX >= 0) {
-    const cap = Math.max(6, Math.round(radius * 0.45));
-    for (let row = tipRow - cap; row <= tipRow + cap; row += 1) {
-      if (row < 0 || row >= height) continue;
-      for (let col = tipX - cap; col <= tipX; col += 1) {
-        if (col < 0) continue;
-        const d2 = (col - (tipX - cap * 0.35)) ** 2 + (row - tipRow) ** 2;
-        if (d2 > cap * cap) continue;
-        if (!inCoastBox(lonOf(col), latOf(row))) continue;
-        grid[row * width + col] = 1;
-      }
-    }
-  }
-}
+const SMOOTH_MAIN = smoothCoastRing(CHINA_MAIN, 3);
 
 function buildChinaGrid(): Uint8Array {
   const grid = new Uint8Array(MASK_W * MASK_H);
   for (const parts of Object.values(PROVINCE_PARTS)) {
-    for (const part of parts) paintRing(grid, part.outer);
+    for (const part of parts) paintRing(grid, smoothCoastRing(part.outer, 3));
   }
-  paintRing(grid, CHINA_MAIN);
+  paintRing(grid, SMOOTH_MAIN);
   for (const island of CHINA_ISLANDS) paintRing(grid, island);
   const outside = new Uint8Array(grid.length);
   const queue: number[] = [];
@@ -281,14 +179,6 @@ function buildChinaGrid(): Uint8Array {
   for (let index = 0; index < grid.length; index += 1) {
     if (!grid[index] && !outside[index]) grid[index] = 1;
   }
-  roundCoastCells(
-    grid,
-    MASK_W,
-    MASK_H,
-    (col) => MASK_LON0 + (col + 0.5) * MASK_RES,
-    (row) => MASK_LAT0 + (row + 0.5) * MASK_RES,
-    2,
-  );
   return grid;
 }
 
@@ -497,7 +387,7 @@ function chinaCoastTexture(): THREE.DataTexture {
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 2.5;
     ctx.lineJoin = 'round';
-    trace(ctx, chaikinRing(CHINA_MAIN, 1));
+    trace(ctx, chaikinRing(SMOOTH_MAIN, 1));
     for (const island of CHINA_ISLANDS) trace(ctx, chaikinRing(island, 1));
     for (const parts of Object.values(PROVINCE_PARTS)) {
       for (const part of parts) trace(ctx, part.outer);
@@ -570,31 +460,6 @@ function chinaCoastTexture(): THREE.DataTexture {
     }
     for (const id of add) data[id * 4] = 255;
   }
-  // 主视角绿陆被 regions 涂满后，轮廓是这张贴图的硬边。
-  // 圆盘开运算只磨窗口里的台阶，尖端最东一列留住，写成 0/255，不留软边。
-  const union = new Uint8Array(width * height);
-  for (let i = 0; i < union.length; i += 1) union[i] = data[i * 4] >= 128 || data[i * 4 + 1] >= 128 ? 1 : 0;
-  openCoastDisk(
-    union,
-    width,
-    height,
-    (col) => CN.lon0 + ((col + 0.5) / width) * (CN.lon1 - CN.lon0),
-    (row) => CN.lat0 + ((row + 0.5) / height) * (CN.lat1 - CN.lat0),
-    32,
-  );
-  for (let row = 1; row < height - 1; row += 1) {
-    for (let col = 1; col < width - 1; col += 1) {
-      const lat = CN.lat0 + ((row + 0.5) / height) * (CN.lat1 - CN.lat0);
-      const lon = CN.lon0 + ((col + 0.5) / width) * (CN.lon1 - CN.lon0);
-      if (!inCoastBox(lon, lat)) continue;
-      const id = row * width + col;
-      const value = union[id] ? 255 : 0;
-      const before = data[id * 4] >= 128 || data[id * 4 + 1] >= 128 ? 255 : 0;
-      if (value === before) continue;
-      data[id * 4] = value;
-      data[id * 4 + 1] = value;
-    }
-  }
   const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
   texture.colorSpace = THREE.NoColorSpace;
   texture.wrapS = THREE.ClampToEdgeWrapping;
@@ -608,6 +473,7 @@ function chinaCoastTexture(): THREE.DataTexture {
   return texture;
 }
 
+/** 构建中国立体地形底座（顶点着色按海拔+陆地掩码） */
 export function buildChinaTerrain(options?: {
   seg?: number;
   tint?: 'natural' | 'agri' | 'industry' | 'disaster' | 'water';
@@ -664,33 +530,6 @@ export function buildChinaTerrain(options?: {
     cHigh.set('#a06a3c');
   }
 
-  const coastMap = chinaCoastTexture();
-  const coastImage = coastMap.image as { data: Uint8Array; width: number; height: number };
-  const coastPx = coastImage.data;
-  const coastW = coastImage.width;
-  const coastH = coastImage.height;
-  // 贴图说是海的岸边顶点必须让片元裁切生效。否则 vSea 为 0，台阶整格都留着。
-  const texelSea = (lon: number, lat: number): boolean => {
-    const col = Math.round(((lon - CN.lon0) / (CN.lon1 - CN.lon0)) * (coastW - 1));
-    const row = Math.round(((lat - CN.lat0) / (CN.lat1 - CN.lat0)) * (coastH - 1));
-    if (col < 1 || row < 1 || col >= coastW - 1 || row >= coastH - 1) return true;
-    const texel = (row * coastW + col) * 4;
-    return coastPx[texel] < 108 && coastPx[texel + 1] < 108;
-  };
-  // 顶点落在海里，或贴着岸的凸角，都交给贴图裁。否则 vSea 为 0，台阶整格留在画面上。
-  const textureSaysSea = (lon: number, lat: number): boolean => {
-    if (!inCoastBox(lon, lat)) return false;
-    if (lon > 122.35 && lat > 37.05 && lat < 37.55) return texelSea(lon, lat);
-    if (texelSea(lon, lat)) return true;
-    const step = 0.2;
-    let seas = 0;
-    if (texelSea(lon + step, lat)) seas += 1;
-    if (texelSea(lon - step, lat)) seas += 1;
-    if (texelSea(lon, lat + step)) seas += 1;
-    if (texelSea(lon, lat - step)) seas += 1;
-    return seas >= 2;
-  };
-
   for (let i = 0; i < pos.count; i += 1) {
     const h = aH.getX(i);
     pos.setY(i, heightToY(h));
@@ -698,7 +537,7 @@ export function buildChinaTerrain(options?: {
     const z = pos.getZ(i);
     const { lon, lat } = xzToLonLat(x, z);
     const kind = landKind(lon, lat);
-    seaFlag[i] = kind === 'sea' || textureSaysSea(lon, lat) ? 1 : 0;
+    seaFlag[i] = kind === 'sea' ? 1 : 0;
     if (kind === 'sea') {
       colors[i * 3] = cSea.r;
       colors[i * 3 + 1] = cSea.g;
@@ -726,6 +565,7 @@ export function buildChinaTerrain(options?: {
   relaxCliffs(geometry, seg + 1, 0.48, 5);
   geometry.computeVertexNormals();
 
+  const coastMap = chinaCoastTexture();
   const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   white.colorSpace = THREE.SRGBColorSpace;
   white.needsUpdate = true;
