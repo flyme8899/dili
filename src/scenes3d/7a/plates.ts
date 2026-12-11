@@ -359,14 +359,20 @@ function buildPlateMeshes(earth: THREE.Texture, uniforms: MorphUniforms): PlateM
     };
 
     const cornerAt = (lon: number, lat: number): Corner => {
-      const sph = lonLatToVec3(lon, lat, undefined, R);
+      const onSeam = Math.abs(Math.abs(wrapLon(lon)) - 180) < 0.05;
+      const latProbe = Math.max(-89, Math.min(89, lat));
+      const weld = onSeam && plateAt(179, latProbe) === plateAt(-179, latProbe);
+      // ±180 收成同一个球面点。同一板块跨过日界线时不再向质心收缩，竖缝在任何卷曲、分开相位都闭死。
+      const sph = lonLatToVec3(onSeam ? 180 : lon, lat, undefined, R);
       const sn = sph.clone().normalize();
       const flat = new THREE.Vector3(flatX(lon), 0, flatZ(lat));
-      const shrunkSph = centroidSph[plate]
-        .clone()
-        .add(sph.clone().sub(centroidSph[plate]).multiplyScalar(GAP))
-        .normalize()
-        .multiplyScalar(R);
+      const shrunkSph = weld
+        ? sph.clone()
+        : centroidSph[plate]
+          .clone()
+          .add(sph.clone().sub(centroidSph[plate]).multiplyScalar(GAP))
+          .normalize()
+          .multiplyScalar(R);
       const shrunkFlat = centroidFlat[plate]
         .clone()
         .add(flat.clone().sub(centroidFlat[plate]).multiplyScalar(GAP));

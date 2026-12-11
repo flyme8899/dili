@@ -456,53 +456,28 @@ export function createEarthTexture(
   const base = earthBaseCanvas(width, height, relief);
   const [canvas, ctx] = canvas2d(width, height);
   ctx.drawImage(base, 0, 0, width, height);
-  // 中央太平洋对着经度 ±180。大陆架描边会沿日界线裁切留下一条浅竖线。
-  // 只在中纬开阔海面，用带内的海色按同一套闭合噪声重写这条约 3°，左右缘因此同色。
-  // 不改陆地面，也不在整圈上做宽色带，球面左缘不会多出一条暗带。
-  if (relief) {
-    const image = ctx.getImageData(0, 0, width, height);
-    const pixels = image.data;
-    const bleed = Math.max(2, Math.round((width * 3.2) / 360));
-    const isLand = (r: number, g: number, b: number): boolean =>
-      (g > b + 8 && r > 60 && b < 210) || (r > 210 && g > 210 && b > 210);
-    for (let y = 0; y < height; y += 1) {
-      const lat = 90 - ((y + 0.5) / height) * 180;
-      if (Math.abs(lat) > 55) continue;
-      const row = y * width * 4;
-      const leftRef = row + bleed * 4;
-      const rightRef = row + (width - 1 - bleed) * 4;
-      const leftSea = !isLand(pixels[leftRef], pixels[leftRef + 1], pixels[leftRef + 2]);
-      const rightSea = !isLand(pixels[rightRef], pixels[rightRef + 1], pixels[rightRef + 2]);
-      if (!leftSea || !rightSea) continue;
-      const nLeft = periodicSeaNoise(bleed, y, width, height);
-      const nRight = periodicSeaNoise(width - 1 - bleed, y, width, height);
-      for (let k = 0; k < bleed; k += 1) {
-        const pairs = [
-          [k, leftRef, nLeft],
-          [width - 1 - k, rightRef, nRight],
-        ] as const;
-        for (const [x, ref, nRef] of pairs) {
-          const i = row + x * 4;
-          if (isLand(pixels[i], pixels[i + 1], pixels[i + 2])) continue;
-          const dn = periodicSeaNoise(x, y, width, height) - nRef;
-          pixels[i] = pixels[ref] + dn * 6;
-          pixels[i + 1] = pixels[ref + 1] + dn * 8;
-          pixels[i + 2] = pixels[ref + 2] + dn * 10;
-        }
-      }
-      for (let k = 0; k < 2; k += 1) {
-        const iL = row + k * 4;
-        const iR = row + (width - 1 - k) * 4;
-        if (isLand(pixels[iL], pixels[iL + 1], pixels[iL + 2]) || isLand(pixels[iR], pixels[iR + 1], pixels[iR + 2])) continue;
-        for (let c = 0; c < 3; c += 1) {
-          const avg = (pixels[iL + c] + pixels[iR + c]) * 0.5;
-          pixels[iL + c] = avg;
-          pixels[iR + c] = avg;
-        }
+  // 日界线两侧改成同一条渐变，卷成球以后太平洋中央不再有竖缝。高纬和陆地也封上。
+  const sealed = ctx.getImageData(0, 0, width, height);
+  const pixels = sealed.data;
+  const margin = Math.max(8, Math.round((width * 8) / 360));
+  const refAt = Math.min(width / 2 - 1, margin + Math.max(4, Math.round((width * 2) / 360)));
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width * 4;
+    const refL = row + refAt * 4;
+    const refR = row + (width - 1 - refAt) * 4;
+    const edge = [0, 1, 2].map((channel) => (pixels[refL + channel] + pixels[refR + channel]) * 0.5);
+    for (let k = 0; k < margin; k += 1) {
+      const t = k / margin;
+      const fade = t * t * (3 - 2 * t);
+      const iL = row + k * 4;
+      const iR = row + (width - 1 - k) * 4;
+      for (let channel = 0; channel < 3; channel += 1) {
+        pixels[iL + channel] = edge[channel] * (1 - fade) + pixels[refL + channel] * fade;
+        pixels[iR + channel] = edge[channel] * (1 - fade) + pixels[refR + channel] * fade;
       }
     }
-    ctx.putImageData(image, 0, 0);
   }
+  ctx.putImageData(sealed, 0, 0);
   const texture = asTexture(canvas, renderer);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;
