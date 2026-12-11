@@ -621,7 +621,7 @@ const ROOM_WARM_FRAG = `#include <color_fragment>
 {
   vec3 L = normalize(vec3(-0.42, 0.84, 0.35));
   float ndl = clamp(dot(normalize(vZoneN), L), 0.0, 1.0);
-  diffuseColor.rgb *= vec3(0.91, 0.72, 0.50) * (0.56 + 0.58 * ndl);
+  diffuseColor.rgb *= vec3(0.56, 0.44, 0.31) * (0.56 + 0.58 * ndl);
 }`;
 
 /** 软件渲染仍用 Basic，只加一段共用的暖光，避免每个 Lambert 再编一套灯光着色器。 */
@@ -652,7 +652,7 @@ function flattenToBasic(root: THREE.Object3D): void {
           .replace('#include <common>', '#include <common>\nvarying vec3 vZoneN;')
           .replace('#include <color_fragment>', ROOM_WARM_FRAG);
       };
-      basic.customProgramCacheKey = () => 'zones-room-warm-v2';
+      basic.customProgramCacheKey = () => 'zones-room-warm-v4';
       return basic;
     };
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(convert) : convert(mesh.material);
@@ -700,11 +700,11 @@ vZoneV = normalize(cameraPosition - (modelMatrix * vec4(transformed, 1.0)).xyz);
   vec3 L = normalize(vec3(-0.35, 0.86, 0.4));
   float ndl = clamp(dot(N, L), 0.0, 1.0);
   float spec = pow(clamp(dot(N, normalize(L + normalize(vZoneV))), 0.0, 1.0), 36.0);
-  diffuseColor.rgb *= 0.88 + 0.16 * ndl;
-  diffuseColor.rgb += spec * vec3(1.0, 0.97, 0.9) * 0.07;
+  diffuseColor.rgb *= 0.80 + 0.14 * ndl;
+  diffuseColor.rgb += spec * vec3(1.0, 0.97, 0.9) * 0.04;
 }`);
     };
-    earthMaterial.customProgramCacheKey = () => 'zones-globe-shade-v2';
+    earthMaterial.customProgramCacheKey = () => 'zones-globe-shade-v3';
   }
   const earth = new THREE.Mesh(
     new THREE.SphereGeometry(1, host.software ? 32 : 96, host.software ? 24 : 72),
