@@ -600,13 +600,13 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
         if (play) playPhase += dt;
         const baseT = MIGRATION_MONTH_T[month - 1] ?? 0.5;
         migrateT = play ? (playPhase * 0.08) % 1 : baseT;
-        const count = herd.children.length;
-        // 斑马靠近镜头，长颈鹿靠后，脖子不会挡到中间那只斑马的臀部。树在 z<-1.5，这一排都在树前。
-        const depth = [1.2, 2.15, 1.15, 2.25, 0.4, 1.25];
+        // 台面 x 大约 ±4。动物身长约 1.5，中心收在 ±2.2 里，转身也不会走出草地或被画面裁掉。
+        // 斑马在前排，角马和长颈鹿在后排，腿和脖子不会挡到斑马的头或臀。树在 z<-1.5。
+        const slotX = [2.15, -1.05, -0.15, 0.75, 1.45, -1.85];
+        const slotZ = [1.45, 2.2, 0.4, 2.25, 0.35, 0.5];
+        const shift = Math.max(-0.25, Math.min(0.25, (migrateT - 0.85) * 0.9));
         herd.children.forEach((animal, i) => {
-          const u = (migrateT + i / count) % 1;
-          const x = -3.25 + u * 6.5;
-          animal.position.set(x, 0.1, depth[i] ?? 1.2);
+          animal.position.set((slotX[i] ?? 0) + shift, 0.1, slotZ[i] ?? 1.2);
           animal.rotation.y = migrateT > 0.5 ? Math.PI : 0;
         });
       }
@@ -618,8 +618,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
     labels(helper: World3DLabelHelper, state, alpha) {
       const mode = resolveMode(state);
       if (mode === 'serengeti') {
-        // 标签放在畜群左前方的空地上，不盖长颈鹿的头。
-        const p = helper.scr(labelVec.set(5.6, 0.42, 0.8));
+        // 标签放在树冠上方的中央空白，不压到任何动物。
+        const p = helper.scr(labelVec.set(9, 2.42, -1.35));
         if (p) {
           helper.tag(
             'sg',
