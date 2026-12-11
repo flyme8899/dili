@@ -447,36 +447,43 @@ function chinaCoastTexture(): THREE.DataTexture {
   };
   const colAt = (lon: number): number => Math.round(((lon - CN.lon0) / (CN.lon1 - CN.lon0)) * width);
   const rowAt = (lat: number): number => Math.round(height - 1 - ((CN.lat1 - lat) / (CN.lat1 - CN.lat0)) * height);
-  const col0 = Math.max(1, colAt(117.3));
-  const col1 = Math.min(width - 2, colAt(122.95));
-  const rowSouth = Math.max(1, rowAt(34.9));
-  const rowNorth = Math.min(height - 2, rowAt(41.15));
+  const col0 = Math.max(1, colAt(117.2));
+  const col1 = Math.min(width - 2, colAt(122.98));
+  const rowSouth = Math.max(1, rowAt(34.7));
+  const rowNorth = Math.min(height - 2, rowAt(41.2));
   const rowLo = Math.min(rowSouth, rowNorth);
   const rowHi = Math.max(rowSouth, rowNorth);
-  for (let pass = 0; pass < 7; pass += 1) {
-    const cut: number[] = [];
-    for (let row = rowLo; row <= rowHi; row += 1) {
-      for (let col = col0; col <= col1; col += 1) {
-        if (!inSmoothBox(col, row)) continue;
-        const id = row * width + col;
-        const landAt = (dc: number, dr: number): boolean => {
-          const neighbor = ((row + dr) * width + (col + dc)) * 4;
-          return data[neighbor] >= 128 || data[neighbor + 1] >= 128;
-        };
-        if (!landAt(0, 0)) continue;
-        const left = landAt(-1, 0);
-        const right = landAt(1, 0);
-        const up = landAt(0, -1);
-        const down = landAt(0, 1);
-        const neighbors = (left ? 1 : 0) + (right ? 1 : 0) + (up ? 1 : 0) + (down ? 1 : 0);
-        if (neighbors >= 3) continue;
-        if (neighbors === 2 && ((left && right) || (up && down))) continue;
-        cut.push(id);
-      }
+  // 折线台阶比一个凸角宽。窗口里对海陆并集做小半径模糊，0.42 等值线就跟着弯，不再是直角阶。
+  const rad = 8;
+  const bin = new Uint8Array(width * height);
+  for (let i = 0; i < bin.length; i += 1) bin[i] = data[i * 4] >= 128 || data[i * 4 + 1] >= 128 ? 1 : 0;
+  const horizontal = new Float32Array(width * height);
+  const rowFrom = Math.max(0, rowLo - rad);
+  const rowTo = Math.min(height - 1, rowHi + rad);
+  for (let row = rowFrom; row <= rowTo; row += 1) {
+    const prefix = new Float32Array(width + 1);
+    const base = row * width;
+    for (let col = 0; col < width; col += 1) prefix[col + 1] = prefix[col] + bin[base + col];
+    for (let col = 0; col < width; col += 1) {
+      const a = Math.max(0, col - rad);
+      const b = Math.min(width - 1, col + rad);
+      horizontal[base + col] = (prefix[b + 1] - prefix[a]) / (b - a + 1);
     }
-    for (const id of cut) {
-      data[id * 4] = 0;
-      data[id * 4 + 1] = 0;
+  }
+  for (let row = rowLo; row <= rowHi; row += 1) {
+    for (let col = col0; col <= col1; col += 1) {
+      if (!inSmoothBox(col, row)) continue;
+      let sum = 0;
+      let count = 0;
+      for (let rr = row - rad; rr <= row + rad; rr += 1) {
+        if (rr < 0 || rr >= height) continue;
+        sum += horizontal[rr * width + col];
+        count += 1;
+      }
+      const value = Math.round((sum / count) * 255);
+      const id = (row * width + col) * 4;
+      data[id] = value;
+      data[id + 1] = value;
     }
   }
   const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);

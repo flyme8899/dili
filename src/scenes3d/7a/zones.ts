@@ -615,18 +615,20 @@ const WALK_LON = 22;
 const walkLat = (t: number): number => 0 + clamp(t, 0, 1) * 70;
 
 // ───────────────────────── 场景工厂 ─────────────────────────
-/** 软件渲染把书房收成 Lambert，少编物理材质那套清漆和光泽。 */
+/** 软件渲染收成 Basic。Lambert 会为半球光和方向光各编一套，SwiftShader 上首帧要数分钟。气候贴图仍是原来的底色。 */
 function flattenToBasic(root: THREE.Object3D): void {
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
     const convert = (material: THREE.Material): THREE.Material => {
-      if (!(material instanceof THREE.MeshStandardMaterial) && !(material instanceof THREE.MeshPhysicalMaterial)) return material;
-      return new THREE.MeshLambertMaterial({
+      if (
+        !(material instanceof THREE.MeshStandardMaterial)
+        && !(material instanceof THREE.MeshPhysicalMaterial)
+        && !(material instanceof THREE.MeshLambertMaterial)
+      ) return material;
+      return new THREE.MeshBasicMaterial({
         color: material.color.clone(),
         map: material.map,
-        emissive: material.emissive.clone(),
-        emissiveIntensity: material.emissiveIntensity,
         transparent: material.transparent === true && material.opacity < 0.999,
         opacity: material.opacity,
         side: material.side,

@@ -359,7 +359,9 @@ function buildPlateMeshes(earth: THREE.Texture, uniforms: MorphUniforms): PlateM
     };
 
     const cornerAt = (lon: number, lat: number): Corner => {
-      const sph = lonLatToVec3(lon, lat, undefined, R);
+      // ±180 的正弦差一个极小量，收束后日界线会裂开一条缝。位置都折到 180°，贴图坐标仍按原经度。
+      const lonPos = Math.abs(lon) >= 179.999 ? 180 : lon;
+      const sph = lonLatToVec3(lonPos, lat, undefined, R);
       const sn = sph.clone().normalize();
       const flat = new THREE.Vector3(flatX(lon), 0, flatZ(lat));
       const shrunkSph = centroidSph[plate]

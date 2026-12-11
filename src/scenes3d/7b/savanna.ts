@@ -281,10 +281,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
   const gnuHide = new THREE.MeshStandardMaterial({ color: '#6e4a2c', roughness: 0.88, metalness: 0 });
   const gnuDark = new THREE.MeshStandardMaterial({ color: '#241910', roughness: 0.8, metalness: 0 });
   const zebraDark = new THREE.MeshStandardMaterial({ color: '#1c1814', roughness: 0.8, metalness: 0 });
-  const upperLeg = new THREE.CylinderGeometry(0.05, 0.038, 0.26, 10);
-  const lowerLeg = new THREE.CylinderGeometry(0.026, 0.018, 0.22, 8);
-  const spineMesh = (samples: Array<{ x: number; y: number; ry: number; rz: number }>): THREE.BufferGeometry => {
-    const around = 28;
+  type Section = { x: number; y: number; ry: number; rz: number };
+  const loft = (samples: Section[], around = 40): THREE.BufferGeometry => {
     const positions: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
@@ -292,7 +290,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
       for (let step = 0; step < around; step += 1) {
         const angle = (step / around) * Math.PI * 2;
         positions.push(sample.x, sample.y + Math.cos(angle) * sample.ry, Math.sin(angle) * sample.rz);
-        uvs.push(step / around, index / (samples.length - 1));
+        uvs.push(step / around, index / Math.max(1, samples.length - 1));
       }
     });
     for (let index = 0; index < samples.length - 1; index += 1) {
@@ -311,90 +309,117 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
     geometry.computeVertexNormals();
     return geometry;
   };
-  const zebraSpine = [
-    { x: -0.62, y: 0.6, ry: 0.045, rz: 0.04 },
-    { x: -0.46, y: 0.64, ry: 0.12, rz: 0.09 },
-    { x: -0.24, y: 0.6, ry: 0.155, rz: 0.12 },
-    { x: -0.02, y: 0.58, ry: 0.165, rz: 0.125 },
-    { x: 0.18, y: 0.6, ry: 0.15, rz: 0.11 },
-    { x: 0.32, y: 0.7, ry: 0.09, rz: 0.07 },
-    { x: 0.44, y: 0.82, ry: 0.07, rz: 0.052 },
-    { x: 0.56, y: 0.88, ry: 0.062, rz: 0.046 },
-    { x: 0.68, y: 0.84, ry: 0.05, rz: 0.038 },
-    { x: 0.8, y: 0.8, ry: 0.03, rz: 0.024 },
+  const smoothSpine = (keys: Section[], count: number): Section[] => {
+    const n = keys.length;
+    const at = (index: number): Section => keys[Math.max(0, Math.min(n - 1, index))];
+    const out: Section[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const t = (i / (count - 1)) * (n - 1);
+      const i0 = Math.min(n - 2, Math.floor(t));
+      const f = t - i0;
+      const f2 = f * f;
+      const f3 = f2 * f;
+      const mix = (sel: (sample: Section) => number): number => {
+        const a = sel(at(i0 - 1));
+        const b = sel(at(i0));
+        const c = sel(at(i0 + 1));
+        const d = sel(at(i0 + 2));
+        return 0.5 * ((2 * b) + (-a + c) * f + (2 * a - 5 * b + 4 * c - d) * f2 + (-a + 3 * b - 3 * c + d) * f3);
+      };
+      out.push({ x: mix((s) => s.x), y: mix((s) => s.y), ry: Math.max(0.008, mix((s) => s.ry)), rz: Math.max(0.008, mix((s) => s.rz)) });
+    }
+    return out;
+  };
+  const zebraKeys: Section[] = [
+    { x: -0.66, y: 0.58, ry: 0.03, rz: 0.026 },
+    { x: -0.5, y: 0.64, ry: 0.1, rz: 0.075 },
+    { x: -0.32, y: 0.62, ry: 0.145, rz: 0.105 },
+    { x: -0.12, y: 0.58, ry: 0.162, rz: 0.118 },
+    { x: 0.06, y: 0.57, ry: 0.155, rz: 0.112 },
+    { x: 0.2, y: 0.62, ry: 0.13, rz: 0.092 },
+    { x: 0.32, y: 0.72, ry: 0.085, rz: 0.062 },
+    { x: 0.44, y: 0.84, ry: 0.062, rz: 0.048 },
+    { x: 0.56, y: 0.9, ry: 0.058, rz: 0.044 },
+    { x: 0.68, y: 0.86, ry: 0.046, rz: 0.034 },
+    { x: 0.8, y: 0.82, ry: 0.028, rz: 0.022 },
+    { x: 0.88, y: 0.8, ry: 0.016, rz: 0.014 },
   ];
-  const gnuSpine = [
-    { x: -0.5, y: 0.5, ry: 0.055, rz: 0.045 },
-    { x: -0.32, y: 0.54, ry: 0.12, rz: 0.1 },
-    { x: -0.12, y: 0.58, ry: 0.15, rz: 0.125 },
-    { x: 0.06, y: 0.72, ry: 0.185, rz: 0.15 },
-    { x: 0.2, y: 0.64, ry: 0.15, rz: 0.13 },
-    { x: 0.32, y: 0.54, ry: 0.125, rz: 0.11 },
-    { x: 0.46, y: 0.5, ry: 0.11, rz: 0.1 },
-    { x: 0.58, y: 0.48, ry: 0.09, rz: 0.085 },
-    { x: 0.7, y: 0.46, ry: 0.055, rz: 0.06 },
+  const gnuKeys: Section[] = [
+    { x: -0.52, y: 0.48, ry: 0.04, rz: 0.032 },
+    { x: -0.36, y: 0.52, ry: 0.11, rz: 0.09 },
+    { x: -0.18, y: 0.56, ry: 0.145, rz: 0.12 },
+    { x: -0.02, y: 0.66, ry: 0.17, rz: 0.14 },
+    { x: 0.1, y: 0.76, ry: 0.19, rz: 0.155 },
+    { x: 0.22, y: 0.66, ry: 0.15, rz: 0.13 },
+    { x: 0.34, y: 0.54, ry: 0.12, rz: 0.11 },
+    { x: 0.46, y: 0.5, ry: 0.105, rz: 0.1 },
+    { x: 0.58, y: 0.5, ry: 0.09, rz: 0.088 },
+    { x: 0.7, y: 0.48, ry: 0.062, rz: 0.07 },
+    { x: 0.82, y: 0.46, ry: 0.032, rz: 0.04 },
   ];
+  const zebraBody = loft(smoothSpine(zebraKeys, 28), 42);
+  const gnuBody = loft(smoothSpine(gnuKeys, 28), 42);
+  const legLoft = (hipBack: boolean): THREE.BufferGeometry => loft([
+    { x: 0, y: 0.4, ry: hipBack ? 0.048 : 0.042, rz: 0.034 },
+    { x: hipBack ? -0.01 : 0.012, y: 0.3, ry: 0.036, rz: 0.028 },
+    { x: hipBack ? -0.028 : 0.02, y: 0.2, ry: 0.026, rz: 0.02 },
+    { x: hipBack ? -0.02 : 0.012, y: 0.12, ry: 0.018, rz: 0.015 },
+    { x: hipBack ? -0.012 : 0.008, y: 0.06, ry: 0.016, rz: 0.014 },
+    { x: hipBack ? -0.008 : 0.006, y: 0.028, ry: 0.02, rz: 0.016 },
+    { x: hipBack ? -0.006 : 0.004, y: 0.012, ry: 0.022, rz: 0.018 },
+  ], 16);
+  const hindLeg = legLoft(true);
+  const foreLeg = legLoft(false);
   const quadruped = (striped: boolean): THREE.Group => {
     const g = new THREE.Group();
     const hide = striped ? zebraHide : gnuHide;
     const dark = striped ? zebraDark : gnuDark;
-    const body = new THREE.Mesh(spineMesh(striped ? zebraSpine : gnuSpine), hide);
-    g.add(body);
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(striped ? 0.028 : 0.048, 0.07, 8), hide);
-    nose.rotation.z = -Math.PI / 2;
-    nose.position.set(striped ? 0.83 : 0.73, striped ? 0.8 : 0.46, 0);
-    g.add(nose);
+    g.add(new THREE.Mesh(striped ? zebraBody : gnuBody, hide));
     if (striped) {
-      const mane = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.012), dark);
-      mane.position.set(0.46, 0.92, 0);
-      mane.rotation.z = -0.42;
+      const mane = new THREE.Mesh(loft(smoothSpine([
+        { x: 0.28, y: 0.78, ry: 0.012, rz: 0.008 },
+        { x: 0.42, y: 0.9, ry: 0.02, rz: 0.01 },
+        { x: 0.56, y: 0.98, ry: 0.018, rz: 0.008 },
+        { x: 0.66, y: 0.94, ry: 0.01, rz: 0.006 },
+      ], 8), 8), dark);
       g.add(mane);
     } else {
-      const beard = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.16, 7), dark);
-      beard.position.set(0.64, 0.34, 0);
-      beard.rotation.z = Math.PI;
+      const beard = new THREE.Mesh(loft([
+        { x: 0.66, y: 0.46, ry: 0.02, rz: 0.016 },
+        { x: 0.68, y: 0.36, ry: 0.018, rz: 0.014 },
+        { x: 0.7, y: 0.26, ry: 0.01, rz: 0.008 },
+      ], 10), dark);
       g.add(beard);
     }
     for (const z of [-1, 1] as const) {
-      const ear = new THREE.Mesh(new THREE.ConeGeometry(striped ? 0.018 : 0.02, striped ? 0.07 : 0.055, 6), dark);
-      ear.position.set(striped ? 0.58 : 0.52, striped ? 0.92 : 0.56, z * (striped ? 0.03 : 0.045));
-      ear.rotation.z = striped ? -0.2 : 0.4;
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(striped ? 0.016 : 0.018, striped ? 0.08 : 0.06, 10), dark);
+      ear.position.set(striped ? 0.6 : 0.54, striped ? 0.96 : 0.58, z * (striped ? 0.028 : 0.04));
+      ear.rotation.z = striped ? -0.15 : 0.35;
       g.add(ear);
       if (!striped) {
         const curve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(0, 0, z * 0.02),
-          new THREE.Vector3(z * 0.06, 0.03, z * 0.015),
-          new THREE.Vector3(z * 0.12, 0.1, 0),
-          new THREE.Vector3(z * 0.07, 0.2, -z * 0.01),
+          new THREE.Vector3(0.62, 0.56, z * 0.045),
+          new THREE.Vector3(0.68, 0.6, z * 0.12),
+          new THREE.Vector3(0.66, 0.74, z * 0.16),
+          new THREE.Vector3(0.58, 0.88, z * 0.08),
         ]);
-        const horn = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.016, 6, false), dark);
-        horn.position.set(0.52, 0.56, 0);
-        g.add(horn);
+        g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 18, 0.014, 8, false), dark));
       }
     }
-    const frontX = striped ? 0.16 : 0.1;
-    const backX = striped ? -0.3 : -0.22;
-    for (const [x, z] of [[backX, 0.075], [backX, -0.075], [frontX, 0.07], [frontX, -0.07]] as const) {
-      const thigh = new THREE.Mesh(upperLeg, striped ? hide : dark);
-      thigh.position.set(x, 0.32, z);
-      thigh.rotation.z = x < 0 ? 0.18 : -0.12;
-      g.add(thigh);
-      const shin = new THREE.Mesh(lowerLeg, striped ? hide : dark);
-      shin.position.set(x + (x < 0 ? -0.03 : 0.02), 0.11, z);
-      shin.rotation.z = x < 0 ? -0.12 : 0.08;
-      g.add(shin);
-      const hoof = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.028, 0.04), dark);
-      hoof.position.set(x + (x < 0 ? -0.02 : 0.015), 0.016, z);
-      g.add(hoof);
-    }
-    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.008, 0.34, 6), dark);
-    tail.position.set(striped ? -0.58 : -0.46, 0.48, 0);
-    tail.rotation.z = 0.85;
+    const hips = striped
+      ? [[-0.28, 0.07], [-0.28, -0.07], [0.18, 0.065], [0.18, -0.065]]
+      : [[-0.22, 0.08], [-0.22, -0.08], [0.12, 0.075], [0.12, -0.075]];
+    hips.forEach(([x, z], index) => {
+      const leg = new THREE.Mesh(index < 2 ? hindLeg : foreLeg, striped ? hide : dark);
+      leg.position.set(x, 0, z);
+      g.add(leg);
+    });
+    const tail = new THREE.Mesh(loft([
+      { x: striped ? -0.62 : -0.48, y: 0.58, ry: 0.012, rz: 0.01 },
+      { x: striped ? -0.78 : -0.62, y: 0.4, ry: 0.008, rz: 0.008 },
+      { x: striped ? -0.86 : -0.7, y: 0.28, ry: 0.022, rz: 0.016 },
+    ], 10), dark);
     g.add(tail);
-    const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.07, 6), dark);
-    tuft.position.set(striped ? -0.72 : -0.6, 0.32, 0);
-    tuft.rotation.z = Math.PI / 2;
-    g.add(tuft);
     return g;
   };
   for (let i = 0; i < 8; i += 1) {
