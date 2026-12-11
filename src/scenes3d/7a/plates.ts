@@ -362,11 +362,14 @@ function buildPlateMeshes(earth: THREE.Texture, uniforms: MorphUniforms): PlateM
       const sph = lonLatToVec3(lon, lat, undefined, R);
       const sn = sph.clone().normalize();
       const flat = new THREE.Vector3(flatX(lon), 0, flatZ(lat));
-      const shrunkSph = centroidSph[plate]
-        .clone()
-        .add(sph.clone().sub(centroidSph[plate]).multiplyScalar(GAP))
-        .normalize()
-        .multiplyScalar(R);
+      const onDateline = Math.abs(Math.abs(lon) - 180) < 1e-2;
+      const shrunkSph = onDateline
+        ? sph.clone()
+        : centroidSph[plate]
+          .clone()
+          .add(sph.clone().sub(centroidSph[plate]).multiplyScalar(GAP))
+          .normalize()
+          .multiplyScalar(R);
       const shrunkFlat = centroidFlat[plate]
         .clone()
         .add(flat.clone().sub(centroidFlat[plate]).multiplyScalar(GAP));

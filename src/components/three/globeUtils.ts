@@ -341,6 +341,26 @@ export function createEarthTexture(
   const base = earthBaseCanvas(width, height, relief);
   const [canvas, ctx] = canvas2d(width, height);
   ctx.drawImage(base, 0, 0, width, height);
+  // 日界线左右缘对齐，板块球面太平洋中部不再留一条贴图竖缝。
+  const image = ctx.getImageData(0, 0, width, height);
+  const pixels = image.data;
+  const span = 6;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width * 4;
+    for (let k = 0; k < span; k += 1) {
+      const t = span <= 1 ? 1 : k / (span - 1);
+      const iL = row + k * 4;
+      const iR = row + (width - 1 - k) * 4;
+      for (let c = 0; c < 3; c += 1) {
+        const left = pixels[iL + c];
+        const right = pixels[iR + c];
+        const mid = (left + right) * 0.5;
+        pixels[iL + c] = left * t + mid * (1 - t);
+        pixels[iR + c] = right * t + mid * (1 - t);
+      }
+    }
+  }
+  ctx.putImageData(image, 0, 0);
   const texture = asTexture(canvas, renderer);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;

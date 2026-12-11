@@ -229,18 +229,25 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
   const trunkMat = new THREE.MeshStandardMaterial({ color: '#6a5038', roughness: 0.86 });
   const leafMat = new THREE.MeshStandardMaterial({ color: '#4f7a34', roughness: 0.9 });
   const leafDark = new THREE.MeshStandardMaterial({ color: '#3d6628', roughness: 0.9 });
+  const flatCrown = (radius: number, height: number): THREE.LatheGeometry => new THREE.LatheGeometry([
+    new THREE.Vector2(radius * 0.08, 0),
+    new THREE.Vector2(radius * 0.42, height * 0.14),
+    new THREE.Vector2(radius * 0.78, height * 0.4),
+    new THREE.Vector2(radius, height * 0.64),
+    new THREE.Vector2(radius * 0.94, height * 0.88),
+    new THREE.Vector2(radius * 0.5, height),
+    new THREE.Vector2(0.01, height),
+  ], 18);
   const acacia = (px: number, pz: number): void => {
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.085, 0.78, 8), trunkMat);
     trunk.position.set(px, 0.39, pz);
     field.add(trunk);
-    // 厚度和上一版的分层球冠一样，只加宽，避免再压成薄圆盘
-    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), leafMat);
-    crown.scale.set(1.38, 0.5, 1.28);
-    crown.position.set(px, 0.9, pz);
+    // 外廓高度仍约 0.5，和分层球冠一样厚，顶面改平，不再是圆球也不再是薄圆盘
+    const crown = new THREE.Mesh(flatCrown(0.72, 0.5), leafMat);
+    crown.position.set(px, 0.68, pz);
     field.add(crown);
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 10), leafDark);
-    cap.scale.set(1.2, 0.46, 1.12);
-    cap.position.set(px, 1.12, pz);
+    const cap = new THREE.Mesh(flatCrown(0.46, 0.42), leafDark);
+    cap.position.set(px, 0.74, pz);
     field.add(cap);
   };
   acacia(-2.2, 1.2);
@@ -272,72 +279,95 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
   const zebraDark = new THREE.MeshBasicMaterial({ color: '#241f1b' });
   const bodyGeo = new THREE.SphereGeometry(0.26, 16, 12);
   const headGeo = new THREE.SphereGeometry(0.1, 12, 10);
-  const legGeo = new THREE.CylinderGeometry(0.04, 0.03, 0.36, 7);
+  const upperLeg = new THREE.CylinderGeometry(0.046, 0.034, 0.2, 7);
+  const lowerLeg = new THREE.CylinderGeometry(0.026, 0.018, 0.16, 6);
   const quadruped = (striped: boolean): THREE.Group => {
     const g = new THREE.Group();
     const hide = striped ? zebraHide : gnuHide;
     const dark = striped ? zebraDark : gnuDark;
-    const body = new THREE.Mesh(bodyGeo, hide);
-    body.scale.set(striped ? 1.7 : 1.5, striped ? 0.74 : 0.82, striped ? 0.58 : 0.66);
-    body.position.set(0, 0.5, 0);
-    g.add(body);
-    if (!striped) {
-      const hump = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), gnuHide);
-      hump.scale.set(1.25, 0.72, 0.85);
-      hump.position.set(0.06, 0.66, 0);
-      g.add(hump);
-    }
-    for (const [x, z] of [[-0.22, 0.07], [-0.22, -0.07], [0.2, 0.07], [0.2, -0.07]] as const) {
-      const leg = new THREE.Mesh(legGeo, dark);
-      leg.position.set(x, 0.18, z);
-      g.add(leg);
-    }
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(striped ? 0.055 : 0.065, striped ? 0.075 : 0.09, striped ? 0.22 : 0.18, 8), hide);
-    neck.position.set(striped ? 0.34 : 0.3, striped ? 0.62 : 0.64, 0);
-    neck.rotation.z = striped ? -1.0 : -0.75;
+    const barrel = new THREE.Mesh(bodyGeo, hide);
+    barrel.scale.set(striped ? 1.55 : 1.28, striped ? 0.68 : 0.86, striped ? 0.52 : 0.7);
+    barrel.position.set(striped ? -0.02 : 0, striped ? 0.5 : 0.5, 0);
+    g.add(barrel);
+    const chest = new THREE.Mesh(new THREE.SphereGeometry(striped ? 0.15 : 0.17, 12, 10), hide);
+    chest.scale.set(0.9, striped ? 0.95 : 0.88, striped ? 0.82 : 0.92);
+    chest.position.set(striped ? 0.18 : 0.12, striped ? 0.5 : 0.58, 0);
+    g.add(chest);
+    const rump = new THREE.Mesh(new THREE.SphereGeometry(striped ? 0.13 : 0.12, 10, 8), hide);
+    rump.scale.set(0.95, 0.82, 0.78);
+    rump.position.set(striped ? -0.28 : -0.2, striped ? 0.54 : 0.52, 0);
+    g.add(rump);
+    const neck = new THREE.Mesh(
+      new THREE.CylinderGeometry(striped ? 0.05 : 0.07, striped ? 0.08 : 0.1, striped ? 0.3 : 0.2, 8),
+      hide,
+    );
+    neck.position.set(striped ? 0.36 : 0.26, striped ? 0.66 : 0.66, 0);
+    neck.rotation.z = striped ? -1.05 : -0.5;
     g.add(neck);
     if (striped) {
-      for (let i = 0; i < 3; i += 1) {
-        const mane = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 5), dark);
-        mane.scale.set(0.5, 0.7, 0.35);
-        mane.position.set(0.28 + i * 0.055, 0.68, 0);
+      for (let i = 0; i < 4; i += 1) {
+        const mane = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 5), dark);
+        mane.scale.set(0.45, 0.65, 0.35);
+        mane.position.set(0.24 + i * 0.055, 0.72 + i * 0.02, 0);
         g.add(mane);
       }
     }
     const head = new THREE.Mesh(headGeo, hide);
-    head.scale.set(1.35, 0.9, 0.78);
-    head.position.set(striped ? 0.5 : 0.46, striped ? 0.7 : 0.72, 0);
+    head.scale.set(striped ? 1.15 : 1.5, striped ? 0.8 : 0.7, striped ? 0.66 : 0.6);
+    head.position.set(striped ? 0.52 : 0.44, striped ? 0.78 : 0.74, 0);
     g.add(head);
-    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), hide);
-    snout.scale.set(1.45, 0.72, 0.72);
-    snout.position.set(striped ? 0.6 : 0.56, striped ? 0.66 : 0.68, 0);
+    const snout = new THREE.Mesh(new THREE.SphereGeometry(striped ? 0.048 : 0.052, 8, 6), hide);
+    snout.scale.set(1.7, 0.62, 0.58);
+    snout.position.set(striped ? 0.64 : 0.58, striped ? 0.74 : 0.68, 0);
     g.add(snout);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 5), dark);
+    nose.position.set(striped ? 0.7 : 0.66, striped ? 0.73 : 0.67, 0);
+    g.add(nose);
     if (!striped) {
-      const beard = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 5), dark);
-      beard.scale.set(0.8, 1.6, 0.7);
-      beard.position.set(0.5, 0.6, 0);
+      const beard = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 5), dark);
+      beard.scale.set(0.55, 2.1, 0.45);
+      beard.position.set(0.52, 0.6, 0);
       g.add(beard);
     }
-    for (const z of [-0.04, 0.04] as const) {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 5), dark);
-      ear.scale.set(0.55, 1.35, 0.4);
-      ear.position.set(striped ? 0.46 : 0.42, striped ? 0.78 : 0.8, z);
+    for (const z of [-1, 1] as const) {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 5), dark);
+      ear.scale.set(0.45, striped ? 1.2 : 1.05, 0.32);
+      ear.position.set(striped ? 0.48 : 0.4, striped ? 0.86 : 0.82, z * 0.045);
       g.add(ear);
       if (!striped) {
-        const horn = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.1, 5), dark);
-        horn.position.set(0.42, 0.8, z * 1.2);
-        horn.rotation.z = z > 0 ? -0.95 : 0.95;
+        const horn = new THREE.Group();
+        horn.position.set(0.38, 0.78, z * 0.06);
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.024, 0.1, 6), dark);
+        base.position.set(z * 0.035, 0.04, 0);
+        base.rotation.z = z * -1.0;
+        horn.add(base);
+        const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.016, 0.09, 6), dark);
+        tip.position.set(z * 0.07, 0.1, 0);
+        tip.rotation.z = z * 0.45;
+        horn.add(tip);
         g.add(horn);
-        const hook = new THREE.Mesh(new THREE.ConeGeometry(0.011, 0.07, 5), dark);
-        hook.position.set(0.4 + (z > 0 ? 0.045 : -0.045), 0.88, z * 1.35);
-        hook.rotation.z = z > 0 ? 0.35 : -0.35;
-        g.add(hook);
       }
     }
-    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.02, 0.24, 5), dark);
-    tail.position.set(-0.4, 0.48, 0);
-    tail.rotation.z = 0.85;
+    for (const [x, z] of [[-0.24, 0.065], [-0.24, -0.065], [0.18, 0.065], [0.18, -0.065]] as const) {
+      const thigh = new THREE.Mesh(upperLeg, striped ? hide : dark);
+      thigh.position.set(x, 0.3, z);
+      g.add(thigh);
+      const shin = new THREE.Mesh(lowerLeg, dark);
+      shin.position.set(x, 0.12, z);
+      g.add(shin);
+      const hoof = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 5), dark);
+      hoof.scale.set(0.8, 0.4, 0.65);
+      hoof.position.set(x, 0.03, z);
+      g.add(hoof);
+    }
+    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.016, 0.26, 5), dark);
+    tail.position.set(striped ? -0.4 : -0.32, 0.5, 0);
+    tail.rotation.z = 0.7;
     g.add(tail);
+    const tuft = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 5), dark);
+    tuft.scale.set(0.7, 1.0, 0.7);
+    tuft.position.set(striped ? -0.5 : -0.42, 0.38, 0);
+    g.add(tuft);
     return g;
   };
   for (let i = 0; i < 8; i += 1) {

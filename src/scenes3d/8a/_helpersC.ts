@@ -360,8 +360,8 @@ function chinaCoastTexture(): THREE.DataTexture {
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 2.5;
     ctx.lineJoin = 'round';
-    trace(ctx, chaikinRing(CHINA_MAIN, 1));
-    for (const island of CHINA_ISLANDS) trace(ctx, chaikinRing(island, 1));
+    trace(ctx, chaikinRing(CHINA_MAIN, 3));
+    for (const island of CHINA_ISLANDS) trace(ctx, chaikinRing(island, 2));
     for (const parts of Object.values(PROVINCE_PARTS)) {
       for (const part of parts) trace(ctx, part.outer);
     }
@@ -371,7 +371,7 @@ function chinaCoastTexture(): THREE.DataTexture {
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 1.5;
     ctx.lineJoin = 'round';
-    for (const ring of land110Rings()) trace(ctx, chaikinRing(ring, 2));
+    for (const ring of land110Rings()) trace(ctx, chaikinRing(ring, 4));
   });
   const data = new Uint8Array(width * height * 4);
   for (let i = 0; i < width * height; i += 1) {
@@ -579,12 +579,14 @@ varying float vSea;`,
   // 岸线三角形里 vSea 从 0 过渡到 1。阈值放低，矢量掩码才能盖过网格台阶。
   // 内陆顶点 vSea 接近 0，贴图里被围住的孔已补成陆地，不会挖成蓝洞。
   if (cover < 0.42 && vSea > 0.18) discard;
+  // 不丢弃。台阶上伸出的绿块按掩码改成海水色，辽东仍是一整块。
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.243, 0.525, 0.682), smoothstep(0.62, 0.28, cover));
   float foreign = smoothstep(0.34, 0.52, land) * (1.0 - smoothstep(0.40, 0.62, china)) * smoothstep(0.15, 0.55, vSea);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.408, 0.400, 0.376), foreign);
 }`,
       );
   };
-  material.customProgramCacheKey = () => 'china-coast-mask-v3';
+  material.customProgramCacheKey = () => 'china-coast-mask-v3c';
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
   mesh.castShadow = true;
