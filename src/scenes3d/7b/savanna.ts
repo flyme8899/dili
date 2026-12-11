@@ -415,14 +415,21 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
       hoof.position.set(x + (x < 0 ? -0.02 : 0.015), 0.016, z);
       g.add(hoof);
     }
-    if (!striped) {
-      const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.014, 0.28, 8), dark);
+    const tail = new THREE.Mesh(
+      new THREE.CylinderGeometry(striped ? 0.014 : 0.02, striped ? 0.01 : 0.014, striped ? 0.26 : 0.28, 8),
+      dark,
+    );
+    if (striped) {
+      // 短杆从臀部里伸出来，尾毛接在杆端，中间不留缝。
+      tail.position.set(-0.68, 0.48, 0);
+      tail.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-0.88, -0.48, 0).normalize());
+    } else {
       tail.position.set(-0.5, 0.5, 0);
       tail.rotation.z = 1.15;
-      g.add(tail);
     }
-    const tuft = new THREE.Mesh(new THREE.SphereGeometry(striped ? 0.045 : 0.04, 8, 6), dark);
-    tuft.position.set(striped ? -0.74 : -0.62, striped ? 0.44 : 0.34, 0);
+    g.add(tail);
+    const tuft = new THREE.Mesh(new THREE.SphereGeometry(striped ? 0.05 : 0.04, 8, 6), dark);
+    tuft.position.set(striped ? -0.8 : -0.62, striped ? 0.41 : 0.34, 0);
     g.add(tuft);
     return g;
   };
@@ -594,11 +601,12 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
         const baseT = MIGRATION_MONTH_T[month - 1] ?? 0.5;
         migrateT = play ? (playPhase * 0.08) % 1 : baseT;
         const count = herd.children.length;
+        // 斑马靠近镜头，长颈鹿靠后，脖子不会挡到中间那只斑马的臀部。树在 z<-1.5，这一排都在树前。
+        const depth = [1.2, 2.15, 1.15, 2.25, 0.4, 1.25];
         herd.children.forEach((animal, i) => {
           const u = (migrateT + i / count) % 1;
-          const x = -3.1 + u * 6.2;
-          const savannaSide = i % 2 === 0 ? 0.85 : -0.85;
-          animal.position.set(x, 0.1, savannaSide);
+          const x = -3.25 + u * 6.5;
+          animal.position.set(x, 0.1, depth[i] ?? 1.2);
           animal.rotation.y = migrateT > 0.5 ? Math.PI : 0;
         });
       }
@@ -610,7 +618,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
     labels(helper: World3DLabelHelper, state, alpha) {
       const mode = resolveMode(state);
       if (mode === 'serengeti') {
-        const p = helper.scr(labelVec.set(9, 1.6, -1));
+        // 标签放在畜群左前方的空地上，不盖长颈鹿的头。
+        const p = helper.scr(labelVec.set(5.6, 0.42, 0.8));
         if (p) {
           helper.tag(
             'sg',
