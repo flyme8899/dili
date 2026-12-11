@@ -627,12 +627,13 @@ uniform mat4 modelMatrix;
 uniform mat4 modelViewMatrix;
 uniform mat4 projectionMatrix;
 uniform vec3 uCam;
+uniform mat3 uMapTf;
 varying vec2 vUv;
 varying vec3 vN;
 varying vec3 vV;
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
-  vUv = uv;
+  vUv = (uMapTf * vec3(uv, 1.0)).xy;
   vN = normalize(mat3(modelMatrix) * normal);
   vV = normalize(uCam - world.xyz);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
@@ -709,6 +710,7 @@ function zoneShade(source: THREE.Material, mode: number): THREE.RawShaderMateria
       uOpacity: { value: colored.opacity ?? 1 },
       uTone: { value: colored.toneMapped === false ? 0 : 1 },
       uCam: { value: new THREE.Vector3(0, 2, 8) },
+      uMapTf: { value: new THREE.Matrix3() },
     },
     vertexShader: ZONE_VERT,
     fragmentShader: ZONE_FRAG,
@@ -717,6 +719,13 @@ function zoneShade(source: THREE.Material, mode: number): THREE.RawShaderMateria
     side: colored.side,
     toneMapped: false,
   });
+  const syncMap = (): void => {
+    if (!map) return;
+    map.updateMatrix();
+    material.uniforms.uMapTf.value.copy(map.matrix);
+  };
+  syncMap();
+  material.onBeforeRender = syncMap;
   zoneMats.push(material);
   return material;
 }
