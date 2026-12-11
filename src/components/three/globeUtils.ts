@@ -341,22 +341,25 @@ export function createEarthTexture(
   const base = earthBaseCanvas(width, height, relief);
   const [canvas, ctx] = canvas2d(width, height);
   ctx.drawImage(base, 0, 0, width, height);
-  // 日界线左右缘对齐，板块球面太平洋中部不再留一条贴图竖缝。
+  // 中央太平洋对着的是经度 ±180。两侧同属太平洋板块，几何本来就接上。
+  // 可见的淡竖缝在贴图里，离边缘大约 2°（陆地环在 178° 附近被切开）。
+  // 用带外的颜色盖掉这 3°，不要只混最外面 6 个像素。
   const image = ctx.getImageData(0, 0, width, height);
   const pixels = image.data;
-  const span = 6;
+  const band = Math.max(2, Math.round((width * 3) / 360));
   for (let y = 0; y < height; y += 1) {
     const row = y * width * 4;
-    for (let k = 0; k < span; k += 1) {
-      const t = span <= 1 ? 1 : k / (span - 1);
+    const innerL = row + band * 4;
+    const innerR = row + (width - 1 - band) * 4;
+    for (let k = 0; k < band; k += 1) {
+      const t = band <= 1 ? 0 : k / band;
       const iL = row + k * 4;
       const iR = row + (width - 1 - k) * 4;
       for (let c = 0; c < 3; c += 1) {
-        const left = pixels[iL + c];
-        const right = pixels[iR + c];
-        const mid = (left + right) * 0.5;
-        pixels[iL + c] = left * t + mid * (1 - t);
-        pixels[iR + c] = right * t + mid * (1 - t);
+        const left = pixels[innerL + c];
+        const right = pixels[innerR + c];
+        pixels[iL + c] = left * (1 - t) + right * t;
+        pixels[iR + c] = right * (1 - t) + left * t;
       }
     }
   }
@@ -396,6 +399,23 @@ function landMaskData(): Uint8Array {
   const rgba = ctx.getImageData(0, 0, LAND_MASK_W, LAND_MASK_H).data;
   const data = new Uint8Array(LAND_MASK_W * LAND_MASK_H);
   for (let i = 0; i < data.length; i += 1) data[i] = rgba[i * 4] > 127 ? 255 : 0;
+  // 只补凹角，不把陆地擦成海。窄海峡和辽东连接都还在。
+  for (let pass = 0; pass < 2; pass += 1) {
+    const add: number[] = [];
+    for (let y = 1; y < LAND_MASK_H - 1; y += 1) {
+      for (let x = 1; x < LAND_MASK_W - 1; x += 1) {
+        const id = y * LAND_MASK_W + x;
+        if (data[id] >= 128) continue;
+        let landNeighbors = 0;
+        if (data[id - 1] >= 128) landNeighbors += 1;
+        if (data[id + 1] >= 128) landNeighbors += 1;
+        if (data[id - LAND_MASK_W] >= 128) landNeighbors += 1;
+        if (data[id + LAND_MASK_W] >= 128) landNeighbors += 1;
+        if (landNeighbors >= 3) add.push(id);
+      }
+    }
+    for (const id of add) data[id] = 255;
+  }
   landMaskCache = data;
   return data;
 }

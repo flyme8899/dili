@@ -279,30 +279,30 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
   const zebraDark = new THREE.MeshBasicMaterial({ color: '#241f1b' });
   const bodyGeo = new THREE.SphereGeometry(0.26, 16, 12);
   const headGeo = new THREE.SphereGeometry(0.1, 12, 10);
-  const upperLeg = new THREE.CylinderGeometry(0.046, 0.034, 0.2, 7);
-  const lowerLeg = new THREE.CylinderGeometry(0.026, 0.018, 0.16, 6);
+  const upperLeg = new THREE.CylinderGeometry(0.058, 0.042, 0.22, 8);
+  const lowerLeg = new THREE.CylinderGeometry(0.032, 0.022, 0.18, 7);
   const quadruped = (striped: boolean): THREE.Group => {
     const g = new THREE.Group();
     const hide = striped ? zebraHide : gnuHide;
     const dark = striped ? zebraDark : gnuDark;
     const barrel = new THREE.Mesh(bodyGeo, hide);
-    barrel.scale.set(striped ? 1.55 : 1.28, striped ? 0.68 : 0.86, striped ? 0.52 : 0.7);
-    barrel.position.set(striped ? -0.02 : 0, striped ? 0.5 : 0.5, 0);
+    barrel.scale.set(striped ? 1.9 : 1.35, striped ? 0.62 : 0.78, striped ? 0.5 : 0.72);
+    barrel.position.set(striped ? -0.04 : -0.02, 0.52, 0);
     g.add(barrel);
-    const chest = new THREE.Mesh(new THREE.SphereGeometry(striped ? 0.15 : 0.17, 12, 10), hide);
-    chest.scale.set(0.9, striped ? 0.95 : 0.88, striped ? 0.82 : 0.92);
-    chest.position.set(striped ? 0.18 : 0.12, striped ? 0.5 : 0.58, 0);
+    const chest = new THREE.Mesh(new THREE.SphereGeometry(striped ? 0.16 : 0.2, 12, 10), hide);
+    chest.scale.set(striped ? 0.95 : 1.05, striped ? 1.05 : 0.95, striped ? 0.88 : 1);
+    chest.position.set(striped ? 0.2 : 0.14, striped ? 0.54 : 0.64, 0);
     g.add(chest);
-    const rump = new THREE.Mesh(new THREE.SphereGeometry(striped ? 0.13 : 0.12, 10, 8), hide);
-    rump.scale.set(0.95, 0.82, 0.78);
-    rump.position.set(striped ? -0.28 : -0.2, striped ? 0.54 : 0.52, 0);
+    const rump = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), hide);
+    rump.scale.set(1, striped ? 0.78 : 0.7, 0.8);
+    rump.position.set(striped ? -0.32 : -0.22, striped ? 0.56 : 0.54, 0);
     g.add(rump);
     const neck = new THREE.Mesh(
-      new THREE.CylinderGeometry(striped ? 0.05 : 0.07, striped ? 0.08 : 0.1, striped ? 0.3 : 0.2, 8),
+      new THREE.CylinderGeometry(striped ? 0.062 : 0.085, striped ? 0.095 : 0.12, striped ? 0.34 : 0.22, 8),
       hide,
     );
-    neck.position.set(striped ? 0.36 : 0.26, striped ? 0.66 : 0.66, 0);
-    neck.rotation.z = striped ? -1.05 : -0.5;
+    neck.position.set(striped ? 0.38 : 0.28, striped ? 0.68 : 0.7, 0);
+    neck.rotation.z = striped ? -0.95 : -0.45;
     g.add(neck);
     if (striped) {
       for (let i = 0; i < 4; i += 1) {
@@ -313,15 +313,15 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
       }
     }
     const head = new THREE.Mesh(headGeo, hide);
-    head.scale.set(striped ? 1.15 : 1.5, striped ? 0.8 : 0.7, striped ? 0.66 : 0.6);
-    head.position.set(striped ? 0.52 : 0.44, striped ? 0.78 : 0.74, 0);
+    head.scale.set(striped ? 1.35 : 1.7, striped ? 0.95 : 0.82, striped ? 0.72 : 0.68);
+    head.position.set(striped ? 0.56 : 0.48, striped ? 0.8 : 0.76, 0);
     g.add(head);
-    const snout = new THREE.Mesh(new THREE.SphereGeometry(striped ? 0.048 : 0.052, 8, 6), hide);
-    snout.scale.set(1.7, 0.62, 0.58);
-    snout.position.set(striped ? 0.64 : 0.58, striped ? 0.74 : 0.68, 0);
+    const snout = new THREE.Mesh(new THREE.SphereGeometry(striped ? 0.055 : 0.06, 8, 6), hide);
+    snout.scale.set(1.85, 0.7, 0.62);
+    snout.position.set(striped ? 0.7 : 0.64, striped ? 0.76 : 0.7, 0);
     g.add(snout);
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 5), dark);
-    nose.position.set(striped ? 0.7 : 0.66, striped ? 0.73 : 0.67, 0);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 5), dark);
+    nose.position.set(striped ? 0.78 : 0.73, striped ? 0.75 : 0.69, 0);
     g.add(nose);
     if (!striped) {
       const beard = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 5), dark);
@@ -337,13 +337,13 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
       if (!striped) {
         const horn = new THREE.Group();
         horn.position.set(0.38, 0.78, z * 0.06);
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.024, 0.1, 6), dark);
-        base.position.set(z * 0.035, 0.04, 0);
-        base.rotation.z = z * -1.0;
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.12, 6), dark);
+        base.position.set(z * 0.04, 0.045, 0);
+        base.rotation.z = z * -1.05;
         horn.add(base);
-        const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.016, 0.09, 6), dark);
-        tip.position.set(z * 0.07, 0.1, 0);
-        tip.rotation.z = z * 0.45;
+        const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.02, 0.11, 6), dark);
+        tip.position.set(z * 0.085, 0.11, 0);
+        tip.rotation.z = z * 0.5;
         horn.add(tip);
         g.add(horn);
       }
@@ -355,9 +355,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
       const shin = new THREE.Mesh(lowerLeg, dark);
       shin.position.set(x, 0.12, z);
       g.add(shin);
-      const hoof = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 5), dark);
-      hoof.scale.set(0.8, 0.4, 0.65);
-      hoof.position.set(x, 0.03, z);
+      const hoof = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 5), dark);
+      hoof.scale.set(0.9, 0.42, 0.7);
+      hoof.position.set(x, 0.028, z);
       g.add(hoof);
     }
     const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.016, 0.26, 5), dark);
