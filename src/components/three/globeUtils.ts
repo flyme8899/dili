@@ -346,7 +346,7 @@ export function createEarthTexture(
   // 用带外的颜色盖掉这 3°，不要只混最外面 6 个像素。
   const image = ctx.getImageData(0, 0, width, height);
   const pixels = image.data;
-  const band = Math.max(2, Math.round((width * 3) / 360));
+  const band = Math.max(4, Math.round((width * 8) / 360));
   for (let y = 0; y < height; y += 1) {
     const row = y * width * 4;
     const innerL = row + band * 4;
@@ -399,22 +399,24 @@ function landMaskData(): Uint8Array {
   const rgba = ctx.getImageData(0, 0, LAND_MASK_W, LAND_MASK_H).data;
   const data = new Uint8Array(LAND_MASK_W * LAND_MASK_H);
   for (let i = 0; i < data.length; i += 1) data[i] = rgba[i * 4] > 127 ? 255 : 0;
-  // 只补凹角，不把陆地擦成海。窄海峡和辽东连接都还在。
-  for (let pass = 0; pass < 2; pass += 1) {
-    const add: number[] = [];
+  // 只削台阶凸角。左右或上下都连着陆地的桥不削，琼州海峡和辽东不会被切断。
+  for (let pass = 0; pass < 5; pass += 1) {
+    const cut: number[] = [];
     for (let y = 1; y < LAND_MASK_H - 1; y += 1) {
       for (let x = 1; x < LAND_MASK_W - 1; x += 1) {
         const id = y * LAND_MASK_W + x;
-        if (data[id] >= 128) continue;
-        let landNeighbors = 0;
-        if (data[id - 1] >= 128) landNeighbors += 1;
-        if (data[id + 1] >= 128) landNeighbors += 1;
-        if (data[id - LAND_MASK_W] >= 128) landNeighbors += 1;
-        if (data[id + LAND_MASK_W] >= 128) landNeighbors += 1;
-        if (landNeighbors >= 3) add.push(id);
+        if (data[id] < 128) continue;
+        const left = data[id - 1] >= 128;
+        const right = data[id + 1] >= 128;
+        const up = data[id - LAND_MASK_W] >= 128;
+        const down = data[id + LAND_MASK_W] >= 128;
+        const neighbors = (left ? 1 : 0) + (right ? 1 : 0) + (up ? 1 : 0) + (down ? 1 : 0);
+        if (neighbors >= 3) continue;
+        if (neighbors === 2 && ((left && right) || (up && down))) continue;
+        cut.push(id);
       }
     }
-    for (const id of add) data[id] = 255;
+    for (const id of cut) data[id] = 0;
   }
   landMaskCache = data;
   return data;

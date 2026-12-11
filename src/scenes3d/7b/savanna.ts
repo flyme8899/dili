@@ -277,66 +277,84 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
   const gnuHide = new THREE.MeshBasicMaterial({ color: '#6a4226' });
   const gnuDark = new THREE.MeshBasicMaterial({ color: '#2e2118' });
   const zebraDark = new THREE.MeshBasicMaterial({ color: '#241f1b' });
-  const bodyGeo = new THREE.SphereGeometry(0.26, 16, 12);
-  const headGeo = new THREE.SphereGeometry(0.1, 12, 10);
-  const upperLeg = new THREE.CylinderGeometry(0.058, 0.042, 0.22, 8);
-  const lowerLeg = new THREE.CylinderGeometry(0.032, 0.022, 0.18, 7);
+  const upperLeg = new THREE.CylinderGeometry(0.055, 0.04, 0.24, 8);
+  const lowerLeg = new THREE.CylinderGeometry(0.03, 0.02, 0.2, 7);
+  const spineMesh = (samples: Array<{ x: number; y: number; ry: number; rz: number }>): THREE.BufferGeometry => {
+    const around = 20;
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    samples.forEach((sample, index) => {
+      for (let step = 0; step < around; step += 1) {
+        const angle = (step / around) * Math.PI * 2;
+        positions.push(sample.x, sample.y + Math.cos(angle) * sample.ry, Math.sin(angle) * sample.rz);
+        uvs.push(step / around, index / (samples.length - 1));
+      }
+    });
+    for (let index = 0; index < samples.length - 1; index += 1) {
+      for (let step = 0; step < around; step += 1) {
+        const a = index * around + step;
+        const b = index * around + ((step + 1) % around);
+        const c = a + around;
+        const d = b + around;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    return geometry;
+  };
+  const zebraSpine = [
+    { x: -0.5, y: 0.56, ry: 0.07, rz: 0.06 },
+    { x: -0.34, y: 0.57, ry: 0.13, rz: 0.11 },
+    { x: -0.1, y: 0.5, ry: 0.16, rz: 0.13 },
+    { x: 0.14, y: 0.53, ry: 0.15, rz: 0.12 },
+    { x: 0.28, y: 0.64, ry: 0.1, rz: 0.08 },
+    { x: 0.4, y: 0.76, ry: 0.075, rz: 0.065 },
+    { x: 0.52, y: 0.8, ry: 0.08, rz: 0.065 },
+    { x: 0.66, y: 0.76, ry: 0.04, rz: 0.035 },
+  ];
+  const gnuSpine = [
+    { x: -0.36, y: 0.54, ry: 0.1, rz: 0.09 },
+    { x: -0.16, y: 0.56, ry: 0.15, rz: 0.13 },
+    { x: 0.02, y: 0.64, ry: 0.17, rz: 0.15 },
+    { x: 0.16, y: 0.58, ry: 0.14, rz: 0.12 },
+    { x: 0.28, y: 0.52, ry: 0.11, rz: 0.1 },
+    { x: 0.4, y: 0.5, ry: 0.12, rz: 0.1 },
+    { x: 0.52, y: 0.48, ry: 0.08, rz: 0.07 },
+    { x: 0.62, y: 0.46, ry: 0.035, rz: 0.03 },
+  ];
   const quadruped = (striped: boolean): THREE.Group => {
     const g = new THREE.Group();
     const hide = striped ? zebraHide : gnuHide;
     const dark = striped ? zebraDark : gnuDark;
-    const barrel = new THREE.Mesh(bodyGeo, hide);
-    barrel.scale.set(striped ? 1.9 : 1.35, striped ? 0.62 : 0.78, striped ? 0.5 : 0.72);
-    barrel.position.set(striped ? -0.04 : -0.02, 0.52, 0);
-    g.add(barrel);
-    const chest = new THREE.Mesh(new THREE.SphereGeometry(striped ? 0.16 : 0.2, 12, 10), hide);
-    chest.scale.set(striped ? 0.95 : 1.05, striped ? 1.05 : 0.95, striped ? 0.88 : 1);
-    chest.position.set(striped ? 0.2 : 0.14, striped ? 0.54 : 0.64, 0);
-    g.add(chest);
-    const rump = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), hide);
-    rump.scale.set(1, striped ? 0.78 : 0.7, 0.8);
-    rump.position.set(striped ? -0.32 : -0.22, striped ? 0.56 : 0.54, 0);
-    g.add(rump);
-    const neck = new THREE.Mesh(
-      new THREE.CylinderGeometry(striped ? 0.062 : 0.085, striped ? 0.095 : 0.12, striped ? 0.34 : 0.22, 8),
-      hide,
-    );
-    neck.position.set(striped ? 0.38 : 0.28, striped ? 0.68 : 0.7, 0);
-    neck.rotation.z = striped ? -0.95 : -0.45;
-    g.add(neck);
+    const body = new THREE.Mesh(spineMesh(striped ? zebraSpine : gnuSpine), hide);
+    g.add(body);
     if (striped) {
       for (let i = 0; i < 4; i += 1) {
-        const mane = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 5), dark);
-        mane.scale.set(0.45, 0.65, 0.35);
-        mane.position.set(0.24 + i * 0.055, 0.72 + i * 0.02, 0);
+        const mane = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), dark);
+        mane.scale.set(0.4, 0.55, 0.3);
+        mane.position.set(0.3 + i * 0.05, 0.78 + i * 0.015, 0);
         g.add(mane);
       }
     }
-    const head = new THREE.Mesh(headGeo, hide);
-    head.scale.set(striped ? 1.35 : 1.7, striped ? 0.95 : 0.82, striped ? 0.72 : 0.68);
-    head.position.set(striped ? 0.56 : 0.48, striped ? 0.8 : 0.76, 0);
-    g.add(head);
-    const snout = new THREE.Mesh(new THREE.SphereGeometry(striped ? 0.055 : 0.06, 8, 6), hide);
-    snout.scale.set(1.85, 0.7, 0.62);
-    snout.position.set(striped ? 0.7 : 0.64, striped ? 0.76 : 0.7, 0);
-    g.add(snout);
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 5), dark);
-    nose.position.set(striped ? 0.78 : 0.73, striped ? 0.75 : 0.69, 0);
-    g.add(nose);
     if (!striped) {
       const beard = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 5), dark);
       beard.scale.set(0.55, 2.1, 0.45);
-      beard.position.set(0.52, 0.6, 0);
+      beard.position.set(0.55, 0.42, 0);
       g.add(beard);
     }
     for (const z of [-1, 1] as const) {
       const ear = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 5), dark);
       ear.scale.set(0.45, striped ? 1.2 : 1.05, 0.32);
-      ear.position.set(striped ? 0.48 : 0.4, striped ? 0.86 : 0.82, z * 0.045);
+      ear.position.set(striped ? 0.5 : 0.44, striped ? 0.86 : 0.56, z * (striped ? 0.04 : 0.06));
       g.add(ear);
       if (!striped) {
         const horn = new THREE.Group();
-        horn.position.set(0.38, 0.78, z * 0.06);
+        horn.position.set(0.44, 0.56, z * 0.08);
         const base = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.12, 6), dark);
         base.position.set(z * 0.04, 0.045, 0);
         base.rotation.z = z * -1.05;
@@ -348,7 +366,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
         g.add(horn);
       }
     }
-    for (const [x, z] of [[-0.24, 0.065], [-0.24, -0.065], [0.18, 0.065], [0.18, -0.065]] as const) {
+    const frontX = striped ? 0.12 : 0.06;
+    const backX = striped ? -0.32 : -0.2;
+    for (const [x, z] of [[backX, 0.07], [backX, -0.07], [frontX, 0.07], [frontX, -0.07]] as const) {
       const thigh = new THREE.Mesh(upperLeg, striped ? hide : dark);
       thigh.position.set(x, 0.3, z);
       g.add(thigh);

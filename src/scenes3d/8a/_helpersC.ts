@@ -416,22 +416,32 @@ function chinaCoastTexture(): THREE.DataTexture {
       if (!outside[id] && seaAt(col, row)) data[id * 4] = 255;
     }
   }
-  // 只填凹角。已有陆地原样保留，辽东半岛不会被裁成碎块。
-  for (let pass = 0; pass < 2; pass += 1) {
-    const add: number[] = [];
+  // 只削台阶凸角，直桥保留。不改丢弃条件，也不把陆地染成浅海。
+  for (let pass = 0; pass < 6; pass += 1) {
+    const cut: number[] = [];
     for (let row = 1; row < height - 1; row += 1) {
       for (let col = 1; col < width - 1; col += 1) {
         const id = row * width + col;
-        if (data[id * 4] >= 16 || data[id * 4 + 1] >= 16) continue;
-        let landNeighbors = 0;
-        for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const here = data[id * 4] >= 128 || data[id * 4 + 1] >= 128;
+        if (!here) continue;
+        const landAt = (dc: number, dr: number): boolean => {
           const neighbor = ((row + dr) * width + (col + dc)) * 4;
-          if (data[neighbor] >= 128 || data[neighbor + 1] >= 128) landNeighbors += 1;
-        }
-        if (landNeighbors >= 3) add.push(id);
+          return data[neighbor] >= 128 || data[neighbor + 1] >= 128;
+        };
+        const left = landAt(-1, 0);
+        const right = landAt(1, 0);
+        const up = landAt(0, -1);
+        const down = landAt(0, 1);
+        const neighbors = (left ? 1 : 0) + (right ? 1 : 0) + (up ? 1 : 0) + (down ? 1 : 0);
+        if (neighbors >= 3) continue;
+        if (neighbors === 2 && ((left && right) || (up && down))) continue;
+        cut.push(id);
       }
     }
-    for (const id of add) data[id * 4] = 255;
+    for (const id of cut) {
+      data[id * 4] = 0;
+      data[id * 4 + 1] = 0;
+    }
   }
   const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
   texture.colorSpace = THREE.NoColorSpace;
