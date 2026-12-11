@@ -454,7 +454,7 @@ function chinaCoastTexture(): THREE.DataTexture {
   const rowLo = Math.min(rowSouth, rowNorth);
   const rowHi = Math.max(rowSouth, rowNorth);
   // 折线台阶比一个凸角宽。窗口里对海陆并集做小半径模糊，0.42 等值线就跟着弯，不再是直角阶。
-  const rad = 8;
+  const rad = 16;
   const bin = new Uint8Array(width * height);
   for (let i = 0; i < bin.length; i += 1) bin[i] = data[i * 4] >= 128 || data[i * 4 + 1] >= 128 ? 1 : 0;
   const horizontal = new Float32Array(width * height);

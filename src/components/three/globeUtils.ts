@@ -462,45 +462,42 @@ export function createEarthTexture(
   if (relief) {
     const image = ctx.getImageData(0, 0, width, height);
     const pixels = image.data;
-    const bleed = Math.max(2, Math.round((width * 4) / 360));
-    const stops: Array<[number, number, number, number]> = [
-      [0, 0x12, 0x36, 0x5a],
-      [0.18, 0x14, 0x45, 0x6f],
-      [0.5, 0x1a, 0x5c, 0x8c],
-      [0.82, 0x14, 0x45, 0x6f],
-      [1, 0x12, 0x36, 0x5a],
-    ];
-    const oceanAt = (y: number): [number, number, number] => {
-      const t = (y + 0.5) / height;
-      let i = 0;
-      while (i < stops.length - 2 && t > stops[i + 1][0]) i += 1;
-      const a = stops[i];
-      const b = stops[i + 1];
-      const u = a[0] === b[0] ? 0 : (t - a[0]) / (b[0] - a[0]);
-      return [a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, a[3] + (b[3] - a[3]) * u];
-    };
+    const bleed = Math.max(2, Math.round((width * 3.2) / 360));
     const isLand = (r: number, g: number, b: number): boolean =>
       (g > b + 8 && r > 60 && b < 210) || (r > 210 && g > 210 && b > 210);
     for (let y = 0; y < height; y += 1) {
       const lat = 90 - ((y + 0.5) / height) * 180;
       if (Math.abs(lat) > 55) continue;
       const row = y * width * 4;
-      const base = oceanAt(y);
-      const expected = (x: number): [number, number, number] => {
-        const n = periodicSeaNoise(x, y, width, height) - 0.5;
-        return [base[0] + n * 6, base[1] + n * 8, base[2] + n * 10];
-      };
+      const leftRef = row + bleed * 4;
+      const rightRef = row + (width - 1 - bleed) * 4;
+      const leftSea = !isLand(pixels[leftRef], pixels[leftRef + 1], pixels[leftRef + 2]);
+      const rightSea = !isLand(pixels[rightRef], pixels[rightRef + 1], pixels[rightRef + 2]);
+      if (!leftSea || !rightSea) continue;
+      const nLeft = periodicSeaNoise(bleed, y, width, height);
+      const nRight = periodicSeaNoise(width - 1 - bleed, y, width, height);
       for (let k = 0; k < bleed; k += 1) {
-        for (const x of [k, width - 1 - k]) {
+        const pairs = [
+          [k, leftRef, nLeft],
+          [width - 1 - k, rightRef, nRight],
+        ] as const;
+        for (const [x, ref, nRef] of pairs) {
           const i = row + x * 4;
           if (isLand(pixels[i], pixels[i + 1], pixels[i + 2])) continue;
-          const want = expected(x);
-          const diff = Math.abs(pixels[i] - want[0]) + Math.abs(pixels[i + 1] - want[1]) + Math.abs(pixels[i + 2] - want[2]);
-          // 最外两列必须左右同色。再往里只改被大陆架描边抬亮的像素，避免再铺一条宽色带。
-          if (k > 1 && diff < 22) continue;
-          pixels[i] = want[0];
-          pixels[i + 1] = want[1];
-          pixels[i + 2] = want[2];
+          const dn = periodicSeaNoise(x, y, width, height) - nRef;
+          pixels[i] = pixels[ref] + dn * 6;
+          pixels[i + 1] = pixels[ref + 1] + dn * 8;
+          pixels[i + 2] = pixels[ref + 2] + dn * 10;
+        }
+      }
+      for (let k = 0; k < 2; k += 1) {
+        const iL = row + k * 4;
+        const iR = row + (width - 1 - k) * 4;
+        if (isLand(pixels[iL], pixels[iL + 1], pixels[iL + 2]) || isLand(pixels[iR], pixels[iR + 1], pixels[iR + 2])) continue;
+        for (let c = 0; c < 3; c += 1) {
+          const avg = (pixels[iL + c] + pixels[iR + c]) * 0.5;
+          pixels[iL + c] = avg;
+          pixels[iR + c] = avg;
         }
       }
     }
@@ -557,6 +554,49 @@ function landMaskData(): Uint8Array {
       }
     }
     for (const id of add) data[id] = 255;
+  }
+  // 顶点海陆跟着这张掩码走。只模糊山东和渤海，朝鲜半岛（经度 ≥ 123.6）和辽东颈不写。
+  const maskLon = (x: number): number => ((x + 0.5) / LAND_MASK_W) * 360 - 180;
+  const maskLat = (y: number): number => 90 - ((y + 0.5) / LAND_MASK_H) * 180;
+  const inShandong = (x: number, y: number): boolean => {
+    const lon = maskLon(x);
+    const lat = maskLat(y);
+    if (lon >= 123.6 || lon < 117.2 || lat < 34.6) return false;
+    if (lon >= 121.15 && lat >= 38.15) return false;
+    const shandong = lon <= 122.98 && lat <= 38.1;
+    const bohai = lon <= 120.9 && lat >= 37.5 && lat <= 41.2;
+    return shandong || bohai;
+  };
+  const x0 = Math.max(1, Math.round(((117.2 + 180) / 360) * LAND_MASK_W));
+  const x1 = Math.min(LAND_MASK_W - 2, Math.round(((122.98 + 180) / 360) * LAND_MASK_W));
+  const yNorth = Math.max(1, Math.round(((90 - 41.2) / 180) * LAND_MASK_H));
+  const ySouth = Math.min(LAND_MASK_H - 2, Math.round(((90 - 34.6) / 180) * LAND_MASK_H));
+  const rad = 4;
+  const horizontal = new Float32Array(LAND_MASK_W * LAND_MASK_H);
+  const yFrom = Math.max(0, yNorth - rad);
+  const yTo = Math.min(LAND_MASK_H - 1, ySouth + rad);
+  for (let y = yFrom; y <= yTo; y += 1) {
+    const prefix = new Float32Array(LAND_MASK_W + 1);
+    const base = y * LAND_MASK_W;
+    for (let x = 0; x < LAND_MASK_W; x += 1) prefix[x + 1] = prefix[x] + (data[base + x] >= 128 ? 1 : 0);
+    for (let x = 0; x < LAND_MASK_W; x += 1) {
+      const a = Math.max(0, x - rad);
+      const b = Math.min(LAND_MASK_W - 1, x + rad);
+      horizontal[base + x] = (prefix[b + 1] - prefix[a]) / (b - a + 1);
+    }
+  }
+  for (let y = yNorth; y <= ySouth; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      if (!inShandong(x, y)) continue;
+      let sum = 0;
+      let count = 0;
+      for (let yy = y - rad; yy <= y + rad; yy += 1) {
+        if (yy < 0 || yy >= LAND_MASK_H) continue;
+        sum += horizontal[yy * LAND_MASK_W + x];
+        count += 1;
+      }
+      data[y * LAND_MASK_W + x] = sum / count >= 0.5 ? 255 : 0;
+    }
   }
   landMaskCache = data;
   return data;

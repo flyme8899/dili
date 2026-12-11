@@ -615,7 +615,16 @@ const WALK_LON = 22;
 const walkLat = (t: number): number => 0 + clamp(t, 0, 1) * 70;
 
 // ───────────────────────── 场景工厂 ─────────────────────────
-/** 软件渲染收成 Basic。Lambert 会为半球光和方向光各编一套，SwiftShader 上首帧要数分钟。气候贴图仍是原来的底色。 */
+const ROOM_WARM_VERT = `#include <begin_vertex>
+vZoneN = normalize(mat3(modelMatrix) * normal);`;
+const ROOM_WARM_FRAG = `#include <color_fragment>
+{
+  vec3 L = normalize(vec3(-0.42, 0.84, 0.35));
+  float ndl = clamp(dot(normalize(vZoneN), L), 0.0, 1.0);
+  diffuseColor.rgb *= vec3(1.14, 0.97, 0.78) * (0.56 + 0.58 * ndl);
+}`;
+
+/** 软件渲染仍用 Basic，只加一段共用的暖光，避免每个 Lambert 再编一套灯光着色器。 */
 function flattenToBasic(root: THREE.Object3D): void {
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
@@ -626,7 +635,7 @@ function flattenToBasic(root: THREE.Object3D): void {
         && !(material instanceof THREE.MeshPhysicalMaterial)
         && !(material instanceof THREE.MeshLambertMaterial)
       ) return material;
-      return new THREE.MeshBasicMaterial({
+      const basic = new THREE.MeshBasicMaterial({
         color: material.color.clone(),
         map: material.map,
         transparent: material.transparent === true && material.opacity < 0.999,
@@ -635,6 +644,16 @@ function flattenToBasic(root: THREE.Object3D): void {
         depthWrite: material.depthWrite,
         name: material.name,
       });
+      basic.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vZoneN;')
+          .replace('#include <begin_vertex>', ROOM_WARM_VERT);
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vZoneN;')
+          .replace('#include <color_fragment>', ROOM_WARM_FRAG);
+      };
+      basic.customProgramCacheKey = () => 'zones-room-warm-v1';
+      return basic;
     };
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(convert) : convert(mesh.material);
     mesh.castShadow = false;
@@ -663,11 +682,33 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
 
   const globeDetail = host.software ? 512 : 1024;
   const { texture: climateTexture } = buildClimateTexture(renderer, globeDetail, !host.software);
+  const earthMaterial = host.software
+    ? new THREE.MeshBasicMaterial({ map: climateTexture })
+    : new THREE.MeshStandardMaterial({ map: climateTexture, roughness: 0.78, metalness: 0.02 });
+  if (host.software && earthMaterial instanceof THREE.MeshBasicMaterial) {
+    earthMaterial.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vZoneN; varying vec3 vZoneV;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+vZoneN = normalize(mat3(modelMatrix) * normal);
+vZoneV = normalize(cameraPosition - (modelMatrix * vec4(transformed, 1.0)).xyz);`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vZoneN; varying vec3 vZoneV;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec3 N = normalize(vZoneN);
+  vec3 L = normalize(vec3(-0.35, 0.86, 0.4));
+  float ndl = clamp(dot(N, L), 0.0, 1.0);
+  float spec = pow(clamp(dot(N, normalize(L + normalize(vZoneV))), 0.0, 1.0), 36.0);
+  diffuseColor.rgb *= 0.68 + 0.46 * ndl;
+  diffuseColor.rgb += spec * vec3(1.0, 0.97, 0.9) * 0.22;
+}`);
+    };
+    earthMaterial.customProgramCacheKey = () => 'zones-globe-shade-v1';
+  }
   const earth = new THREE.Mesh(
     new THREE.SphereGeometry(1, host.software ? 32 : 96, host.software ? 24 : 72),
-    host.software
-      ? new THREE.MeshBasicMaterial({ map: climateTexture })
-      : new THREE.MeshStandardMaterial({ map: climateTexture, roughness: 0.78, metalness: 0.02 }),
+    earthMaterial,
   );
   earth.castShadow = !host.software;
   earth.receiveShadow = true;
