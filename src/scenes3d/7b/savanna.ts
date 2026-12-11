@@ -250,9 +250,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
     cap.position.set(px, 0.74, pz);
     field.add(cap);
   };
-  acacia(-2.2, 1.2);
-  acacia(2.4, -1.8);
-  acacia(0.5, 2);
+  acacia(-1.6, -2.1);
+  acacia(0.7, -2.4);
+  acacia(2.7, -1.8);
 
   const herd = new THREE.Group();
   field.add(herd);
@@ -336,16 +336,15 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
     return geometry;
   };
   const zebraSpine = [
-    { x: -0.66, y: 0.58, ry: 0.045, rz: 0.05 },
-    { x: -0.48, y: 0.66, ry: 0.14, rz: 0.13 },
-    { x: -0.26, y: 0.64, ry: 0.18, rz: 0.16 },
-    { x: -0.02, y: 0.62, ry: 0.19, rz: 0.17 },
-    { x: 0.2, y: 0.66, ry: 0.16, rz: 0.15 },
-    { x: 0.34, y: 0.78, ry: 0.09, rz: 0.08 },
-    { x: 0.46, y: 0.96, ry: 0.07, rz: 0.065 },
-    { x: 0.62, y: 1.02, ry: 0.075, rz: 0.06 },
-    { x: 0.78, y: 0.98, ry: 0.055, rz: 0.05 },
-    { x: 0.92, y: 0.94, ry: 0.03, rz: 0.028 },
+    { x: -0.72, y: 0.46, ry: 0.022, rz: 0.02 },
+    { x: -0.6, y: 0.56, ry: 0.05, rz: 0.05 },
+    { x: -0.46, y: 0.64, ry: 0.14, rz: 0.13 },
+    { x: -0.2, y: 0.64, ry: 0.18, rz: 0.16 },
+    { x: 0.08, y: 0.66, ry: 0.18, rz: 0.16 },
+    { x: 0.24, y: 0.72, ry: 0.16, rz: 0.14 },
+    { x: 0.38, y: 0.84, ry: 0.15, rz: 0.13 },
+    { x: 0.54, y: 0.86, ry: 0.12, rz: 0.1 },
+    { x: 0.68, y: 0.8, ry: 0.055, rz: 0.045 },
   ];
   const gnuSpine = [
     { x: -0.52, y: 0.5, ry: 0.06, rz: 0.065 },
@@ -364,15 +363,15 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
     const dark = striped ? zebraDark : gnuDark;
     const body = new THREE.Mesh(spineMesh(striped ? zebraSpine : gnuSpine), hide);
     g.add(body);
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(striped ? 0.032 : 0.05, striped ? 0.1 : 0.09, 10), dark);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(striped ? 0.04 : 0.05, striped ? 0.1 : 0.09, 10), dark);
     nose.rotation.z = -Math.PI / 2;
-    nose.position.set(striped ? 0.96 : 0.8, striped ? 0.94 : 0.4, 0);
+    nose.position.set(striped ? 0.74 : 0.8, striped ? 0.8 : 0.4, 0);
     g.add(nose);
     if (striped) {
       const mane = new THREE.Mesh(spineMesh([
-        { x: 0.32, y: 0.86, ry: 0.02, rz: 0.025 },
-        { x: 0.48, y: 1.04, ry: 0.02, rz: 0.028 },
-        { x: 0.66, y: 1.1, ry: 0.016, rz: 0.02 },
+        { x: 0.28, y: 0.86, ry: 0.032, rz: 0.034 },
+        { x: 0.4, y: 0.98, ry: 0.028, rz: 0.03 },
+        { x: 0.5, y: 1.0, ry: 0.02, rz: 0.022 },
       ]), dark);
       g.add(mane);
     } else {
@@ -382,11 +381,11 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
       g.add(beard);
     }
     for (const z of [-1, 1] as const) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), eyeMat);
-      eye.position.set(striped ? 0.78 : 0.66, striped ? 0.98 : 0.46, z * (striped ? 0.04 : 0.055));
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), eyeMat);
+      eye.position.set(striped ? 0.5 : 0.66, striped ? 0.9 : 0.46, z * (striped ? 0.07 : 0.055));
       g.add(eye);
-      const ear = new THREE.Mesh(new THREE.ConeGeometry(striped ? 0.028 : 0.03, striped ? 0.09 : 0.07, 8), dark);
-      ear.position.set(striped ? 0.64 : 0.52, striped ? 1.08 : 0.52, z * (striped ? 0.04 : 0.06));
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(striped ? 0.032 : 0.03, striped ? 0.09 : 0.07, 8), dark);
+      ear.position.set(striped ? 0.4 : 0.52, striped ? 0.98 : 0.52, z * (striped ? 0.06 : 0.06));
       ear.rotation.z = striped ? -0.35 : 0.4;
       g.add(ear);
       if (!striped) {
@@ -416,12 +415,14 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
       hoof.position.set(x + (x < 0 ? -0.02 : 0.015), 0.016, z);
       g.add(hoof);
     }
-    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.014, 0.36, 8), dark);
-    tail.position.set(striped ? -0.62 : -0.48, 0.52, 0);
-    tail.rotation.z = 0.85;
-    g.add(tail);
-    const tuft = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), dark);
-    tuft.position.set(striped ? -0.78 : -0.64, 0.32, 0);
+    if (!striped) {
+      const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.014, 0.28, 8), dark);
+      tail.position.set(-0.5, 0.5, 0);
+      tail.rotation.z = 1.15;
+      g.add(tail);
+    }
+    const tuft = new THREE.Mesh(new THREE.SphereGeometry(striped ? 0.045 : 0.04, 8, 6), dark);
+    tuft.position.set(striped ? -0.74 : -0.62, striped ? 0.44 : 0.34, 0);
     g.add(tuft);
     return g;
   };
@@ -518,12 +519,12 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
     return g;
   };
   const lineup: Array<readonly [THREE.Group, number, number]> = [
-    [quadruped(true), -2.5, 0.35],
-    [quadruped(false), -1.55, -0.85],
-    [quadruped(true), -0.85, 0.45],
-    [giraffe(), 0.15, -0.15],
-    [quadruped(false), 1.05, 0.4],
-    [elephant(), 2.15, -0.25],
+    [elephant(), -3.15, 2.15],
+    [quadruped(true), -1.85, 2.55],
+    [quadruped(false), -2.55, 1.7],
+    [quadruped(true), 1.15, 2.55],
+    [giraffe(), 2.05, 2.35],
+    [quadruped(false), 3.15, 2.5],
   ];
   for (const [animal, x, z] of lineup) {
     animal.position.set(x, 0.08, z);
