@@ -48,6 +48,8 @@ function dividerLatOf(state: RegionsState): number {
 
 function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsState> {
   const scene = new THREE.Scene();
+  // 软件光栅没有 MSAA。只在本场景把绘图缓冲放大一倍，页面缩回时岸线阶梯被滤成约一个像素的过渡，几何位置不变。
+  scene.userData.coastAa = true;
   const lights = addWorldLights(scene, '#fff6e8');
   const terrain = buildChinaTerrain({ tint: 'natural' });
   scene.add(terrain.root);

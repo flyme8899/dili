@@ -336,7 +336,9 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
       const resize = (): void => {
         const nextW = ctx.win.clientWidth || window.innerWidth;
         const nextH = ctx.win.clientHeight || window.innerHeight;
-        const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+        // coastAa：仅四大区域。软件渲染开不了 MSAA，用 2× 缓冲代替，其它场景仍是 1×。
+        const coastScale = world.scene.userData.coastAa === true ? 2 : 1;
+        const nextDpr = Math.min((window.devicePixelRatio || 1) * coastScale, 2);
         if (!nextW || !nextH) return;
         vw = nextW;
         vh = nextH;
