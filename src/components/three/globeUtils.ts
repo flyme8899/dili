@@ -555,49 +555,6 @@ function landMaskData(): Uint8Array {
     }
     for (const id of add) data[id] = 255;
   }
-  // 顶点海陆跟着这张掩码走。只模糊山东和渤海，朝鲜半岛（经度 ≥ 123.6）和辽东颈不写。
-  const maskLon = (x: number): number => ((x + 0.5) / LAND_MASK_W) * 360 - 180;
-  const maskLat = (y: number): number => 90 - ((y + 0.5) / LAND_MASK_H) * 180;
-  const inShandong = (x: number, y: number): boolean => {
-    const lon = maskLon(x);
-    const lat = maskLat(y);
-    if (lon >= 123.6 || lon < 117.2 || lat < 34.6) return false;
-    if (lon >= 121.15 && lat >= 38.15) return false;
-    const shandong = lon <= 122.98 && lat <= 38.1;
-    const bohai = lon <= 120.9 && lat >= 37.5 && lat <= 41.2;
-    return shandong || bohai;
-  };
-  const x0 = Math.max(1, Math.round(((117.2 + 180) / 360) * LAND_MASK_W));
-  const x1 = Math.min(LAND_MASK_W - 2, Math.round(((122.98 + 180) / 360) * LAND_MASK_W));
-  const yNorth = Math.max(1, Math.round(((90 - 41.2) / 180) * LAND_MASK_H));
-  const ySouth = Math.min(LAND_MASK_H - 2, Math.round(((90 - 34.6) / 180) * LAND_MASK_H));
-  const rad = 4;
-  const horizontal = new Float32Array(LAND_MASK_W * LAND_MASK_H);
-  const yFrom = Math.max(0, yNorth - rad);
-  const yTo = Math.min(LAND_MASK_H - 1, ySouth + rad);
-  for (let y = yFrom; y <= yTo; y += 1) {
-    const prefix = new Float32Array(LAND_MASK_W + 1);
-    const base = y * LAND_MASK_W;
-    for (let x = 0; x < LAND_MASK_W; x += 1) prefix[x + 1] = prefix[x] + (data[base + x] >= 128 ? 1 : 0);
-    for (let x = 0; x < LAND_MASK_W; x += 1) {
-      const a = Math.max(0, x - rad);
-      const b = Math.min(LAND_MASK_W - 1, x + rad);
-      horizontal[base + x] = (prefix[b + 1] - prefix[a]) / (b - a + 1);
-    }
-  }
-  for (let y = yNorth; y <= ySouth; y += 1) {
-    for (let x = x0; x <= x1; x += 1) {
-      if (!inShandong(x, y)) continue;
-      let sum = 0;
-      let count = 0;
-      for (let yy = y - rad; yy <= y + rad; yy += 1) {
-        if (yy < 0 || yy >= LAND_MASK_H) continue;
-        sum += horizontal[yy * LAND_MASK_W + x];
-        count += 1;
-      }
-      data[y * LAND_MASK_W + x] = sum / count >= 0.5 ? 255 : 0;
-    }
-  }
   landMaskCache = data;
   return data;
 }

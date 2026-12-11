@@ -118,12 +118,39 @@ function paintRing(grid: Uint8Array, ring: readonly LonLat[]): void {
   }
 }
 
+/** 主视角岸线来自这张 0.1° 中国栅格，不来自 worldLandMask。只挪山东、渤海沿岸的顶点。 */
+function inCoastSmooth(lon: number, lat: number): boolean {
+  if (lon >= 123.4 || lon < 117.3 || lat < 34.8) return false;
+  if (lon >= 121.15 && lat >= 38.2) return false;
+  if (lat <= 38.05) return true;
+  return lon <= 120.85 && lat <= 41.05;
+}
+
+function smoothCoastRing(ring: readonly LonLat[], passes = 3): LonLat[] {
+  let current: LonLat[] = ring.map((point) => [point[0], point[1]]);
+  const count = current.length;
+  for (let pass = 0; pass < passes; pass += 1) {
+    current = current.map((point, index) => {
+      if (!inCoastSmooth(point[0], point[1])) return [point[0], point[1]];
+      const prev = current[(index - 1 + count) % count];
+      const next = current[(index + 1) % count];
+      return [
+        point[0] * 0.62 + (prev[0] + next[0]) * 0.19,
+        point[1] * 0.62 + (prev[1] + next[1]) * 0.19,
+      ];
+    });
+  }
+  return current;
+}
+
+const SMOOTH_MAIN = smoothCoastRing(CHINA_MAIN, 3);
+
 function buildChinaGrid(): Uint8Array {
   const grid = new Uint8Array(MASK_W * MASK_H);
   for (const parts of Object.values(PROVINCE_PARTS)) {
-    for (const part of parts) paintRing(grid, part.outer);
+    for (const part of parts) paintRing(grid, smoothCoastRing(part.outer, 3));
   }
-  paintRing(grid, CHINA_MAIN);
+  paintRing(grid, SMOOTH_MAIN);
   for (const island of CHINA_ISLANDS) paintRing(grid, island);
   const outside = new Uint8Array(grid.length);
   const queue: number[] = [];
@@ -360,7 +387,7 @@ function chinaCoastTexture(): THREE.DataTexture {
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 2.5;
     ctx.lineJoin = 'round';
-    trace(ctx, chaikinRing(CHINA_MAIN, 3));
+    trace(ctx, chaikinRing(SMOOTH_MAIN, 1));
     for (const island of CHINA_ISLANDS) trace(ctx, chaikinRing(island, 1));
     for (const parts of Object.values(PROVINCE_PARTS)) {
       for (const part of parts) trace(ctx, part.outer);
@@ -432,59 +459,6 @@ function chinaCoastTexture(): THREE.DataTexture {
       }
     }
     for (const id of add) data[id * 4] = 255;
-  }
-  // 凸角只磨山东和渤海。辽东颈、琼州海峡、朝鲜半岛都不在这个范围里。
-  const lonOf = (col: number): number => CN.lon0 + (col / width) * (CN.lon1 - CN.lon0);
-  const latOf = (row: number): number => CN.lat1 - ((height - 1 - row) / height) * (CN.lat1 - CN.lat0);
-  const inSmoothBox = (col: number, row: number): boolean => {
-    const lon = lonOf(col);
-    const lat = latOf(row);
-    if (lon >= 123.6 || lat < 34.6) return false;
-    if (lon >= 121.15 && lat >= 38.15) return false;
-    const shandong = lon >= 119 && lon <= 122.95 && lat >= 34.9 && lat <= 38.05;
-    const bohai = lon >= 117.3 && lon <= 120.85 && lat >= 37.55 && lat <= 41.15;
-    return shandong || bohai;
-  };
-  const colAt = (lon: number): number => Math.round(((lon - CN.lon0) / (CN.lon1 - CN.lon0)) * width);
-  const rowAt = (lat: number): number => Math.round(height - 1 - ((CN.lat1 - lat) / (CN.lat1 - CN.lat0)) * height);
-  const col0 = Math.max(1, colAt(117.2));
-  const col1 = Math.min(width - 2, colAt(122.98));
-  const rowSouth = Math.max(1, rowAt(34.7));
-  const rowNorth = Math.min(height - 2, rowAt(41.2));
-  const rowLo = Math.min(rowSouth, rowNorth);
-  const rowHi = Math.max(rowSouth, rowNorth);
-  // 折线台阶比一个凸角宽。窗口里对海陆并集做小半径模糊，0.42 等值线就跟着弯，不再是直角阶。
-  const rad = 16;
-  const bin = new Uint8Array(width * height);
-  for (let i = 0; i < bin.length; i += 1) bin[i] = data[i * 4] >= 128 || data[i * 4 + 1] >= 128 ? 1 : 0;
-  const horizontal = new Float32Array(width * height);
-  const rowFrom = Math.max(0, rowLo - rad);
-  const rowTo = Math.min(height - 1, rowHi + rad);
-  for (let row = rowFrom; row <= rowTo; row += 1) {
-    const prefix = new Float32Array(width + 1);
-    const base = row * width;
-    for (let col = 0; col < width; col += 1) prefix[col + 1] = prefix[col] + bin[base + col];
-    for (let col = 0; col < width; col += 1) {
-      const a = Math.max(0, col - rad);
-      const b = Math.min(width - 1, col + rad);
-      horizontal[base + col] = (prefix[b + 1] - prefix[a]) / (b - a + 1);
-    }
-  }
-  for (let row = rowLo; row <= rowHi; row += 1) {
-    for (let col = col0; col <= col1; col += 1) {
-      if (!inSmoothBox(col, row)) continue;
-      let sum = 0;
-      let count = 0;
-      for (let rr = row - rad; rr <= row + rad; rr += 1) {
-        if (rr < 0 || rr >= height) continue;
-        sum += horizontal[rr * width + col];
-        count += 1;
-      }
-      const value = Math.round((sum / count) * 255);
-      const id = (row * width + col) * 4;
-      data[id] = value;
-      data[id + 1] = value;
-    }
   }
   const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
   texture.colorSpace = THREE.NoColorSpace;
