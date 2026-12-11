@@ -21,7 +21,7 @@ import type {
 } from '@/contracts/scene3d';
 import { createWorldSceneModule, type WorldHostContext } from '@/components/three/worldHost';
 import { Y0, addLights, buildGlobeRig, buildRoom, canvas2d, clamp } from '@/components/three/room3d';
-import { DEG, createEarthTexture, latCode, lonCode, lonLatToVec3, vec3ToLonLat, wrapLon } from '@/components/three/globeUtils';
+import { DEG, createEarthTexture, latCode, lonCode, lonLatToVec3, rasterFlatEarthPixels, vec3ToLonLat, wrapLon } from '@/components/three/globeUtils';
 import { valueNoise } from '@/components/three/terrainUtils';
 import { placeProp, type PropParams } from '@/components/three/props';
 
@@ -246,7 +246,14 @@ export function climateIndexAt(lat: number, lon: number): number {
 export const zoneAt = (lat: number, lon: number): Zone => ZONES[climateIndexAt(lat, wrapLon(lon))];
 
 // ───────────────────────── 气候底图（LUT 降采样 + 画布缓存） ─────────────────────────
-let cachedClimateBase: { canvas: HTMLCanvasElement; mask: Uint8Array; w: number; h: number; relief: boolean } | null = null;
+let cachedClimateBase: {
+  canvas: HTMLCanvasElement | null;
+  pixels: Uint8Array | null;
+  mask: Uint8Array;
+  w: number;
+  h: number;
+  relief: boolean;
+} | null = null;
 
 function buildClimateTexture(
   renderer: THREE.WebGLRenderer,
@@ -256,11 +263,16 @@ function buildClimateTexture(
   if (!cachedClimateBase || cachedClimateBase.w !== size || cachedClimateBase.relief !== relief) {
     const w = size;
     const h = size / 2;
-    const earth = createEarthTexture(renderer, { width: w, height: h, relief });
-    const [canvas, ctx] = canvas2d(w, h);
-    ctx.drawImage(earth.canvas, 0, 0);
-    const image = ctx.getImageData(0, 0, w, h);
-    const data = image.data;
+    // 软件渲染不建画布。第一次 Canvas2D 在 SwiftShader 上要一分多钟，多边形扫描线没有横条。
+    const flat = relief ? null : rasterFlatEarthPixels(w, h);
+    const [canvas, ctx] = flat ? [null, null] : canvas2d(w, h);
+    if (!flat && canvas && ctx) {
+      const earth = createEarthTexture(renderer, { width: w, height: h, relief });
+      ctx.drawImage(earth.canvas, 0, 0);
+      earth.texture.dispose();
+    }
+    const pixels = flat ? new Uint8Array(flat) : null;
+    const data = pixels ?? ctx!.getImageData(0, 0, w, h).data;
     const mask = new Uint8Array(w * h);
 
     // 气候分区属于低频区域边界，预计算 1/4 网格 LUT（256×128）即可把初始化耗时降低 16–64 倍，
@@ -304,14 +316,20 @@ function buildClimateTexture(
         data[i + 2] = Math.min(255, zoneItem.rgb[2] * k);
       }
     }
-    ctx.putImageData(image, 0, 0);
-    earth.texture.dispose();
-    cachedClimateBase = { canvas, mask, w, h, relief };
+    if (canvas && ctx) {
+      const image = ctx.getImageData(0, 0, w, h);
+      image.data.set(data);
+      ctx.putImageData(image, 0, 0);
+    }
+    cachedClimateBase = { canvas, pixels, mask, w, h, relief };
   }
 
-  const texture = new THREE.CanvasTexture(cachedClimateBase.canvas);
+  const texture = cachedClimateBase.pixels
+    ? new THREE.DataTexture(cachedClimateBase.pixels, cachedClimateBase.w, cachedClimateBase.h)
+    : new THREE.CanvasTexture(cachedClimateBase.canvas!);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
+  texture.needsUpdate = true;
   texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   return { texture, mask: cachedClimateBase.mask, w: cachedClimateBase.w, h: cachedClimateBase.h };
 }

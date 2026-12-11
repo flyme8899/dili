@@ -228,13 +228,21 @@ export function woodTexture(
   return asTexture(canvas, renderer);
 }
 
-/** 米白拉毛灰泥墙。软件渲染用纯色，径向渐变在 CPU 画布上很贵，墙色仍是米白。 */
-export function plasterTexture(renderer: THREE.WebGLRenderer, simple = false): THREE.CanvasTexture {
+/** 米白拉毛灰泥墙。软件渲染用纯色像素，不走 Canvas2D，墙色仍是米白。 */
+export function plasterTexture(renderer: THREE.WebGLRenderer, simple = false): THREE.Texture {
   if (simple) {
-    const [canvas, ctx] = canvas2d(4, 4);
-    ctx.fillStyle = '#efe6d4';
-    ctx.fillRect(0, 0, 4, 4);
-    return asTexture(canvas, renderer);
+    const data = new Uint8Array(4 * 4 * 4);
+    for (let i = 0; i < 16; i += 1) {
+      data[i * 4] = 239;
+      data[i * 4 + 1] = 230;
+      data[i * 4 + 2] = 212;
+      data[i * 4 + 3] = 255;
+    }
+    const texture = new THREE.DataTexture(data, 4, 4);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.needsUpdate = true;
+    return texture;
   }
   const [canvas, ctx] = canvas2d(512, 512);
   const rand = rng(17);
@@ -266,8 +274,28 @@ export function plasterTexture(renderer: THREE.WebGLRenderer, simple = false): T
   return asTexture(canvas, renderer);
 }
 
-/** 书页条纹 */
-export function pagesTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
+/** 书页条纹。软件渲染直接写像素，避开第一次 Canvas2D 描边的长时间初始化。 */
+export function pagesTexture(renderer: THREE.WebGLRenderer, fast = false): THREE.Texture {
+  if (fast) {
+    const w = 32;
+    const h = 64;
+    const data = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y += 1) {
+      const line = y % 2 === 0;
+      for (let x = 0; x < w; x += 1) {
+        const i = (y * w + x) * 4;
+        data[i] = line ? 214 : 239;
+        data[i + 1] = line ? 196 : 230;
+        data[i + 2] = line ? 168 : 210;
+        data[i + 3] = 255;
+      }
+    }
+    const texture = new THREE.DataTexture(data, w, h);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.needsUpdate = true;
+    return texture;
+  }
   const [canvas, ctx] = canvas2d(256, 256);
   const rand = rng(5);
   ctx.fillStyle = '#efe6d2';
@@ -279,8 +307,33 @@ export function pagesTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture
   return asTexture(canvas, renderer);
 }
 
-/** 烫金书脊 */
-export function spineTexture(renderer: THREE.WebGLRenderer, base: string): THREE.CanvasTexture {
+/** 烫金书脊。软件渲染用像素条，不在画布上逐点填。 */
+export function spineTexture(renderer: THREE.WebGLRenderer, base: string, fast = false): THREE.Texture {
+  if (fast) {
+    const n = Number.parseInt(base.slice(1), 16);
+    const r = (n >> 16) & 255;
+    const g = (n >> 8) & 255;
+    const b = n & 255;
+    const w = 32;
+    const h = 8;
+    const data = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const gold = x < 3 || x > 28;
+        const i = (y * w + x) * 4;
+        data[i] = gold ? 212 : r;
+        data[i + 1] = gold ? 168 : g;
+        data[i + 2] = gold ? 64 : b;
+        data[i + 3] = 255;
+      }
+    }
+    const texture = new THREE.DataTexture(data, w, h);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = THREE.ClampToEdgeWrapping;
+    texture.wrapT = THREE.ClampToEdgeWrapping;
+    texture.needsUpdate = true;
+    return texture;
+  }
   const [canvas, ctx] = canvas2d(512, 64);
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, 512, 64);
@@ -294,29 +347,41 @@ export function spineTexture(renderer: THREE.WebGLRenderer, base: string): THREE
   return asTexture(canvas, renderer);
 }
 
-/** 黄铜子午环刻度（1024×2048，0° 为红色数字）。软件渲染用小图，避免大画布描边。 */
-export function ringTexture(renderer: THREE.WebGLRenderer, fast = false): THREE.CanvasTexture {
+/** 黄铜子午环刻度（1024×2048，0° 为红色数字）。软件渲染用像素刻度，不描边。 */
+export function ringTexture(renderer: THREE.WebGLRenderer, fast = false): THREE.Texture {
   if (fast) {
-    const [canvas, ctx] = canvas2d(256, 512);
-    ctx.fillStyle = '#c99c4c';
-    ctx.fillRect(0, 0, 256, 512);
-    ctx.strokeStyle = 'rgba(48,28,4,.85)';
-    ctx.lineWidth = 2;
-    for (let deg = -80; deg <= 80; deg += 10) {
-      const y = 256 - (deg / 90) * 220;
-      ctx.beginPath();
-      ctx.moveTo(18, y);
-      ctx.lineTo(70, y);
-      ctx.stroke();
+    const w = 32;
+    const h = 128;
+    const data = new Uint8Array(w * h * 4);
+    for (let i = 0; i < w * h; i += 1) {
+      data[i * 4] = 201;
+      data[i * 4 + 1] = 156;
+      data[i * 4 + 2] = 76;
+      data[i * 4 + 3] = 255;
     }
-    ctx.fillStyle = '#7a1f14';
-    ctx.font = '600 22px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('0', 128, 262);
-    const texture = asTexture(canvas, renderer);
+    for (let deg = -80; deg <= 80; deg += 10) {
+      const y = Math.round(h / 2 - (deg / 90) * (h * 0.42));
+      if (y < 0 || y >= h) continue;
+      for (let x = 2; x < 10; x += 1) {
+        const i = (y * w + x) * 4;
+        data[i] = 48;
+        data[i + 1] = 28;
+        data[i + 2] = 4;
+      }
+    }
+    const mid = Math.floor(h / 2) * w;
+    for (let x = 12; x < 20; x += 1) {
+      const i = (mid + x) * 4;
+      data[i] = 122;
+      data[i + 1] = 31;
+      data[i + 2] = 20;
+    }
+    const texture = new THREE.DataTexture(data, w, h);
+    texture.colorSpace = THREE.SRGBColorSpace;
     texture.wrapS = texture.wrapT = THREE.MirroredRepeatWrapping;
     texture.repeat.set(1 / 1.2, 1 / 2.4);
     texture.offset.set(0, 0.5);
+    texture.needsUpdate = true;
     return texture;
   }
   const S = 853.3333333333334;
@@ -372,8 +437,31 @@ export function ringTexture(renderer: THREE.WebGLRenderer, fast = false): THREE.
   return texture;
 }
 
-/** 圆角矩形接触阴影 */
-export function rectShadowTexture(renderer: THREE.WebGLRenderer, n = 0.6, a = 0.5): THREE.CanvasTexture {
+/** 圆角矩形接触阴影。软件渲染直接写像素，不创建画布。 */
+export function rectShadowTexture(renderer: THREE.WebGLRenderer, n = 0.6, a = 0.5, fast = false): THREE.Texture {
+  if (fast) {
+    const size = 64;
+    const data = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const dx = Math.abs(((x + 0.5) / size) * 2 - 1);
+        const dy = Math.abs(((y + 0.5) / size) * 2 - 1);
+        const ex = Math.max(0, dx - n) / (1 - n);
+        const ey = Math.max(0, dy - n) / (1 - n);
+        const u = Math.min(1, Math.hypot(ex, ey));
+        const alpha = Math.pow(1 - u * u * (3 - 2 * u), 1.5) * a;
+        const i = (y * size + x) * 4;
+        data[i] = 22;
+        data[i + 1] = 12;
+        data[i + 2] = 4;
+        data[i + 3] = Math.round(255 * alpha);
+      }
+    }
+    const texture = new THREE.DataTexture(data, size, size);
+    texture.needsUpdate = true;
+    texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
+    return texture;
+  }
   const [canvas, ctx] = canvas2d(128, 128);
   const image = ctx.createImageData(128, 128);
   for (let y = 0; y < 128; y += 1) {
@@ -396,7 +484,23 @@ export function rectShadowTexture(renderer: THREE.WebGLRenderer, n = 0.6, a = 0.
 }
 
 /** 线性渐隐贴图 */
-export function fadeTexture(renderer: THREE.WebGLRenderer, from: number, to: number): THREE.CanvasTexture {
+export function fadeTexture(renderer: THREE.WebGLRenderer, from: number, to: number, fast = false): THREE.Texture {
+  if (fast) {
+    const h = 32;
+    const data = new Uint8Array(h * 4);
+    for (let y = 0; y < h; y += 1) {
+      const t = y / (h - 1);
+      const alpha = from * (1 - t) + to * t;
+      data[y * 4] = 24;
+      data[y * 4 + 1] = 13;
+      data[y * 4 + 2] = 4;
+      data[y * 4 + 3] = Math.round(255 * alpha);
+    }
+    const texture = new THREE.DataTexture(data, 1, h);
+    texture.needsUpdate = true;
+    texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
+    return texture;
+  }
   const [canvas, ctx] = canvas2d(4, 128);
   const gradient = ctx.createLinearGradient(0, 0, 0, 128);
   gradient.addColorStop(0, `rgba(24,13,4,${from})`);
@@ -409,7 +513,26 @@ export function fadeTexture(renderer: THREE.WebGLRenderer, from: number, to: num
 }
 
 /** 柔边圆形接触阴影 */
-export function blobTexture(renderer: THREE.WebGLRenderer): THREE.CanvasTexture {
+export function blobTexture(renderer: THREE.WebGLRenderer, fast = false): THREE.Texture {
+  if (fast) {
+    const size = 64;
+    const data = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const t = Math.min(1, Math.hypot((x + 0.5) / size - 0.5, (y + 0.5) / size - 0.5) * 2);
+        const alpha = t < 0.42 ? 0.62 + (0.36 - 0.62) * (t / 0.42) : 0.36 * (1 - (t - 0.42) / 0.58);
+        const i = (y * size + x) * 4;
+        data[i] = 20;
+        data[i + 1] = 10;
+        data[i + 2] = 2;
+        data[i + 3] = Math.round(255 * Math.max(0, alpha));
+      }
+    }
+    const texture = new THREE.DataTexture(data, size, size);
+    texture.needsUpdate = true;
+    texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
+    return texture;
+  }
   const [canvas, ctx] = canvas2d(256, 256);
   const gradient = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
   gradient.addColorStop(0, 'rgba(20,10,2,.62)');
@@ -674,7 +797,7 @@ export function buildRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, sof
   floorWood.repeat.set(3, 3);
   const plaster = plasterTexture(renderer, software);
   plaster.repeat.set(software ? 1 : 7, software ? 1 : 3);
-  const pages = pagesTexture(renderer);
+  const pages = pagesTexture(renderer, software);
   const fades: THREE.Material[] = [];
   const fadeMat = <T extends THREE.Material>(material: T): T => {
     fades.push(material);
@@ -747,7 +870,7 @@ export function buildRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, sof
     contactMats.push(material);
     return new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
   };
-  const blob = blobTexture(renderer);
+  const blob = blobTexture(renderer, software);
   const blobBig = contact(blob, 1.75, 1.75);
   blobBig.rotation.x = -Math.PI / 2;
   blobBig.position.set(0.07, Y0 + 0.002, 0.03);
@@ -756,10 +879,10 @@ export function buildRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, sof
   blobSmall.rotation.x = -Math.PI / 2;
   blobSmall.position.set(0, Y0 + 0.003, 0);
   props.add(blobSmall);
-  const deskBackFade = contact(fadeTexture(renderer, 0, 0.38), 12.2, 0.8);
+  const deskBackFade = contact(fadeTexture(renderer, 0, 0.38, software), 12.2, 0.8);
   deskBackFade.position.set(-0.6, Y0 + 0.4, ZW + 0.004);
   props.add(deskBackFade);
-  const deskFrontFade = contact(fadeTexture(renderer, 0.3, 0), 12.2, 0.6);
+  const deskFrontFade = contact(fadeTexture(renderer, 0.3, 0, software), 12.2, 0.6);
   deskFrontFade.rotation.x = -Math.PI / 2;
   deskFrontFade.position.set(-0.6, Y0 + 0.002, ZW + 0.3);
   props.add(deskFrontFade);
@@ -782,7 +905,7 @@ export function buildRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, sof
     );
     const spine = fadeMat(
       software
-        ? new THREE.MeshLambertMaterial({ map: spineTexture(renderer, color) })
+        ? new THREE.MeshLambertMaterial({ map: spineTexture(renderer, color, true) })
         : new THREE.MeshPhysicalMaterial({ map: spineTexture(renderer, color), roughness: 0.75 }),
     );
     const book = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, 0.012), [pageMat, pageMat, cover, cover, spine, pageMat]);
@@ -793,7 +916,7 @@ export function buildRoom(renderer: THREE.WebGLRenderer, scene: THREE.Scene, sof
     book.receiveShadow = true;
     books.add(book);
     if (!index) {
-      const shadow = contact(rectShadowTexture(renderer, 0.62, 0.55), w + 0.5, d + 0.5);
+      const shadow = contact(rectShadowTexture(renderer, 0.62, 0.55, software), w + 0.5, d + 0.5);
       shadow.rotation.set(-Math.PI / 2, 0, rotY);
       shadow.position.set(-3.45, Y0 + 0.002, -0.42);
       props.add(shadow);
@@ -867,7 +990,7 @@ export function buildGlobeRig(
     bevelThickness: 0.004,
     bevelSize: 0.004,
     bevelSegments: 2,
-    curveSegments: 200,
+    curveSegments: software ? 48 : 200,
   });
   ringGeo.translate(0, 0, -RT / 2);
   const ring = new THREE.Mesh(ringGeo, [ringFace, brassSide]);

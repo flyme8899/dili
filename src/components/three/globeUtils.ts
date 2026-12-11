@@ -152,6 +152,113 @@ function getLand(): ReturnType<typeof feature> {
   return landFeature;
 }
 
+const flatEarthCache = new Map<string, Uint8Array>();
+
+/**
+ * 不创建画布的等距圆柱底图。软件渲染上第一次 Canvas2D 会卡约一分半，
+ * 五带冷启动改走这条扫描线填充，大陆仍是 land-110m 的多边形，不是横条。
+ */
+export function rasterFlatEarthPixels(width: number, height: number): Uint8Array {
+  const key = `${width}x${height}`;
+  const hit = flatEarthCache.get(key);
+  if (hit) return hit;
+  const scale = width / (2 * Math.PI);
+  const project = (lon: number, lat: number): [number, number] => [
+    lon * DEG * scale + width / 2,
+    height / 2 - lat * DEG * scale,
+  ];
+  const land = getLand() as { features?: Array<{ geometry?: { type?: string; coordinates?: unknown } }> };
+  const buckets: number[][] = Array.from({ length: height }, () => []);
+  const addEdge = (x0: number, y0: number, x1: number, y1: number): void => {
+    if (y0 === y1) return;
+    // 跨日界线的弦会把整行涂成陆地。环在 ±180 已被切开，这条弦丢掉。
+    if (Math.abs(x1 - x0) > width * 0.5) return;
+    const yStart = Math.ceil(Math.min(y0, y1));
+    const yStop = Math.min(height - 1, Math.floor(Math.max(y0, y1) - 1e-6));
+    if (yStop < yStart) return;
+    const wind = y1 > y0 ? 1 : -1;
+    const dx = (x1 - x0) / (y1 - y0);
+    let y = Math.max(0, yStart);
+    let x = x0 + (y - y0) * dx;
+    for (; y <= yStop; y += 1, x += dx) {
+      buckets[y].push(x, wind);
+    }
+  };
+  for (const item of land.features ?? []) {
+    const geometry = item.geometry;
+    if (!geometry?.coordinates || !geometry.type) continue;
+    const polys = (geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates) as number[][][][];
+    for (const poly of polys) {
+      for (const ring of poly) {
+        for (let i = 0; i < ring.length - 1; i += 1) {
+          const a = project(ring[i][0], ring[i][1]);
+          const b = project(ring[i + 1][0], ring[i + 1][1]);
+          addEdge(a[0], a[1], b[0], b[1]);
+        }
+      }
+    }
+  }
+  const mask = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const bucket = buckets[y];
+    if (bucket.length < 4) continue;
+    const count = bucket.length / 2;
+    const order = Array.from({ length: count }, (_, index) => index);
+    order.sort((i, j) => bucket[i * 2] - bucket[j * 2]);
+    let wind = 0;
+    let cursor = 0;
+    for (const index of order) {
+      const x = bucket[index * 2];
+      const next = Math.max(0, Math.min(width, Math.round(x)));
+      if (wind !== 0 && next > cursor) mask.fill(1, y * width + cursor, y * width + next);
+      wind += bucket[index * 2 + 1];
+      cursor = next;
+    }
+  }
+  const ocean: Array<[number, number, number, number]> = [
+    [0, 0x12, 0x36, 0x5a],
+    [0.18, 0x14, 0x45, 0x6f],
+    [0.5, 0x1a, 0x5c, 0x8c],
+    [0.82, 0x14, 0x45, 0x6f],
+    [1, 0x12, 0x36, 0x5a],
+  ];
+  const biome: Array<[number, number, number, number]> = [
+    [0, 0xf4, 0xf7, 0xfa],
+    [0.12, 0xb9, 0xc7, 0xb4],
+    [0.27, 0x5f, 0x85, 0x57],
+    [0.39, 0xc2, 0xb0, 0x6e],
+    [0.5, 0x4f, 0x8a, 0x4b],
+    [0.62, 0x6f, 0x8f, 0x4c],
+    [0.76, 0x7f, 0x9a, 0x78],
+    [0.92, 0xf2, 0xf6, 0xf9],
+    [1, 0xff, 0xff, 0xff],
+  ];
+  const sample = (stops: Array<[number, number, number, number]>, t: number): [number, number, number] => {
+    let i = 0;
+    while (i < stops.length - 2 && t > stops[i + 1][0]) i += 1;
+    const a = stops[i];
+    const b = stops[i + 1];
+    const u = a[0] === b[0] ? 0 : (t - a[0]) / (b[0] - a[0]);
+    return [a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, a[3] + (b[3] - a[3]) * u];
+  };
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    const t = (y + 0.5) / height;
+    const sea = sample(ocean, t);
+    const ground = sample(biome, t);
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      const color = mask[y * width + x] ? ground : sea;
+      data[i] = color[0];
+      data[i + 1] = color[1];
+      data[i + 2] = color[2];
+      data[i + 3] = 255;
+    }
+  }
+  flatEarthCache.set(key, data);
+  return data;
+}
+
 /** 256×256 随机表，供双线性值噪声使用（比逐像素哈希快一个数量级） */
 const NOISE_SIZE = 256;
 const noiseTable = (() => {
@@ -180,6 +287,18 @@ function valueNoise(x: number, y: number): number {
   const c = noiseTable[y1 + x0];
   const d = noiseTable[y1 + x1];
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+
+/** 经度方向闭合的海面噪声。x = 0 与 x = width 取同一值，日界线两侧不再差一截。 */
+function periodicSeaNoise(x: number, y: number, width: number, height: number): number {
+  const period = 90;
+  const nx = (x / width) * period;
+  const ny = (y / height) * 45;
+  const xw = nx - Math.floor(nx / period) * period;
+  const blend = xw / period;
+  const n0 = valueNoise(xw * 0.6, ny * 0.6);
+  const n1 = valueNoise((xw - period) * 0.6, ny * 0.6);
+  return n0 * (1 - blend) + n1 * blend;
 }
 
 export interface EarthTextureResult {
@@ -212,24 +331,27 @@ function earthBaseCanvas(width: number, height: number, relief = true): HTMLCanv
   ctx.fillStyle = ocean;
   ctx.fillRect(0, 0, width, height);
 
-  // 2) 大陆架：沿海岸线由宽到窄叠三层浅蓝
-  ctx.save();
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  path(land as never);
-  for (const [lineWidth, alpha] of [
-    [width * 0.012, 0.1],
-    [width * 0.007, 0.14],
-    [width * 0.003, 0.2],
-  ]) {
-    ctx.lineWidth = lineWidth;
-    ctx.strokeStyle = `rgba(96,168,206,${alpha})`;
-    ctx.stroke();
+  // 2) 大陆架。软件渲染的五带底图不描这三刀宽线：SwiftShader 上整幅陆地描边是分钟级，
+  // 而且日界线裁切会被描成一条竖缝。大陆轮廓仍用下面这一次矢量填充。
+  if (relief) {
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    path(land as never);
+    for (const [lineWidth, alpha] of [
+      [width * 0.012, 0.1],
+      [width * 0.007, 0.14],
+      [width * 0.003, 0.2],
+    ]) {
+      ctx.lineWidth = lineWidth;
+      ctx.strokeStyle = `rgba(96,168,206,${alpha})`;
+      ctx.stroke();
+    }
+    ctx.restore();
   }
-  ctx.restore();
 
-  // 3) 陆地：裁剪后按纬度铺生物群系渐变
+  // 3) 陆地：裁剪后按纬度铺生物群系渐变。一次填充，不改成逐行扫描。
   ctx.save();
   ctx.beginPath();
   path(land as never);
@@ -260,13 +382,6 @@ function earthBaseCanvas(width: number, height: number, relief = true): HTMLCanv
   // 4) 柔和山脉地形着色 + 沙漠/森林斑块（逐像素，值噪声）。软件渲染可跳过，气候色带另算。
   if (!relief) {
     ctx.restore();
-    ctx.save();
-    ctx.beginPath();
-    path(land as never);
-    ctx.lineWidth = Math.max(1, width / 2048);
-    ctx.strokeStyle = 'rgba(18,42,66,.28)';
-    ctx.stroke();
-    ctx.restore();
     earthBaseBySize.set(key, canvas);
     return canvas;
   }
@@ -287,7 +402,7 @@ function earthBaseCanvas(width: number, height: number, relief = true): HTMLCanv
       const nx = x * invW * 90;
       const ny = y * invH * 45;
       if (isSea) {
-        const n = valueNoise(nx * 0.6, ny * 0.6) - 0.5;
+        const n = periodicSeaNoise(x, y, width, height) - 0.5;
         data[i] = r + n * 6;
         data[i + 1] = g + n * 8;
         data[i + 2] = b + n * 10;
@@ -341,29 +456,43 @@ export function createEarthTexture(
   const base = earthBaseCanvas(width, height, relief);
   const [canvas, ctx] = canvas2d(width, height);
   ctx.drawImage(base, 0, 0, width, height);
-  // 中央太平洋对着的是经度 ±180。两侧同属太平洋板块，几何本来就接上。
-  // 可见的淡竖缝在贴图里，离边缘大约 2°（陆地环在 178° 附近被切开）。
-  // 用带外的颜色盖掉这 3°，不要只混最外面 6 个像素。
-  const image = ctx.getImageData(0, 0, width, height);
-  const pixels = image.data;
-  const band = Math.max(4, Math.round((width * 8) / 360));
-  for (let y = 0; y < height; y += 1) {
-    const row = y * width * 4;
-    const innerL = row + band * 4;
-    const innerR = row + (width - 1 - band) * 4;
-    for (let k = 0; k < band; k += 1) {
-      const t = band <= 1 ? 0 : k / band;
-      const iL = row + k * 4;
-      const iR = row + (width - 1 - k) * 4;
-      for (let c = 0; c < 3; c += 1) {
-        const left = pixels[innerL + c];
-        const right = pixels[innerR + c];
-        pixels[iL + c] = left * (1 - t) + right * t;
-        pixels[iR + c] = right * (1 - t) + left * t;
+  // 中央太平洋对着经度 ±180。大陆架描边会沿日界线裁切留下一条浅竖线。
+  // 只在中纬开阔海面，用带内的海色按同一套闭合噪声重写这条约 3°，左右缘因此同色。
+  // 不改陆地面，也不在整圈上做宽色带，球面左缘不会多出一条暗带。
+  if (relief) {
+    const image = ctx.getImageData(0, 0, width, height);
+    const pixels = image.data;
+    const bleed = Math.max(2, Math.round((width * 3.2) / 360));
+    const isLand = (r: number, g: number, b: number): boolean =>
+      (g > b + 8 && r > 60 && b < 210) || (r > 210 && g > 210 && b > 210);
+    for (let y = 0; y < height; y += 1) {
+      const lat = 90 - ((y + 0.5) / height) * 180;
+      if (Math.abs(lat) > 55) continue;
+      const row = y * width * 4;
+      const leftRef = row + bleed * 4;
+      const rightRef = row + (width - 1 - bleed) * 4;
+      const leftSea = !isLand(pixels[leftRef], pixels[leftRef + 1], pixels[leftRef + 2]);
+      const rightSea = !isLand(pixels[rightRef], pixels[rightRef + 1], pixels[rightRef + 2]);
+      if (!leftSea || !rightSea) continue;
+      const nLeft = periodicSeaNoise(bleed, y, width, height);
+      const nRight = periodicSeaNoise(width - 1 - bleed, y, width, height);
+      for (let k = 0; k < bleed; k += 1) {
+        const pairs = [
+          [k, leftRef, nLeft],
+          [width - 1 - k, rightRef, nRight],
+        ] as const;
+        for (const [x, ref, nRef] of pairs) {
+          const i = row + x * 4;
+          if (isLand(pixels[i], pixels[i + 1], pixels[i + 2])) continue;
+          const dn = periodicSeaNoise(x, y, width, height) - nRef;
+          pixels[i] = pixels[ref] + dn * 6;
+          pixels[i + 1] = pixels[ref + 1] + dn * 8;
+          pixels[i + 2] = pixels[ref + 2] + dn * 10;
+        }
       }
     }
+    ctx.putImageData(image, 0, 0);
   }
-  ctx.putImageData(image, 0, 0);
   const texture = asTexture(canvas, renderer);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;
@@ -399,24 +528,22 @@ function landMaskData(): Uint8Array {
   const rgba = ctx.getImageData(0, 0, LAND_MASK_W, LAND_MASK_H).data;
   const data = new Uint8Array(LAND_MASK_W * LAND_MASK_H);
   for (let i = 0; i < data.length; i += 1) data[i] = rgba[i * 4] > 127 ? 255 : 0;
-  // 只削台阶凸角。左右或上下都连着陆地的桥不削，琼州海峡和辽东不会被切断。
-  for (let pass = 0; pass < 5; pass += 1) {
-    const cut: number[] = [];
+  // 只补凹角，不把陆地擦成海。朝鲜半岛和窄海峡都留在这张全球掩码里。
+  for (let pass = 0; pass < 2; pass += 1) {
+    const add: number[] = [];
     for (let y = 1; y < LAND_MASK_H - 1; y += 1) {
       for (let x = 1; x < LAND_MASK_W - 1; x += 1) {
         const id = y * LAND_MASK_W + x;
-        if (data[id] < 128) continue;
-        const left = data[id - 1] >= 128;
-        const right = data[id + 1] >= 128;
-        const up = data[id - LAND_MASK_W] >= 128;
-        const down = data[id + LAND_MASK_W] >= 128;
-        const neighbors = (left ? 1 : 0) + (right ? 1 : 0) + (up ? 1 : 0) + (down ? 1 : 0);
-        if (neighbors >= 3) continue;
-        if (neighbors === 2 && ((left && right) || (up && down))) continue;
-        cut.push(id);
+        if (data[id] >= 128) continue;
+        let landNeighbors = 0;
+        if (data[id - 1] >= 128) landNeighbors += 1;
+        if (data[id + 1] >= 128) landNeighbors += 1;
+        if (data[id - LAND_MASK_W] >= 128) landNeighbors += 1;
+        if (data[id + LAND_MASK_W] >= 128) landNeighbors += 1;
+        if (landNeighbors >= 3) add.push(id);
       }
     }
-    for (const id of cut) data[id] = 0;
+    for (const id of add) data[id] = 255;
   }
   landMaskCache = data;
   return data;

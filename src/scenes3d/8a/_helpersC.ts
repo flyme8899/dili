@@ -360,7 +360,7 @@ function chinaCoastTexture(): THREE.DataTexture {
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 2.5;
     ctx.lineJoin = 'round';
-    trace(ctx, chaikinRing(CHINA_MAIN, 1));
+    trace(ctx, chaikinRing(CHINA_MAIN, 3));
     for (const island of CHINA_ISLANDS) trace(ctx, chaikinRing(island, 1));
     for (const parts of Object.values(PROVINCE_PARTS)) {
       for (const part of parts) trace(ctx, part.outer);
@@ -416,18 +416,54 @@ function chinaCoastTexture(): THREE.DataTexture {
       if (!outside[id] && seaAt(col, row)) data[id * 4] = 255;
     }
   }
-  // 只削台阶凸角，直桥保留。不改丢弃条件，也不把陆地染成浅海。
-  for (let pass = 0; pass < 6; pass += 1) {
-    const cut: number[] = [];
+  // 只填凹角。写中国通道，不擦全球陆地，朝鲜半岛轮廓保持填充结果。
+  for (let pass = 0; pass < 2; pass += 1) {
+    const add: number[] = [];
     for (let row = 1; row < height - 1; row += 1) {
       for (let col = 1; col < width - 1; col += 1) {
         const id = row * width + col;
-        const here = data[id * 4] >= 128 || data[id * 4 + 1] >= 128;
-        if (!here) continue;
+        if (data[id * 4] >= 16 || data[id * 4 + 1] >= 16) continue;
+        let landNeighbors = 0;
+        for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const neighbor = ((row + dr) * width + (col + dc)) * 4;
+          if (data[neighbor] >= 128 || data[neighbor + 1] >= 128) landNeighbors += 1;
+        }
+        if (landNeighbors >= 3) add.push(id);
+      }
+    }
+    for (const id of add) data[id * 4] = 255;
+  }
+  // 凸角只磨山东和渤海。辽东颈、琼州海峡、朝鲜半岛都不在这个范围里。
+  const lonOf = (col: number): number => CN.lon0 + (col / width) * (CN.lon1 - CN.lon0);
+  const latOf = (row: number): number => CN.lat1 - ((height - 1 - row) / height) * (CN.lat1 - CN.lat0);
+  const inSmoothBox = (col: number, row: number): boolean => {
+    const lon = lonOf(col);
+    const lat = latOf(row);
+    if (lon >= 123.6 || lat < 34.6) return false;
+    if (lon >= 121.15 && lat >= 38.15) return false;
+    const shandong = lon >= 119 && lon <= 122.95 && lat >= 34.9 && lat <= 38.05;
+    const bohai = lon >= 117.3 && lon <= 120.85 && lat >= 37.55 && lat <= 41.15;
+    return shandong || bohai;
+  };
+  const colAt = (lon: number): number => Math.round(((lon - CN.lon0) / (CN.lon1 - CN.lon0)) * width);
+  const rowAt = (lat: number): number => Math.round(height - 1 - ((CN.lat1 - lat) / (CN.lat1 - CN.lat0)) * height);
+  const col0 = Math.max(1, colAt(117.3));
+  const col1 = Math.min(width - 2, colAt(122.95));
+  const rowSouth = Math.max(1, rowAt(34.9));
+  const rowNorth = Math.min(height - 2, rowAt(41.15));
+  const rowLo = Math.min(rowSouth, rowNorth);
+  const rowHi = Math.max(rowSouth, rowNorth);
+  for (let pass = 0; pass < 7; pass += 1) {
+    const cut: number[] = [];
+    for (let row = rowLo; row <= rowHi; row += 1) {
+      for (let col = col0; col <= col1; col += 1) {
+        if (!inSmoothBox(col, row)) continue;
+        const id = row * width + col;
         const landAt = (dc: number, dr: number): boolean => {
           const neighbor = ((row + dr) * width + (col + dc)) * 4;
           return data[neighbor] >= 128 || data[neighbor + 1] >= 128;
         };
+        if (!landAt(0, 0)) continue;
         const left = landAt(-1, 0);
         const right = landAt(1, 0);
         const up = landAt(0, -1);
