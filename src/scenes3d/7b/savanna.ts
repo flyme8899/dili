@@ -243,16 +243,16 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
     trunk.position.set(px, 0.39, pz);
     field.add(trunk);
     // 外廓高度仍约 0.5，和分层球冠一样厚，顶面改平，不再是圆球也不再是薄圆盘
-    const crown = new THREE.Mesh(flatCrown(0.72, 0.5), leafMat);
+    const crown = new THREE.Mesh(flatCrown(0.6, 0.46), leafMat);
     crown.position.set(px, 0.68, pz);
     field.add(crown);
     const cap = new THREE.Mesh(flatCrown(0.46, 0.42), leafDark);
     cap.position.set(px, 0.74, pz);
     field.add(cap);
   };
-  acacia(-1.6, -2.1);
-  acacia(0.7, -2.4);
-  acacia(2.7, -1.8);
+  acacia(-2.95, -3.1);
+  acacia(1.25, -3.15);
+  acacia(2.8, -2.95);
 
   const herd = new THREE.Group();
   field.add(herd);
@@ -600,11 +600,11 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<SavannaSta
         if (play) playPhase += dt;
         const baseT = MIGRATION_MONTH_T[month - 1] ?? 0.5;
         migrateT = play ? (playPhase * 0.08) % 1 : baseT;
-        // 台面 x 大约 ±4。动物身长约 1.5，中心收在 ±2.2 里，转身也不会走出草地或被画面裁掉。
-        // 斑马在前排，角马和长颈鹿在后排，腿和脖子不会挡到斑马的头或臀。树在 z<-1.5。
-        const slotX = [2.15, -1.05, -0.15, 0.75, 1.45, -1.85];
-        const slotZ = [1.45, 2.2, 0.4, 2.25, 0.35, 0.5];
-        const shift = Math.max(-0.25, Math.min(0.25, (migrateT - 0.85) * 0.9));
+        // 前排斑马和大象靠近镜头，后排角马、长颈鹿在画面更高处，屏幕上互不重叠。
+        // 树在台面后缘。月份只让整队平移最多 0.12，间距保持不变。
+        const slotX = [2.15, -1.55, 1.4, 0.4, -0.45, -2.2];
+        const slotZ = [2.05, 2.55, -1.9, 2.6, -1.95, -1.7];
+        const shift = Math.max(-0.12, Math.min(0.12, (migrateT - 0.85) * 0.5));
         herd.children.forEach((animal, i) => {
           animal.position.set((slotX[i] ?? 0) + shift, 0.1, slotZ[i] ?? 1.2);
           animal.rotation.y = migrateT > 0.5 ? Math.PI : 0;
