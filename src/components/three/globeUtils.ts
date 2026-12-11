@@ -456,28 +456,44 @@ export function createEarthTexture(
   const base = earthBaseCanvas(width, height, relief);
   const [canvas, ctx] = canvas2d(width, height);
   ctx.drawImage(base, 0, 0, width, height);
-  // 日界线两侧改成同一条渐变，卷成球以后太平洋中央不再有竖缝。高纬和陆地也封上。
-  const sealed = ctx.getImageData(0, 0, width, height);
-  const pixels = sealed.data;
-  const margin = Math.max(8, Math.round((width * 8) / 360));
-  const refAt = Math.min(width / 2 - 1, margin + Math.max(4, Math.round((width * 2) / 360)));
-  for (let y = 0; y < height; y += 1) {
-    const row = y * width * 4;
-    const refL = row + refAt * 4;
-    const refR = row + (width - 1 - refAt) * 4;
-    const edge = [0, 1, 2].map((channel) => (pixels[refL + channel] + pixels[refR + channel]) * 0.5);
-    for (let k = 0; k < margin; k += 1) {
-      const t = k / margin;
-      const fade = t * t * (3 - 2 * t);
-      const iL = row + k * 4;
-      const iR = row + (width - 1 - k) * 4;
-      for (let channel = 0; channel < 3; channel += 1) {
-        pixels[iL + channel] = edge[channel] * (1 - fade) + pixels[refL + channel] * fade;
-        pixels[iR + channel] = edge[channel] * (1 - fade) + pixels[refR + channel] * fade;
+  // 竖缝来自地球贴图，不是板块网格。d3 把陆地在 ±180° 切开后再描大陆架，
+  // 这条线落在贴图左右缘（约 2° 宽）。球面 UV 在这里 wrap，平面图的左右缘也是这两列。
+  // 只重写「整段都是海」的行，并且左右写成同一个海色。碰到陆地的行原样保留。
+  if (relief) {
+    const image = ctx.getImageData(0, 0, width, height);
+    const pixels = image.data;
+    const band = Math.max(4, Math.round((width * 3) / 360));
+    const ref = Math.max(band + 2, Math.round((width * 8) / 360));
+    const isLand = (i: number): boolean => {
+      const r = pixels[i];
+      const g = pixels[i + 1];
+      const b = pixels[i + 2];
+      return (g > b + 8 && r > 60 && b < 210) || (r > 200 && g > 200 && b > 200);
+    };
+    for (let y = 0; y < height; y += 1) {
+      const row = y * width * 4;
+      let seaRow = true;
+      for (let k = 0; k <= ref; k += 1) {
+        if (isLand(row + k * 4) || isLand(row + (width - 1 - k) * 4)) {
+          seaRow = false;
+          break;
+        }
+      }
+      if (!seaRow) continue;
+      const refL = row + ref * 4;
+      const refR = row + (width - 1 - ref) * 4;
+      for (let k = 0; k < band; k += 1) {
+        const iL = row + k * 4;
+        const iR = row + (width - 1 - k) * 4;
+        for (let channel = 0; channel < 3; channel += 1) {
+          const value = (pixels[refL + channel] + pixels[refR + channel]) * 0.5;
+          pixels[iL + channel] = value;
+          pixels[iR + channel] = value;
+        }
       }
     }
+    ctx.putImageData(image, 0, 0);
   }
-  ctx.putImageData(sealed, 0, 0);
   const texture = asTexture(canvas, renderer);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;
