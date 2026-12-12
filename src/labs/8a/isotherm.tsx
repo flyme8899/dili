@@ -348,10 +348,10 @@ export default function IsothermLab() {
                 </g>
               ))}
               <g className="cb-probe" transform={`translate(${p.x(extra.probeLon)},${p.y(extra.probeLat)})`}>
-                <line x1={0} y1={0} x2={0} y2={-26} stroke="#2f261e" strokeWidth={2.2} />
+                <line x1={0} y1={0} x2={18} y2={-22} stroke="#2f261e" strokeWidth={2.2} />
                 <circle cx={0} cy={0} r={6.5} fill={probeTemp < 0 ? '#3a7bd5' : '#c0392b'} stroke="#fffdf6" strokeWidth={2} />
-                <rect x={-16} y={-44} width={32} height={18} rx={4} fill="#fffdf6" stroke="#2f261e" strokeWidth={1} />
-                <text x={0} y={-31} textAnchor="middle" fontSize="11" fontFamily="var(--sans)" fill={probeTemp < 0 ? '#3a7bd5' : '#c0392b'}>
+                <rect x={10} y={-40} width={46} height={18} rx={4} fill="#fffdf6" stroke="#2f261e" strokeWidth={1} />
+                <text x={33} y={-27} textAnchor="middle" fontSize="11" fontFamily="var(--sans)" fill={probeTemp < 0 ? '#3a7bd5' : '#c0392b'}>
                   {probeTemp.toFixed(1)}℃
                 </text>
               </g>

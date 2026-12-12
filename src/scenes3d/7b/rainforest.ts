@@ -54,8 +54,17 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
   globe.earth.add(brGlow);
 
   const lights = addWorldLights(scene, '#a8c8e0');
-  lights.key.intensity = 0.55;
-  scene.add(new THREE.AmbientLight('#203040', 0.32));
+  const canopyAmbient = new THREE.AmbientLight('#203040', 0.32);
+  scene.add(canopyAmbient);
+  if (host.software) {
+    lights.key.intensity = 1.85;
+    lights.hemi.intensity = 1.15;
+    lights.fill.intensity = 0.75;
+    canopyAmbient.color.set('#f4efe4');
+    canopyAmbient.intensity = 0.72;
+  } else {
+    lights.key.intensity = 0.55;
+  }
   const terrain = buildRegionTerrain(BRAZIL_BOX, brazilHeight, 'brazil');
   brazilRoot.add(terrain.root);
 
@@ -105,29 +114,47 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
 
   const canopy = new THREE.Group();
   canopyRoot.add(canopy);
-  const sliceWall = new THREE.Mesh(
-    new THREE.BoxGeometry(0.08, 5.5, 6),
-    new THREE.MeshStandardMaterial({ color: '#1a3020', roughness: 0.9 }),
-  );
-  sliceWall.position.set(-2.5, 2.75, 0);
-  canopy.add(sliceWall);
-
   const layers = [
-    { name: '乔木层', y: 4.2, color: '#1a4828', h: 0.8 },
-    { name: '树冠层', y: 3.2, color: '#2a6838', h: 0.6 },
-    { name: '灌木层', y: 1.8, color: '#3a7848', h: 0.5 },
-    { name: '地表', y: 0.5, color: '#4a5838', h: 0.3 },
+    { name: '乔木层', y: 4.2, color: '#1a4828', h: 0.55 },
+    { name: '树冠层', y: 3.2, color: '#2a6838', h: 0.45 },
+    { name: '灌木层', y: 1.6, color: '#3a7848', h: 0.4 },
+    { name: '地表', y: 0.35, color: '#4a5838', h: 0.28 },
   ];
   const layerMeshes: THREE.Mesh[] = [];
   for (const L of layers) {
-    const slab = new THREE.Mesh(
-      new THREE.BoxGeometry(5, L.h, 5.5),
-      new THREE.MeshStandardMaterial({ color: L.color, transparent: true, opacity: 0.88 }),
+    // 分层画在剖面上，不再用几块横板把林子盖住
+    const band = new THREE.Mesh(
+      new THREE.BoxGeometry(0.04, 0.04, 0.04),
+      new THREE.MeshStandardMaterial({ color: L.color, roughness: 0.8 }),
     );
-    slab.position.set(0.5, L.y, 0);
-    slab.userData.layerName = L.name;
-    canopy.add(slab);
-    layerMeshes.push(slab);
+    band.position.set(-2.2, L.y, 0);
+    band.visible = false;
+    band.userData.layerName = L.name;
+    canopy.add(band);
+    layerMeshes.push(band);
+  }
+  const trunkGeo = new THREE.CylinderGeometry(0.045, 0.07, 1, 6);
+  const crownGeo = new THREE.ConeGeometry(0.55, 0.7, 8);
+  const trunkMat = new THREE.MeshStandardMaterial({ color: '#6a4632', roughness: 0.9 });
+  const crownMat = new THREE.MeshStandardMaterial({ color: '#1c6a34', roughness: 0.82 });
+  const crownDeep = new THREE.MeshStandardMaterial({ color: '#145428', roughness: 0.84 });
+  for (let i = 0; i < 16; i += 1) {
+    const col = i % 4;
+    const row = Math.floor(i / 4);
+    const height = 1.5 + (i % 5) * 0.5;
+    const tree = new THREE.Group();
+    const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+    trunk.scale.y = height;
+    trunk.position.y = height / 2;
+    const lower = new THREE.Mesh(crownGeo, crownDeep);
+    lower.position.y = height * 0.72;
+    lower.scale.set(1.15, 0.85, 1.15);
+    const upper = new THREE.Mesh(crownGeo, crownMat);
+    upper.position.y = height * 0.95;
+    upper.scale.set(0.75, 0.7, 0.75);
+    tree.add(trunk, lower, upper);
+    tree.position.set(-0.6 + col * 1.15, 0.08, -1.6 + row * 1.15);
+    canopy.add(tree);
   }
 
   const beamGeo = new THREE.CylinderGeometry(0.15, 0.4, 4.5, 8, 1, true);
@@ -149,6 +176,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
     new THREE.MeshStandardMaterial({ color: '#2a2818' }),
   );
   floor.position.y = 0.05;
+  if (host.software) (floor.material as THREE.MeshStandardMaterial).color.set('#5d7348');
   canopy.add(floor);
 
   let themeDark = isDarkTheme();
@@ -165,7 +193,9 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
   const definition: ThemedWorld3DDefinition<RainforestState> = {
     scene,
     exposure: 0.9,
-    style: { bgTop: '#081018', bgBottom: '#142030' },
+    style: host.software
+      ? { bgTop: '#6e94aa', bgBottom: '#d7e3d6' }
+      : { bgTop: '#081018', bgBottom: '#142030' },
     theme: { dark: { bgTop: '#040810', bgBottom: '#0c1820', exposure: 0.68 } },
     cam: { ...DEFAULT_CAM, dist: [3, 45] as const, far: 100 },
 
@@ -176,7 +206,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<RainforestS
     pose(state, viewKey) {
       const mode = resolveMode(state, viewKey);
       if (mode === 'canopy') {
-        return { target: new THREE.Vector3(7.5, 2.2, -0.5), az: 15, el: 25, dist: 9 };
+        return { target: new THREE.Vector3(7.5, 2.4, 0), az: 20, el: 24, dist: 13 };
       }
       if (mode === 'brazil') {
         return poseAtRegion(BRAZIL_BOX, -58, -12, terrain.sampleY, { az: -25, el: 44, dist: 22 });

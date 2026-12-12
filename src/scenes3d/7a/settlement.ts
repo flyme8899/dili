@@ -157,7 +157,13 @@ const HERITAGE: Record<string, { zh: string; note: string; build: () => THREE.Gr
         [-0.56, 0.1, 1], [0.56, 0.1, -1], [-0.34, 0.4, 0], [0.34, 0.4, 0],
       ];
       for (const [x, z, rot] of houses) {
-        const house = folkHouse('#f6f3ea', '#3f4a52', 0.3, 0.2, 0.17);
+        const house = folkHouse('#f7f4ee', '#2c3338', 0.34, 0.22, 0.2);
+        // 徽派马头墙：高出屋面的阶梯山墙
+        const wallMat = std('#f7f4ee');
+        house.add(box(0.04, 0.16, 0.24, wallMat, -0.16, 0.18, 0));
+        house.add(box(0.04, 0.12, 0.16, wallMat, -0.16, 0.28, 0));
+        house.add(box(0.04, 0.16, 0.24, wallMat, 0.16, 0.18, 0));
+        house.add(box(0.04, 0.12, 0.16, wallMat, 0.16, 0.28, 0));
         house.position.set(x, 0.04, z);
         house.rotation.y = rot * (Math.PI / 2);
         g.add(house);
@@ -645,7 +651,7 @@ const factory = (host: WorldHostContext): World3DDefinition<SettlementState> => 
   const tabletKeys = Object.keys(HERITAGE);
   tabletKeys.forEach((key, index) => {
     const tablet = new THREE.Mesh(
-      new THREE.BoxGeometry(0.36, 0.3, 0.08),
+      new THREE.BoxGeometry(0.22, 0.12, 0.04),
       std(['#b23a38', '#c9771a', '#2b67a3', '#3d7a4f'][index % 4], { roughness: 0.6 }),
     );
     tablet.position.set(HERITAGE_POS.x - 0.9 + index * 0.6, heritageRoot.position.y + 0.2, HERITAGE_POS.z + 1.15);
@@ -693,7 +699,7 @@ const factory = (host: WorldHostContext): World3DDefinition<SettlementState> => 
     const item = HERITAGE[key];
     if (!item) return;
     const model = item.build();
-    model.scale.setScalar(1.05);
+    model.scale.setScalar(1.85);
     heritageRoot.add(model);
   };
 

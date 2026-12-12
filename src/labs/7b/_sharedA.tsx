@@ -267,11 +267,14 @@ export function invertLonLat(
 
 export function elevColor(m: number, dark: boolean): string {
   if (m < 0) return dark ? '#2a3d52' : SEA;
-  if (m < 200) return dark ? '#5a6b48' : '#dbe8c8';
-  if (m < 800) return dark ? '#6d7a4a' : '#b8c98a';
-  if (m < 2000) return dark ? '#8a7350' : '#d4b78a';
-  if (m < 3500) return dark ? '#9a6848' : '#c98a62';
-  return dark ? '#b08070' : '#a86b52';
+  if (m < 80) return dark ? '#4f6244' : '#e4f0d4';
+  if (m < 300) return dark ? '#5a6b48' : '#c9dda8';
+  if (m < 700) return dark ? '#6a7848' : '#b7cc86';
+  if (m < 1200) return dark ? '#7d7344' : '#d2c07a';
+  if (m < 2000) return dark ? '#8a7350' : '#c99a68';
+  if (m < 3200) return dark ? '#9a6848' : '#b86b52';
+  if (m < 4500) return dark ? '#a88880' : '#c4a090';
+  return dark ? '#d0ccc8' : '#f4f1ec';
 }
 
 export function terrainRaster(
@@ -319,7 +322,7 @@ export function useTerrainBg(
   sample: (lon: number, lat: number) => number,
 ): string {
   const dark = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark';
-  return useMemo(() => terrainRaster(lon0, lon1, lat0, lat1, 96, 64, sample, dark), [dark, ...deps]);
+  return useMemo(() => terrainRaster(lon0, lon1, lat0, lat1, 240, 150, sample, dark), [dark, ...deps]);
 }
 
 export function clipPathId(slug: string): string {

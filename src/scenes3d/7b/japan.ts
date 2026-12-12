@@ -63,10 +63,42 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<JapanState>
   // 富士山锥
   const fuji = new THREE.Mesh(
     new THREE.ConeGeometry(0.35, 1.4, 16),
-    new THREE.MeshStandardMaterial({ color: '#8a9aaa', roughness: 0.85, emissive: '#4a3038', emissiveIntensity: 0.08 }),
+    new THREE.MeshStandardMaterial({ color: '#c4beb4', roughness: 0.9 }),
   );
   const fujiPos = lonLatToXZ(JAPAN_REG, 138.7, 35.36);
-  fuji.position.set(fujiPos.x, terrain.sampleY(138.7, 35.36) + 0.7, fujiPos.z);
+  const tokyo = lonLatToXZ(JAPAN_REG, 139.7, 35.7);
+  const tpos = terrain.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+  let fujiX = tokyo.x;
+  let fujiZ = tokyo.z;
+  let fujiY = terrain.sampleY(138.7, 35.36);
+  let fujiLon = 138.73;
+  let fujiLat = 35.36;
+  let bestY = -1e9;
+  for (let i = 0; i < tpos.count; i += 1) {
+    const x = tpos.getX(i);
+    const y = tpos.getY(i);
+    const z = tpos.getZ(i);
+    const { lon, lat } = xzToLonLat(JAPAN_REG, x, z);
+    if (lon < 138.35 || lon > 139.05 || lat < 35.1 || lat > 35.6) continue;
+    if (y > bestY) {
+      bestY = y;
+      fujiX = x;
+      fujiZ = z;
+      fujiY = y;
+      fujiLon = lon;
+      fujiLat = lat;
+    }
+  }
+  fuji.position.set(fujiX, Math.max(fujiY, 0.12) + 0.02, fujiZ);
+  fuji.scale.set(2.1, 2.4, 2.1);
+  fuji.userData.fujiLon = fujiLon;
+  fuji.userData.fujiLat = fujiLat;
+  const fujiSnow = new THREE.Mesh(
+    new THREE.ConeGeometry(0.24, 0.62, 14),
+    new THREE.MeshBasicMaterial({ color: '#ffffff' }),
+  );
+  fujiSnow.position.y = 0.48;
+  fuji.add(fujiSnow);
   scene.add(fuji);
 
   // 俯冲板块剖面（东海岸下）
@@ -93,7 +125,8 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<JapanState>
     new THREE.BoxGeometry(0.35, 0.08, 9),
     new THREE.MeshStandardMaterial({ color: '#1a4878', roughness: 0.3, metalness: 0.25 }),
   );
-  trench.position.set(fujiPos.x + 1.4, terrain.sampleY(139.5, 36) - 0.15, fujiPos.z);
+  trench.position.set(tokyo.x + 0.85, Math.max(terrain.sampleY(139.7, 35.7), 0) - 0.35, tokyo.z);
+  trench.scale.set(1, 1, 0.45);
   scene.add(trench);
 
   // 震源散点
@@ -182,7 +215,9 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<JapanState>
       terrain.tray.visible = !section;
 
       const prog = clamp(numOf(state, 'subductProgress', 0.35), 0, 1);
-      subductGroup.visible = prog > 0.05;
+      // 全景也要看见俯冲：板块在岛弧东侧下插，剖面步只是把切口剖开
+      subductGroup.visible = section;
+      trench.visible = section;
       subductGroup.position.y = -0.4 + prog * 0.5;
       (mantle.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.5 + prog * 0.6;
 
@@ -204,7 +239,16 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<JapanState>
         helper.VH * 0.06,
         { color: '#c06f17', size: 0.88, op: alpha },
       );
-      tagAt(helper, JAPAN_REG, 'fuji', '富士山', 138.7, 35.36, terrain.sampleY, { op: alpha, size: 0.82 });
+      tagAt(
+        helper,
+        JAPAN_REG,
+        'fuji',
+        '富士山',
+        typeof fuji.userData.fujiLon === 'number' ? fuji.userData.fujiLon : 138.73,
+        typeof fuji.userData.fujiLat === 'number' ? fuji.userData.fujiLat : 35.36,
+        terrain.sampleY,
+        { op: alpha, size: 0.82 },
+      );
       tagAt(helper, JAPAN_REG, 'trench', '日本海沟', 143.5, 38, terrain.sampleY, { op: alpha * 0.9, size: 0.78 });
       for (const [id, name, lon, lat] of [
         ['tk', '东京', 139.7, 35.7],

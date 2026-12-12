@@ -175,6 +175,8 @@ export default function ScaleLab() {
     Math.hypot(points.b.x - points.a.x, points.b.y - points.a.y) / UNITS_PER_CM;
   const measuredMeters = (screenCm * denom) / 100;
   const zoomExtent = 20 / zoom;
+  const zoomDenom = Math.max(500, Math.round(2000 / (zoom / 2)));
+  const shownDenom = step === 3 ? zoomDenom : denom;
   const detailLevel = zoom / 10;
 
   const onPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
@@ -366,7 +368,7 @@ export default function ScaleLab() {
                 ) : null}
               </g>
               <rect x="0" y="0" width="410" height="318" rx="10" fill="none" stroke="#2f261e" strokeWidth="1.2" />
-              <text x="205" y="338" textAnchor="middle" fontSize="9" fill="#6f6150">同一图幅 · 比例尺 1∶{Math.round(2000 / (zoom / 2)).toLocaleString('zh-CN')}</text>
+              <text x="205" y="338" textAnchor="middle" fontSize="9" fill="#6f6150">同一图幅 · 比例尺 1∶{zoomDenom.toLocaleString('zh-CN')}</text>
             </g>
             <g transform="translate(490 62)">
               <rect x="0" y="0" width="184" height="164" rx="10" fill="#fbf7ec" stroke="#cdbfa8" />
@@ -405,7 +407,7 @@ export default function ScaleLab() {
       </div>
       <div className="lv-hud">
         <div className="lv-hud-card">
-          {step === 2 ? <><span>量得距离</span><b>{formatDistance(measuredMeters)}</b></> : <><span>当前比例尺</span><b>1∶{denom.toLocaleString('zh-CN')}</b></>}
+          {step === 2 ? <><span>量得距离</span><b>{formatDistance(measuredMeters)}</b></> : <><span>当前比例尺</span><b>1∶{shownDenom.toLocaleString('zh-CN')}</b></>}
         </div>
       </div>
     </div>
@@ -475,8 +477,8 @@ export default function ScaleLab() {
         ) : null}
 
         <div className="lv-readouts">
-          <Readout label="比例尺" value={`1∶${denom.toLocaleString('zh-CN')}`} tone="red" />
-          <Readout label={step === 2 ? '实地距离' : '1 厘米代表'} value={step === 2 ? formatDistance(measuredMeters) : formatDistance(denom / 100)} tone="blue" />
+          <Readout label="比例尺" value={`1∶${shownDenom.toLocaleString('zh-CN')}`} tone="red" />
+          <Readout label={step === 2 ? '实地距离' : '1 厘米代表'} value={step === 2 ? formatDistance(measuredMeters) : formatDistance(shownDenom / 100)} tone="blue" />
           <Readout label={step === 3 ? '可见范围' : '换算'} value={step === 3 ? `${zoomExtent.toFixed(1)} km` : `${mapCm.toFixed(1)} cm`} tone="green" />
         </div>
 

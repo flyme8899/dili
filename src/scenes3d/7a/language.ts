@@ -190,10 +190,10 @@ function buildChurch(): THREE.Group {
   g.add(cone(0.26, 0.24, roof, 0.14, 0.49, 0));
   // 西立面双塔 + 尖顶
   for (const side of [-1, 1]) {
-    g.add(box(0.2, 0.95, 0.2, stone, -0.56, 0.05, side * 0.17));
-    g.add(cone(0.16, 0.5, roof, -0.56, 1.0, side * 0.17));
-    g.add(box(0.018, 0.12, 0.018, gold, -0.56, 1.5, side * 0.17));
-    g.add(box(0.07, 0.018, 0.018, gold, -0.56, 1.56, side * 0.17));
+    g.add(box(0.18, 1.15, 0.18, stone, -0.56, 0.05, side * 0.17));
+    g.add(cone(0.1, 0.42, roof, -0.56, 1.2, side * 0.17, 8));
+    g.add(box(0.018, 0.14, 0.018, gold, -0.56, 1.62, side * 0.17));
+    g.add(box(0.08, 0.016, 0.016, gold, -0.56, 1.7, side * 0.17));
     g.add(box(0.03, 0.16, 0.06, glass, -0.56, 0.42, side * 0.17 + 0.1));
   }
   // 玫瑰窗与侧窗
@@ -205,7 +205,7 @@ function buildChurch(): THREE.Group {
     for (const x of [-0.26, -0.06, 0.32]) g.add(box(0.06, 0.2, 0.02, glass, x, 0.16, side * 0.215));
   }
   g.add(box(0.02, 0.18, 0.1, std('#5b3b22'), -0.435, 0.05, 0));
-  g.userData.topY = 1.62;
+  g.userData.topY = 1.84;
   g.userData.buildingKey = 'church';
   return g;
 }
@@ -302,7 +302,7 @@ const POSES: Record<string, { az: number; el: number; dist: number; target: [num
   globe: { az: 0, el: 12, dist: 5.6, target: [-2.3, 0.12, 0] },
   globeTilt: { az: 28, el: 28, dist: 5.8, target: [-2.3, 0.12, 0] },
   globeTop: { az: 0, el: 70, dist: 6.2, target: [-2.3, 0.12, 0] },
-  church: { az: 22, el: 18, dist: 3.6, target: [1.1, -0.4, -0.8] },
+  church: { az: 8, el: 14, dist: 8.6, target: [2.2, 0.35, -1.15] },
   mosque: { az: -20, el: 18, dist: 3.6, target: [3.7, -0.45, -0.75] },
   temple: { az: 12, el: 20, dist: 3.6, target: [2.4, -0.45, 1.2] },
 };
@@ -440,6 +440,32 @@ const factory = (host: WorldHostContext): World3DDefinition<LanguageState> => {
   plazaRing.rotation.x = Math.PI / 2;
   plazaRing.position.copy(PLAZA_POS);
   scene.add(plazaRing);
+
+  const factCanvas = document.createElement('canvas');
+  factCanvas.width = 1024;
+  factCanvas.height = 420;
+  const factCtx = factCanvas.getContext('2d');
+  if (factCtx) {
+    factCtx.fillStyle = '#f6f0e4';
+    factCtx.fillRect(0, 0, 1024, 420);
+    factCtx.fillStyle = '#8c2f2a';
+    factCtx.font = 'bold 52px "PingFang SC", "Microsoft YaHei", sans-serif';
+    factCtx.fillText('汉语：世界上使用人数最多', 46, 100);
+    factCtx.fillStyle = '#1d4e89';
+    factCtx.fillText('英语：世界上使用范围最广', 46, 190);
+    factCtx.fillStyle = '#3a342c';
+    factCtx.font = '34px "PingFang SC", "Microsoft YaHei", sans-serif';
+    factCtx.fillText('你好   Hello   Bonjour   Привет   Hola   مرحبا', 46, 290);
+    factCtx.fillText('三大宗教：基督教 · 伊斯兰教 · 佛教', 46, 360);
+  }
+  const factTex = new THREE.CanvasTexture(factCanvas);
+  factTex.colorSpace = THREE.SRGBColorSpace;
+  const factBoard = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.8, 1.56),
+    new THREE.MeshBasicMaterial({ map: factTex, toneMapped: false }),
+  );
+  factBoard.position.set(2.35, 0.85, -2.45);
+  scene.add(factBoard);
 
   const buildings: Record<string, THREE.Group> = {
     church: buildChurch(),

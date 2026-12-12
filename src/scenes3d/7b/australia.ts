@@ -85,6 +85,23 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AustraliaS
     }),
   );
   const port = makeBoxBuilding(0.35, 0.5, 0.6, '#6a8098', { emissive: '#406080', emissiveIntensity: 0.3 });
+  const rooMat = new THREE.MeshStandardMaterial({ color: '#8a5a32', roughness: 0.82 });
+  const addRoo = (lon: number, lat: number): void => {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.12), rooMat);
+    body.position.y = 0.22;
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.045, 0.045), rooMat);
+    tail.position.set(-0.2, 0.16, 0);
+    tail.rotation.z = 0.45;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), rooMat);
+    head.position.set(0.12, 0.34, 0);
+    g.add(body, tail, head);
+    const p = lonLatToXZ(AU_BOX, lon, lat);
+    g.position.set(p.x, terrain.sampleY(lon, lat), p.z);
+    mapRoot.add(g);
+  };
+  addRoo(145.5, -33.5);
+  addRoo(138, -34);
   const { x: px, z: pz } = lonLatToXZ(AU_BOX, 133, -32);
   port.position.set(px, terrain.sampleY(133, -32), pz);
   mapRoot.add(port);

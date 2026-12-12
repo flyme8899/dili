@@ -25,6 +25,7 @@ import {
   regionColorFor,
   strOf,
   tagLonLat,
+  xzToLonLat,
 } from './_helpersA';
 
 export interface RegionsState extends BaseLab3DState {
@@ -47,28 +48,34 @@ function dividerLatOf(state: RegionsState): number {
 
 function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsState> {
   const scene = new THREE.Scene();
+  // 软件光栅没有 MSAA。只在本场景把绘图缓冲放大一倍，页面缩回时岸线阶梯被滤成约一个像素的过渡，几何位置不变。
+  scene.userData.coastAa = true;
   const lights = addWorldLights(scene, '#fff6e8');
   const terrain = buildChinaTerrain({ tint: 'natural' });
   scene.add(terrain.root);
 
-  // 区域半透明色毯
-  const overlayGroup = new THREE.Group();
-  scene.add(overlayGroup);
-  const patchGeo = new THREE.BoxGeometry(0.72, 0.07, 0.72);
-  const patches: Array<{ mesh: THREE.Mesh; lon: number; lat: number }> = [];
-  for (let lat = 19; lat <= 51; lat += 1.8) {
-    for (let lon = 76; lon <= 132; lon += 2.1) {
-      if (!inChina(lon, lat)) continue;
-      const mesh = new THREE.Mesh(
-        patchGeo,
-        new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.72, roughness: 0.9 }),
-      );
-      const { x, z } = lonLatToXZ(lon, lat);
-      mesh.position.set(x, terrain.sampleY(lon, lat) + 0.05, z);
-      overlayGroup.add(mesh);
-      patches.push({ mesh, lon, lat });
+  // 四大区域直接染在地形上，不再铺一格一格的方块
+  const regionPos = terrain.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+  const regionCol = terrain.mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+  const baseColors = new Float32Array(regionCol.array);
+  const paintTint = new THREE.Color();
+  const paintRegions = (dividerLat: number, overlay: OverlayKind, selected: string): void => {
+    for (let i = 0; i < regionPos.count; i += 1) {
+      const { lon, lat } = xzToLonLat(regionPos.getX(i), regionPos.getZ(i));
+      const stride = regionCol.itemSize;
+      if (!inChina(lon, lat)) {
+        regionCol.setXYZ(i, baseColors[i * stride], baseColors[i * stride + 1], baseColors[i * stride + 2]);
+        continue;
+      }
+      regionColorFor(lon, lat, dividerLat, overlay, paintTint);
+      if (selected) {
+        const here = geoRegionAt(lon, lat, dividerLat);
+        if (here !== selected) paintTint.lerp(new THREE.Color('#c8c2b4'), 0.72);
+      }
+      regionCol.setXYZ(i, paintTint.r, paintTint.g, paintTint.b);
     }
-  }
+    regionCol.needsUpdate = true;
+  };
 
   // 秦岭—淮河光幕（随 dividerLat 南北平移）
   const qhRoot = new THREE.Group();
@@ -82,7 +89,27 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsSta
     side: THREE.DoubleSide,
     depthWrite: false,
   });
-  const qhWall = new THREE.Mesh(new THREE.PlaneGeometry(18, 1.6, 1, 1), qhMat);
+  const qhWhite = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  qhWhite.needsUpdate = true;
+  qhMat.map = qhWhite;
+  qhMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vQhUv;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvQhUv = uv;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vQhUv;')
+      .replace(
+        '#include <alphamap_fragment>',
+        `#include <alphamap_fragment>
+{
+  float qhEdge = min(min(vQhUv.x, 1.0 - vQhUv.x), min(vQhUv.y, 1.0 - vQhUv.y));
+  float qhW = clamp(fwidth(qhEdge), 0.003, 0.012);
+  diffuseColor.a *= smoothstep(0.0, qhW, qhEdge);
+}`,
+      );
+  };
+  qhMat.customProgramCacheKey = () => 'qh-wall-aa-v4';
+  const qhWall = new THREE.Mesh(new THREE.PlaneGeometry(18, 1.6, 24, 4), qhMat);
   qhWall.rotation.x = -Math.PI / 2 + 0.65;
   qhRoot.add(qhWall);
   const qhLine = buildLonLatTube(QINLING_HUAIHE, terrain.sampleY, {
@@ -116,7 +143,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsSta
 
   let themeDark = isDarkTheme();
   let dividerLat = 34;
-  const patchCol = new THREE.Color();
   const scrV = new THREE.Vector3();
 
   const definition: ThemedWorld3DDefinition<RegionsState> = {
@@ -149,18 +175,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsSta
       const overlay = overlayOf(state);
       const selected = strOf(state, 'selectedRegion', '');
 
-      for (const p of patches) {
-        const col = regionColorFor(p.lon, p.lat, dividerLat, overlay, patchCol);
-        if (selected) {
-          const r = geoRegionAt(p.lon, p.lat, dividerLat);
-          const dim = r !== selected;
-          (p.mesh.material as THREE.MeshStandardMaterial).color.copy(col);
-          (p.mesh.material as THREE.MeshStandardMaterial).opacity = dim ? 0.18 : 0.82;
-        } else {
-          (p.mesh.material as THREE.MeshStandardMaterial).color.copy(col);
-          (p.mesh.material as THREE.MeshStandardMaterial).opacity = overlay === 'terrain' ? 0.7 : 0.78;
-        }
-      }
+      paintRegions(dividerLat, overlay, selected);
 
       // 秦岭光幕沿纬线移动
       const { z } = lonLatToXZ(110, dividerLat);
@@ -232,26 +247,22 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RegionsSta
     },
 
     pick(raycaster, state, engine: LabEngine3DBridge<RegionsState>) {
-      const objs = patches.map((p) => p.mesh);
-      const hit = raycaster.intersectObjects(objs, false)[0];
+      const hit = raycaster.intersectObject(terrain.mesh, false)[0];
       if (!hit) return;
-      const mesh = hit.object as THREE.Mesh;
-      const patch = patches.find((p) => p.mesh === mesh);
-      if (!patch) return;
+      const { lon, lat } = xzToLonLat(hit.point.x, hit.point.z);
+      if (!inChina(lon, lat)) return;
       const div = dividerLatOf(state);
-      const region = geoRegionAt(patch.lon, patch.lat, div);
+      const region = geoRegionAt(lon, lat, div);
       engine.patchState?.({ selectedRegion: region });
-      engine.pickAt3d?.(patch.lon, patch.lat, region);
+      engine.pickAt3d?.(lon, lat, region);
     },
 
     dispose() {
       terrain.dispose();
-      patchGeo.dispose();
       coldGeo.dispose();
       (coldPts.material as THREE.Material).dispose();
       qhMat.dispose();
       qhWall.geometry.dispose();
-      disposeObject3D(overlayGroup);
       disposeObject3D(qhRoot);
       releaseWorldResources(scene);
     },

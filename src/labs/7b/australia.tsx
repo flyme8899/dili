@@ -8,7 +8,8 @@ import { ControlSection, PresetPills, Readout, TickSlider, ToggleSwitch } from '
 import { InteractiveQuiz } from '@/components/lab/InteractiveQuiz';
 import { pageBySlug } from '@/data/catalog';
 import type { LabEngineState } from '../shared/useLabEngine';
-import { AU_ANIMALS, AU_BOUNDS, AU_LAND, MONTH_NAMES, SHEEP_BELTS, australiaElev, round1 } from './_dataC';
+import { countryOuterRings, ringsInBox } from '@/data/geo/countryOutlines';
+import { AU_ANIMALS, AU_BOUNDS, MONTH_NAMES, SHEEP_BELTS, australiaElev, round1 } from './_dataC';
 import {
   MapLegend,
   MapReadout,
@@ -121,7 +122,12 @@ const MINE_PATH: readonly [number, number][] = [
 ];
 
 export default function AustraliaLab() {
-  const landPath = useMemo(() => ringPath(AU_LAND, createProj(AU_BOUNDS, 960, 640)), []);
+  const landPath = useMemo(() => {
+    const proj = createProj(AU_BOUNDS, 960, 640);
+    return ringsInBox(countryOuterRings('036'), AU_BOUNDS)
+      .map((ring) => ringPath(ring, proj))
+      .join(' ');
+  }, []);
   const [dragAnimal, setDragAnimal] = useState<string | null>(null);
 
   const labRt = useWorld7bLab({

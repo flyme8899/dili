@@ -240,7 +240,7 @@ const TERRAIN_FS_OPAQUE = `{
     if (uI > 0.0 && uMark > 0.0) {
       float k = h / uI, lev = floor(k + 0.5) * uI, px = abs(k - floor(k + 0.5)) * uI / fw;
       float show = step(0.5, lev) * step(lev, uMark + 0.5), idx = step(abs(mod(lev, 500.0)), 0.5);
-      float w = 0.55 + 0.4 * idx;
+      float w = 1.35 + 0.7 * idx;
       vec3 lc = mix(uLineR, uLineM * mix(1.0, 1.5, uMap), max(uMap, uTint));
       outgoingLight = mix(outgoingLight, lc, (1.0 - smoothstep(w, w + 0.9, px)) * show * (h < uW ? 0.4 : 0.9));
     }
@@ -1600,7 +1600,8 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
   const frame = (now: number): void => {
     if (destroyed) return;
     raf = requestAnimationFrame(frame);
-    if (document.visibilityState === 'hidden' || contourGlLost) {
+    const pageHidden = document.visibilityState === 'hidden' || contourGlLost;
+    if (pageHidden && phase === 'open') {
       lastFrame = now;
       return;
     }
@@ -1678,8 +1679,8 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
     terrainU.uW.value = activeW;
     terrainU.uMap.value = mapBlend;
     terrainU.uTint.value = view.step === 3 && view.tint ? 1 : 0;
-    terrainU.uI.value = view.step === 1 ? view.interval : 100;
-    terrainU.uMark.value = activeMark;
+    terrainU.uI.value = view.step === 1 || view.step === 2 ? view.interval : 100;
+    terrainU.uMark.value = view.step === 1 || view.step === 2 ? 1e9 : activeMark;
     terrainU.uShore.value = view.step === 1 && water > 1 ? 1 : 0;
     terrainU.uTime.value = elapsed;
     terrainU.uDetail.value = 0.15;
@@ -1753,9 +1754,10 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
       renderer.shadowMap.needsUpdate = true;
     }
 
-    if (vw > 0 && vh > 0) {
+    if (!pageHidden && vw > 0 && vh > 0) {
       renderer.render(scene, camera);
     }
+    if (pageHidden) return;
 
     // ───────────────────────── 3D 屏幕标注与 SVG 叠加层 ─────────────────────────
     const fs = clamp(Math.min(vw, vh) * 0.02, 12, 20);
@@ -1913,8 +1915,8 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
       }
     }
 
-    // 第 3 步：山体五部位高亮 + 防剧透测验标点
-    if (view.step === 2) {
+    // 第 2 步就要在小岛上读出部位；第 3 步继续高亮
+    if (view.step === 1 || view.step === 2) {
       const drawPart = (partKey: string, withText: boolean): void => {
         const info = ISLAND_PARTS.find((item) => item.key === partKey);
         if (!info) return;
@@ -1932,7 +1934,7 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
             if (!pt) continue;
             dotAt(`pd${id}`, pt[0], pt[1], labelOp);
             if (withText) {
-              tag(`pt${id}`, partKey === 'peak' ? `山峰 ${spot.z} 米` : `鞍部 约 ${spot.z} 米`, pt[0], pt[1] - fs * 1.45, {
+              tag(`pt${id}`, partKey === 'peak' ? `山顶 ${spot.z} 米` : `鞍部 约 ${spot.z} 米`, pt[0], pt[1] - fs * 1.7, {
                 size: 0.86,
                 color: col,
                 border: col,
@@ -1959,7 +1961,7 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
             }
             const mid = pts[Math.floor(pts.length / 2)];
             if (withText) {
-              tag(`pt${partKey}`, info.name, mid[0] + fs * 1.8, mid[1] - fs * 0.6, {
+              tag(`pt${partKey}`, info.name, mid[0] + (partKey === 'ridge' ? -fs * 2.4 : fs * 1.8), mid[1] - fs * 0.2, {
                 size: 0.9,
                 color: col,
                 border: col,
@@ -1989,6 +1991,8 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
         }
       } else if (view.part) {
         drawPart(view.part, true);
+      } else if (view.step === 1) {
+        for (const key of ['peak', 'ridge', 'valley', 'saddle', 'cliff'] as const) drawPart(key, true);
       }
     }
 

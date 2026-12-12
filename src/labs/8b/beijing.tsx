@@ -97,7 +97,7 @@ const INITIAL_EXTRA: BeijingExtra = {
 };
 
 const STEP_DEFAULTS: Record<number, Partial<BeijingExtra> & { view?: string }> = {
-  0: { view: 'terrain', sceneMode: 'terrain', ringRoadLayer: false },
+  0: { view: 'terrain', sceneMode: 'terrain', waterPolicy: 'all', ringRoadLayer: false },
   1: { view: 'terrain', sceneMode: 'terrain', waterPolicy: 'all', ringRoadLayer: false },
   2: { view: 'terrain', sceneMode: 'terrain', ringRoadLayer: true },
   3: { view: 'axisWalk', sceneMode: 'axisWalk', axisProgress: 0, selectedLandmark: 'bell', ringRoadLayer: true },

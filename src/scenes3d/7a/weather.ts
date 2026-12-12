@@ -667,17 +667,17 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
   // 18 种天气符号牌
   const atlas = symbolAtlas();
   const board = new THREE.Group();
-  board.position.set(0.4, 0, -3.6);
+  board.position.set(2.6, 0, -2.4);
   const boardPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(5.4, 2.7),
+    new THREE.PlaneGeometry(4.2, 2.2),
     new THREE.MeshBasicMaterial({ map: atlas, toneMapped: false }),
   );
   boardPlane.position.y = 2.35;
   board.add(boardPlane);
-  const boardBack = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.9, 0.1), new THREE.MeshStandardMaterial({ color: '#6f5a44', roughness: 0.8 }));
+  const boardBack = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.4, 0.1), new THREE.MeshStandardMaterial({ color: '#6f5a44', roughness: 0.8 }));
   boardBack.position.set(0, 2.35, -0.06);
   board.add(boardBack);
-  for (const x of [-2.3, 2.3]) {
+  for (const x of [-1.7, 1.7]) {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.1, 8), new THREE.MeshStandardMaterial({ color: '#6f5a44', roughness: 0.8 }));
     post.position.set(x, 0.55, -0.06);
     board.add(post);
@@ -918,7 +918,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
     if (state.view === 'wind') return { target: poseWind, az: -34, el: 12, dist: 15 };
     if (state.view === 'top') return { target: poseTop, az: 0, el: 80, dist: 26 };
     if (state.view === 'tilt') return { target: poseTilt, az: 34, el: 26, dist: 24 };
-    return { target: poseStation, az: 16, el: 16, dist: 23 };
+    return { target: poseStation, az: 8, el: 18, dist: 26 };
   };
 
   const definition: World3DDefinition<WeatherState> = {
@@ -1137,8 +1137,8 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
         }
         const col = index % SYMBOL_COLS;
         const row = Math.floor(index / SYMBOL_COLS);
-        frame.position.set(-2.25 + col * 0.9, 3.2 - row * 0.9, 0.03);
-        material.opacity = 0.85;
+        frame.position.set(-1.75 + col * 0.7, 3.28 - row * 0.72, 0.03);
+        material.opacity = 0;
       };
       place(frameA, symbolA);
       place(frameB, symbolB);
@@ -1195,7 +1195,7 @@ function buildWorld(host: { renderer: THREE.WebGLRenderer; envTexture: THREE.Tex
       at('dev-gauge', `翻斗雨量筒${bucketCount ? ` · 已翻 ${bucketCount} 次` : ''}`, -1.0, 1.5, 2.3, '#2b67a3');
       at('dev-wind', `风向标：${windName}风 ${windLevel} 级`, 2.6, 3.95, -0.6, '#b23a38');
       at('dev-tree', '树（随风弯曲）', 4.6, 3.0, 2.2, '#3d7a4f');
-      at('dev-board', `天气符号牌 · ${symbolName(symbolA)}`, 0.4, 4.05, -3.6, '#2f261e');
+      at('dev-board', `天气符号牌 · ${symbolName(symbolA)}`, 2.6, 3.7, -2.4, '#2f261e');
       if (selectedDevice) {
         const device = devices.find((item) => item.userData.device === selectedDevice);
         if (device) {

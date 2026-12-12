@@ -42,11 +42,62 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
   const terrain = createAsiaTerrain(64, '#b8c8a8');
   scene.add(terrain.mesh);
 
-  const barGeo = new THREE.BoxGeometry(0.28, 1, 0.28);
+  const barGeo = new THREE.BoxGeometry(0.1, 1, 0.1);
   const barMat = new THREE.MeshStandardMaterial({ color: '#e85a4f', roughness: 0.55, metalness: 0.08 });
   const bars = new THREE.InstancedMesh(barGeo, barMat, BAR_COUNT);
   bars.castShadow = true;
   scene.add(bars);
+
+  const shareCanvas = document.createElement('canvas');
+  shareCanvas.width = 900;
+  shareCanvas.height = 280;
+  const shareCtx = shareCanvas.getContext('2d');
+  if (shareCtx) {
+    shareCtx.fillStyle = '#f4efe4';
+    shareCtx.fillRect(0, 0, 900, 280);
+    shareCtx.fillStyle = '#8c2f2a';
+    shareCtx.font = 'bold 48px "PingFang SC", "Microsoft YaHei", sans-serif';
+    shareCtx.fillText('亚洲人口约占世界的 59%', 36, 100);
+    shareCtx.fillStyle = '#3a342c';
+    shareCtx.font = '32px "PingFang SC", "Microsoft YaHei", sans-serif';
+    shareCtx.fillText('东部、南部平原和沿海稠密', 36, 175);
+    shareCtx.fillText('北部、中部稀少（2023）', 36, 230);
+  }
+  const shareTex = new THREE.CanvasTexture(shareCanvas);
+  shareTex.colorSpace = THREE.SRGBColorSpace;
+  const shareBoard = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.2, 1.62),
+    new THREE.MeshBasicMaterial({ map: shareTex, toneMapped: false }),
+  );
+  shareBoard.visible = false;
+
+  const people = new THREE.Group();
+  const personGeo = new THREE.CapsuleGeometry(0.16, 0.28, 3, 8);
+  const headGeo = new THREE.SphereGeometry(0.13, 8, 6);
+  const shares: ReadonlyArray<readonly [number, string]> = [
+    [59, '#d23b2e'],
+    [18, '#3d8f4a'],
+    [9, '#3a6fbf'],
+    [8, '#e0a030'],
+    [5, '#7a4ea3'],
+    [1, '#4aa0c8'],
+  ];
+  let personIndex = 0;
+  for (const [count, color] of shares) {
+    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
+    for (let n = 0; n < count; n += 1) {
+      const fig = new THREE.Mesh(personGeo, mat);
+      const head = new THREE.Mesh(headGeo, mat);
+      head.position.y = 0.38;
+      fig.add(head);
+      const col = personIndex % 10;
+      const row = Math.floor(personIndex / 10);
+      fig.position.set(lonToX(100) + (col - 4.5) * 0.42, 0.36, latToZ(24) + (4.5 - row) * 0.42);
+      people.add(fig);
+      personIndex += 1;
+    }
+  }
+  scene.add(people);
 
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
@@ -112,6 +163,15 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
       if (v === 'eastAsia') return defaultAsiaPose('eastAsia');
       if (v === 'southAsia') return defaultAsiaPose('southAsia');
       if (v === 'westAsia') return defaultAsiaPose('westAsia');
+      const metric = strOf(state, 'barMetric', 'pop');
+      if ((v === 'overview' || !v) && metric === 'pop' && (state.step ?? 0) === 0) {
+        return {
+          target: new THREE.Vector3(lonToX(100), 1.1, latToZ(24)),
+          az: 4,
+          el: 48,
+          dist: 18,
+        };
+      }
       return defaultAsiaPose('overview');
     },
     update(state) {
@@ -129,6 +189,10 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
       terrainMat.opacity = overlay === 'none' ? 1 : overlay === 'relief' ? 0.82 : 0.55;
       terrainMat.needsUpdate = true;
       updateBars(state);
+      const viewName = strOf(state, 'view', 'overview');
+      const showPeople = viewName === 'overview' && strOf(state, 'barMetric', 'pop') === 'pop';
+      people.visible = showPeople;
+      bars.visible = !showPeople;
     },
     labels(helper: World3DLabelHelper, state, alpha) {
       const metric = strOf(state, 'barMetric', 'pop');
@@ -137,7 +201,9 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<AsiapopSta
         gdp: '经济总量（示意柱高）',
         gdpPerCapita: '人均 GDP（示意）',
       };
-      helper.hand('metric', titles[metric] ?? titles.pop, helper.VW * 0.5, helper.VH * 0.06, {
+      const viewName = strOf(state, 'view', 'overview');
+      const peopleTitle = metric === 'pop' && (viewName === 'overview' || viewName === '');
+      helper.hand('metric', peopleTitle ? '100 人里约 59 人在亚洲' : (titles[metric] ?? titles.pop), helper.VW * 0.5, helper.VH * 0.06, {
         color: '#c06f17',
         size: 0.86,
         op: alpha,

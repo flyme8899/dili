@@ -8,7 +8,7 @@ import { feature } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
 import land110m from 'world-atlas/land-110m.json';
 import type { World3DPose } from '@/contracts/scene3d';
-import { buildGenericHeightfield, fbm, valueNoise } from '@/components/three/terrainUtils';
+import { buildGenericHeightfield, fbm, relaxCliffs, valueNoise } from '@/components/three/terrainUtils';
 
 export const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
@@ -78,7 +78,7 @@ export const RUSSIA_REG: RegionalBounds = {
   lat1: 74,
   worldW: 26,
   worldD: fitDepth(26, aspectOf(28, 142, 50, 74)),
-  hScale: 0.00095,
+  hScale: 0.0026,
 };
 export const MIDEAST_REG: RegionalBounds = {
   lon0: 24,
@@ -297,7 +297,7 @@ export function westEuropeElevM(lon: number, lat: number): number {
   const land = westEuropeLandMask(lon, lat);
   if (land < 0.08) return -50;
   let h = 120;
-  const alps = Math.exp(-(((lon - 9) / 3) ** 2 + ((lat - 46) / 2.2) ** 2)) * 4200;
+  const alps = Math.exp(-(((lon - 9) / 3.4) ** 2 + ((lat - 46) / 2.6) ** 2)) * 2400;
   // 斯堪的纳维亚山脉：lon 5–20、lat 60–70（旧写法参序错位，山落在丹麦 / 德国）
   const scandi = smoothstep(4, 7, lon) * smoothstep(22, 18, lon) * smoothstep(57, 61, lat) * smoothstep(72, 68, lat) * 1800;
   const pyrenees = Math.exp(-(((lon - (-1)) / 2) ** 2 + ((lat - 42.5) / 1.5) ** 2)) * 3200;
@@ -354,9 +354,9 @@ export function buildRegionalTerrain(
     cMid.set('#a89060');
     cHigh.set('#8a7858');
   } else if (tint === 'polar') {
-    cLow.set('#b8c8d0');
-    cMid.set('#98a8b0');
-    cHigh.set('#e8eef2');
+    cLow.set('#3f7a45');
+    cMid.set('#6d8a48');
+    cHigh.set('#8a6840');
   } else if (tint === 'lush') {
     cLow.set('#8aba62');
     cMid.set('#6a9a48');
@@ -388,6 +388,7 @@ export function buildRegionalTerrain(
     }
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  relaxCliffs(geometry, seg + 1, 0.36, 6);
   geometry.computeVertexNormals();
 
   const material = new THREE.MeshStandardMaterial({

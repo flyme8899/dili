@@ -55,8 +55,8 @@ export type { Proj };
 // ───────────────────────── 样式（一次注入） ─────────────────────────
 const CSS = `
 .cnb-stage{position:relative;z-index:2;flex:1;display:flex;flex-direction:column;gap:8px;min-height:420px;padding:8px 6px 12px}
-.cnb-stage-inner{display:flex;flex-direction:column;gap:8px;flex:1;min-height:0}
-.cnb-mapwrap{position:relative;flex:1;min-height:300px;display:flex;align-items:center;justify-content:center}
+.cnb-stage-inner{display:flex;flex-direction:column;gap:8px;flex:0 0 auto;min-height:min-content;padding-bottom:12px}
+.cnb-mapwrap{position:relative;flex:0 0 auto;height:min(320px,42vh);min-height:200px;display:flex;align-items:center;justify-content:center}
 .cnb-map{width:100%;height:100%;max-height:100%;display:block;overflow:hidden;user-select:none}
 .cnb-map.pick{cursor:crosshair;touch-action:none}
 .cnb-sea{fill:#cfe3ea}

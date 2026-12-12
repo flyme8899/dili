@@ -8,7 +8,8 @@ import { ControlSection, PresetPills, Readout, TickSlider } from '@/components/l
 import { InteractiveQuiz } from '@/components/lab/InteractiveQuiz';
 import { pageBySlug } from '@/data/catalog';
 import type { LabEngineState } from '../shared/useLabEngine';
-import { LAKES_PATH, MISS_PATH, MONTH_NAMES, USA_BELTS, USA_BOUNDS, USA_LAND, usaElev, round1 } from './_dataC';
+import { countryOuterRings, ringsInBox } from '@/data/geo/countryOutlines';
+import { LAKES_PATH, MISS_PATH, MONTH_NAMES, USA_BELTS, USA_BOUNDS, usaElev, round1 } from './_dataC';
 import {
   MapLegend,
   MapReadout,
@@ -60,13 +61,13 @@ const INITIAL: UsExtra = {
 };
 
 const STEP_DEFAULTS: Record<number, Partial<UsExtra>> = {
-  0: { sceneMode: 'earth', view: 'earth', month: 7 },
+  0: { sceneMode: 'usa', view: 'usa', month: 7 },
   1: { sceneMode: 'usa', view: 'usa', sectionLat: 40 },
   2: { sceneMode: 'usa', view: 'usa', selectedBelt: 'all', dragCrop: '' },
   3: { sceneMode: 'farm', view: 'farm', month: 7 },
 };
 
-const STEP_VIEWS: Record<number, string> = { 0: 'earth', 1: 'usa', 2: 'usa', 3: 'farm' };
+const STEP_VIEWS: Record<number, string> = { 0: 'usa', 1: 'usa', 2: 'usa', 3: 'farm' };
 
 const LEGENDS: Record<number, LegendItem[]> = {
   0: [
@@ -105,7 +106,12 @@ function viewToScene(view: string): SceneMode {
 }
 
 export default function UsfarmLab() {
-  const landPath = useMemo(() => ringPath(USA_LAND, createProj(USA_BOUNDS, 960, 640)), []);
+  const landPath = useMemo(() => {
+    const proj = createProj(USA_BOUNDS, 960, 640);
+    return ringsInBox(countryOuterRings('840'), USA_BOUNDS)
+      .map((ring) => ringPath(ring, proj))
+      .join(' ');
+  }, []);
   const [dragging, setDragging] = useState<string | null>(null);
 
   const labRt = useWorld7bLab({

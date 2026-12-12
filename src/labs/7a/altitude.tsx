@@ -153,7 +153,7 @@ function HourStage({ extra, patch }: { extra: AltitudeExtra; patch: (p: Record<s
   const hour = ((Math.round(extra.hour) % 24) + 24) % 24;
   const temp = dailyTemp(hour);
   const curve = Array.from({ length: 25 }, (_, index) => dailyTemp(index));
-  const x = (index: number) => 56 + index * 23;
+  const x = (index: number) => 286 + index * 15.2;
   const y = (value: number) => 262 - (value - 14) * 5.4;
   return (
     <div className="lv-stage al-stage">
@@ -214,7 +214,7 @@ function HourStage({ extra, patch }: { extra: AltitudeExtra; patch: (p: Record<s
             14 时最高
           </text>
           <circle cx={x(5)} cy={y(dailyTemp(5))} r="4.5" fill={BLUE} stroke={INK} strokeWidth="0.8" />
-          <text x={x(5) - 4} y={y(dailyTemp(5)) + 14} fontSize="8" fill={BLUE}>
+          <text x={x(5)} y={y(dailyTemp(5)) - 10} fontSize="8" fill={BLUE} textAnchor="middle">
             日出前后最低
           </text>
           <line x1={x(hour)} y1={y(14) - 8} x2={x(hour)} y2={y(14) + 8} stroke={RED} strokeWidth="1.5" />

@@ -21,7 +21,7 @@ import type {
 } from '@/contracts/scene3d';
 import { createWorldSceneModule, type WorldHostContext } from '@/components/three/worldHost';
 import { Y0, addLights, buildGlobeRig, buildRoom, canvas2d, clamp } from '@/components/three/room3d';
-import { DEG, createEarthTexture, latCode, lonCode, lonLatToVec3, vec3ToLonLat, wrapLon } from '@/components/three/globeUtils';
+import { DEG, createEarthTexture, latCode, lonCode, lonLatToVec3, rasterFlatEarthPixels, vec3ToLonLat, wrapLon } from '@/components/three/globeUtils';
 import { valueNoise } from '@/components/three/terrainUtils';
 import { placeProp, type PropParams } from '@/components/three/props';
 
@@ -246,17 +246,33 @@ export function climateIndexAt(lat: number, lon: number): number {
 export const zoneAt = (lat: number, lon: number): Zone => ZONES[climateIndexAt(lat, wrapLon(lon))];
 
 // ───────────────────────── 气候底图（LUT 降采样 + 画布缓存） ─────────────────────────
-let cachedClimateBase: { canvas: HTMLCanvasElement; mask: Uint8Array; w: number; h: number } | null = null;
+let cachedClimateBase: {
+  canvas: HTMLCanvasElement | null;
+  pixels: Uint8Array | null;
+  mask: Uint8Array;
+  w: number;
+  h: number;
+  relief: boolean;
+} | null = null;
 
-function buildClimateTexture(renderer: THREE.WebGLRenderer, size = 1024): { texture: THREE.CanvasTexture; mask: Uint8Array; w: number; h: number } {
-  if (!cachedClimateBase || cachedClimateBase.w !== size) {
+function buildClimateTexture(
+  renderer: THREE.WebGLRenderer,
+  size = 1024,
+  relief = true,
+): { texture: THREE.Texture; mask: Uint8Array; w: number; h: number } {
+  if (!cachedClimateBase || cachedClimateBase.w !== size || cachedClimateBase.relief !== relief) {
     const w = size;
     const h = size / 2;
-    const earth = createEarthTexture(renderer, { width: w, height: h });
-    const [canvas, ctx] = canvas2d(w, h);
-    ctx.drawImage(earth.canvas, 0, 0);
-    const image = ctx.getImageData(0, 0, w, h);
-    const data = image.data;
+    // 软件渲染不建画布。第一次 Canvas2D 在 SwiftShader 上要一分多钟，多边形扫描线没有横条。
+    const flat = relief ? null : rasterFlatEarthPixels(w, h);
+    const [canvas, ctx] = flat ? [null, null] : canvas2d(w, h);
+    if (!flat && canvas && ctx) {
+      const earth = createEarthTexture(renderer, { width: w, height: h, relief });
+      ctx.drawImage(earth.canvas, 0, 0);
+      earth.texture.dispose();
+    }
+    const pixels = flat ? new Uint8Array(flat) : null;
+    const data = pixels ?? ctx!.getImageData(0, 0, w, h).data;
     const mask = new Uint8Array(w * h);
 
     // 气候分区属于低频区域边界，预计算 1/4 网格 LUT（256×128）即可把初始化耗时降低 16–64 倍，
@@ -300,14 +316,20 @@ function buildClimateTexture(renderer: THREE.WebGLRenderer, size = 1024): { text
         data[i + 2] = Math.min(255, zoneItem.rgb[2] * k);
       }
     }
-    ctx.putImageData(image, 0, 0);
-    earth.texture.dispose();
-    cachedClimateBase = { canvas, mask, w, h };
+    if (canvas && ctx) {
+      const image = ctx.getImageData(0, 0, w, h);
+      image.data.set(data);
+      ctx.putImageData(image, 0, 0);
+    }
+    cachedClimateBase = { canvas, pixels, mask, w, h, relief };
   }
 
-  const texture = new THREE.CanvasTexture(cachedClimateBase.canvas);
+  const texture = cachedClimateBase.pixels
+    ? new THREE.DataTexture(cachedClimateBase.pixels, cachedClimateBase.w, cachedClimateBase.h)
+    : new THREE.CanvasTexture(cachedClimateBase.canvas!);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
+  texture.needsUpdate = true;
   texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   return { texture, mask: cachedClimateBase.mask, w: cachedClimateBase.w, h: cachedClimateBase.h };
 }
@@ -552,7 +574,8 @@ function buildDiorama(zoneItem: Zone): THREE.Group {
       object.scale.setScalar(params.s ?? 1);
       g.add(object);
     } else {
-      placeProp(g, key, { ...params, y: 0.02 });
+      const h = typeof params.h === 'number' && params.h > 0.55 ? 0.4 : params.h;
+      placeProp(g, key, { ...params, h, y: 0.02 });
     }
   }
   const house = HOUSES[zoneItem.house]?.();
@@ -575,14 +598,15 @@ interface PoseSpec {
 }
 
 const POSES: Record<string, PoseSpec> = {
-  overview: { az: 0, el: 16, dist: 8.4, target: [0, -0.2, 0] },
+  overview: { az: -6, el: 14, dist: 14.8, target: [0.15, -0.35, 0] },
   tilt: { az: 34, el: 30, dist: 8.6, target: [0, -0.2, 0] },
   top: { az: 0, el: 72, dist: 9, target: [0, -0.2, 0] },
   globe: { az: 0, el: 14, dist: 6.4, target: [0, 0, 0] },
   tropics: { az: 0, el: 10, dist: 6.2, target: [0, 0, 0] },
   temperate: { az: 0, el: 20, dist: 6.4, target: [0, 0, 0] },
   polar: { az: 0, el: 30, dist: 6.8, target: [0, 0, 0] },
-  house: { az: 14, el: 22, dist: 3.6, target: [2.05, Y0 + 0.22, 0.35] },
+  // 看民居时仍要把气候地球仪整颗放进画面，不能只剩底座
+  house: { az: -8, el: 14, dist: 8.2, target: [0.35, 0.05, 0] },
 };
 
 const DIORAMA_POS = new V3(2.05, Y0, 0.35);
@@ -591,56 +615,215 @@ const WALK_LON = 22;
 const walkLat = (t: number): number => 0 + clamp(t, 0, 1) * 70;
 
 // ───────────────────────── 场景工厂 ─────────────────────────
+// 软件渲染不走 three 的 MeshBasic 大着色器。那段程序在 SwiftShader 上编译加
+// getShaderInfoLog 大约三分钟。这里用同一套公式：贴图按 sRGB 纹理采样（硬件已解码，
+// 不再乘一次 sRGB），暖光/地球高光在线性空间，再按曝光 1.02 做 ACES。
+const ZONE_VERT = `
+precision highp float;
+attribute vec3 position;
+attribute vec2 uv;
+attribute vec3 normal;
+uniform mat4 modelMatrix;
+uniform mat4 modelViewMatrix;
+uniform mat4 projectionMatrix;
+uniform vec3 uCam;
+uniform mat3 uMapTf;
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vV;
+void main() {
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vUv = (uMapTf * vec3(uv, 1.0)).xy;
+  vN = normalize(mat3(modelMatrix) * normal);
+  vV = normalize(uCam - world.xyz);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+const ZONE_FRAG = `
+precision highp float;
+uniform vec3 uColor;
+uniform sampler2D uMap;
+uniform float uHasMap;
+uniform float uExposure;
+uniform float uMode;
+uniform float uOpacity;
+uniform float uTone;
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vV;
+float zL2S(float c) { c = clamp(c, 0.0, 1.0); return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 0.4166667) - 0.055; }
+vec3 zFit(vec3 v) { return (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081); }
+vec3 zACES(vec3 color, float exposure) {
+  color *= exposure / 0.6;
+  vec3 x = vec3(
+    dot(color, vec3(0.59719, 0.35458, 0.04823)),
+    dot(color, vec3(0.07600, 0.90834, 0.01566)),
+    dot(color, vec3(0.02840, 0.13383, 0.83777))
+  );
+  x = zFit(x);
+  return clamp(vec3(
+    dot(x, vec3(1.60475, -0.53108, -0.07367)),
+    dot(x, vec3(-0.10208, 1.10813, -0.00605)),
+    dot(x, vec3(-0.00327, -0.07276, 1.07602))
+  ), 0.0, 1.0);
+}
+void main() {
+  vec4 tex = uHasMap > 0.5 ? texture2D(uMap, vUv) : vec4(1.0);
+  vec3 c = uColor * tex.rgb;
+  vec3 N = normalize(vN);
+  if (uMode > 1.5) {
+    vec3 L = normalize(vec3(-0.35, 0.86, 0.4));
+    float ndl = clamp(dot(N, L), 0.0, 1.0);
+    float spec = pow(clamp(dot(N, normalize(L + normalize(vV))), 0.0, 1.0), 36.0);
+    c *= 0.80 + 0.14 * ndl;
+    c += spec * vec3(1.0, 0.97, 0.9) * 0.04;
+  } else if (uMode > 0.5) {
+    vec3 L = normalize(vec3(-0.42, 0.84, 0.35));
+    float ndl = clamp(dot(N, L), 0.0, 1.0);
+    c *= vec3(0.56, 0.44, 0.31) * (0.56 + 0.58 * ndl);
+  }
+  if (uTone > 0.5) c = zACES(c, uExposure);
+  c = vec3(zL2S(c.r), zL2S(c.g), zL2S(c.b));
+  gl_FragColor = vec4(c, tex.a * uOpacity);
+}
+`;
+const zoneMats: THREE.RawShaderMaterial[] = [];
+let zoneWhiteTex: THREE.DataTexture | null = null;
+function zoneWhite(): THREE.DataTexture {
+  if (!zoneWhiteTex) {
+    zoneWhiteTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    zoneWhiteTex.colorSpace = THREE.NoColorSpace;
+    zoneWhiteTex.needsUpdate = true;
+  }
+  return zoneWhiteTex;
+}
+function zoneShade(source: THREE.Material, mode: number): THREE.RawShaderMaterial {
+  const colored = source as THREE.MeshBasicMaterial;
+  const map = colored.map ?? null;
+  const material = new THREE.RawShaderMaterial({
+    uniforms: {
+      uColor: { value: (colored.color ?? new THREE.Color('#ffffff')).clone() },
+      uMap: { value: map ?? zoneWhite() },
+      uHasMap: { value: map ? 1 : 0 },
+      uExposure: { value: 1.02 },
+      uMode: { value: mode },
+      uOpacity: { value: colored.opacity ?? 1 },
+      uTone: { value: colored.toneMapped === false ? 0 : 1 },
+      uCam: { value: new THREE.Vector3(0, 2, 8) },
+      uMapTf: { value: new THREE.Matrix3() },
+    },
+    vertexShader: ZONE_VERT,
+    fragmentShader: ZONE_FRAG,
+    transparent: colored.transparent === true,
+    depthWrite: colored.depthWrite !== false,
+    side: colored.side,
+    toneMapped: false,
+  });
+  const syncMap = (): void => {
+    if (!map) return;
+    map.updateMatrix();
+    material.uniforms.uMapTf.value.copy(map.matrix);
+  };
+  syncMap();
+  material.onBeforeRender = syncMap;
+  zoneMats.push(material);
+  return material;
+}
+function flattenToBasic(root: THREE.Object3D): void {
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const convert = (material: THREE.Material): THREE.Material => {
+      if (material instanceof THREE.MeshBasicMaterial) return zoneShade(material, 0);
+      if (
+        material instanceof THREE.MeshStandardMaterial
+        || material instanceof THREE.MeshPhysicalMaterial
+        || material instanceof THREE.MeshLambertMaterial
+      ) return zoneShade(material, 1);
+      return material;
+    };
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(convert) : convert(mesh.material);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+  });
+}
+
 const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
   const { renderer } = host;
   const scene = new THREE.Scene();
   scene.environmentIntensity = 0.26;
-  const lights = addLights(scene);
-  buildRoom(renderer, scene);
-  const rig = buildGlobeRig(renderer, { texture: host.envTexture } as unknown as THREE.WebGLRenderTarget, scene);
+  // 软件渲染上影棚 6 灯会让每个标准材质的着色器编译到数分钟。只留半球光和一盏方向光。
+  const lights = host.software
+    ? (() => {
+        scene.userData.softwareLit = true;
+        const hemi = new THREE.HemisphereLight(0xe8eff6, 0x4a3120, 0.9);
+        const key = new THREE.DirectionalLight(0xffe0b2, 1.55);
+        key.position.set(-4.2, 8.2, 6);
+        key.castShadow = false;
+        scene.add(hemi, key);
+        return { hemi, key, fill: key, rim: key, room: key, camFill: key };
+      })()
+    : addLights(scene);
+  buildRoom(renderer, scene, host.software);
+  const rig = buildGlobeRig(renderer, { texture: host.envTexture } as unknown as THREE.WebGLRenderTarget, scene, host.software);
 
-  const { texture: climateTexture } = buildClimateTexture(renderer, 1024);
+  const globeDetail = host.software ? 512 : 1024;
+  const { texture: climateTexture } = buildClimateTexture(renderer, globeDetail, !host.software);
+  const earthMaterial = host.software
+    ? zoneShade(new THREE.MeshBasicMaterial({ map: climateTexture, color: '#ffffff' }), 2)
+    : new THREE.MeshStandardMaterial({ map: climateTexture, roughness: 0.78, metalness: 0.02 });
   const earth = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 96, 72),
-    new THREE.MeshStandardMaterial({ map: climateTexture, roughness: 0.78, metalness: 0.02 }),
+    new THREE.SphereGeometry(1, host.software ? 32 : 96, host.software ? 24 : 72),
+    earthMaterial,
   );
-  earth.castShadow = true;
+  earth.castShadow = !host.software;
   earth.receiveShadow = true;
+  earth.name = 'zonesEarth';
   rig.spinG.add(earth);
 
-  // 大气辉光（背面菲涅尔）
-  const atmosMaterial = new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color('#9fd0f2') }, uPower: { value: 2.6 }, uOpacity: { value: 0.55 } },
-    vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'uniform vec3 uColor; uniform float uPower; uniform float uOpacity; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(vN, vV)), uPower); gl_FragColor = vec4(uColor, f * uOpacity); }',
-    transparent: true,
-    depthWrite: false,
-    side: THREE.BackSide,
-    blending: THREE.AdditiveBlending,
-  });
-  const atmos = new THREE.Mesh(new THREE.SphereGeometry(1.07, 48, 32), atmosMaterial);
-  rig.rig.add(atmos);
+  // 大气辉光。软件渲染另编一套透明着色器，气候贴图不变，先不挂。
+  let atmosMaterial: THREE.ShaderMaterial | null = null;
+  if (!host.software) {
+    atmosMaterial = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color('#9fd0f2') }, uPower: { value: 2.6 }, uOpacity: { value: 0.55 } },
+      vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform vec3 uColor; uniform float uPower; uniform float uOpacity; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(vN, vV)), uPower); gl_FragColor = vec4(uColor, f * uOpacity); }',
+      transparent: true,
+      depthWrite: false,
+      side: THREE.BackSide,
+      blending: THREE.AdditiveBlending,
+    });
+    rig.rig.add(new THREE.Mesh(new THREE.SphereGeometry(1.07, 48, 32), atmosMaterial));
+  }
 
   // 剖切光环（纬线环挂在 tiltG，经线环挂在 spinG）
-  const ringMaterial = new THREE.MeshBasicMaterial({ color: '#ffd76a', toneMapped: false });
-  const latRing = new THREE.Mesh(new THREE.TorusGeometry(1, 0.008, 8, 160), ringMaterial);
+  const ringMaterial = host.software
+    ? new THREE.MeshStandardMaterial({ color: '#ffe08a', roughness: 0.45, emissive: '#a87412', emissiveIntensity: 0.4 })
+    : new THREE.MeshBasicMaterial({ color: '#ffd76a', toneMapped: false });
+  const latRing = new THREE.Mesh(new THREE.TorusGeometry(1, 0.008, 8, host.software ? 64 : 160), ringMaterial);
   latRing.rotation.x = Math.PI / 2;
-  const latDisc = new THREE.Mesh(
-    new THREE.CircleGeometry(1, 96),
-    new THREE.MeshBasicMaterial({ color: '#ffd76a', transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }),
-  );
-  latDisc.rotation.x = -Math.PI / 2;
   const latGroup = new THREE.Group();
-  latGroup.add(latRing, latDisc);
+  latGroup.add(latRing);
+  let latDisc: THREE.Mesh | null = null;
+  if (!host.software) {
+    latDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(1, 96),
+      new THREE.MeshBasicMaterial({ color: '#ffd76a', transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    latDisc.rotation.x = -Math.PI / 2;
+    latGroup.add(latDisc);
+  }
   rig.tiltG.add(latGroup);
 
-  const lonRing = new THREE.Mesh(new THREE.TorusGeometry(1.012, 0.008, 8, 160), ringMaterial);
-  const lonDisc = new THREE.Mesh(
-    new THREE.CircleGeometry(1.012, 96),
-    new THREE.MeshBasicMaterial({ color: '#ffd76a', transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }),
-  );
+  const lonRing = new THREE.Mesh(new THREE.TorusGeometry(1.012, 0.008, 8, host.software ? 64 : 160), ringMaterial);
   const lonGroup = new THREE.Group();
-  lonGroup.add(lonRing, lonDisc);
+  lonGroup.add(lonRing);
+  if (!host.software) {
+    lonGroup.add(new THREE.Mesh(
+      new THREE.CircleGeometry(1.012, 96),
+      new THREE.MeshBasicMaterial({ color: '#ffd76a', transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }),
+    ));
+  }
   rig.spinG.add(lonGroup);
 
   // 纬度带光环（步骤 3：纬度位置）
@@ -660,22 +843,40 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
   // 「刚果 → 北冰洋」剖面线
   const walkPoints: THREE.Vector3[] = [];
   for (let i = 0; i <= 70; i += 1) walkPoints.push(lonLatToVec3(WALK_LON, walkLat(i / 70), new V3(), 1.006));
-  const walkLine = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints(walkPoints),
-    new THREE.LineDashedMaterial({ color: '#c8452e', dashSize: 0.03, gapSize: 0.02, toneMapped: false }),
-  );
-  walkLine.computeLineDistances();
-  rig.spinG.add(walkLine);
+  const walkMark = host.software
+    ? new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(walkPoints), 36, 0.008, 5, false),
+      new THREE.MeshStandardMaterial({ color: '#c8452e', emissive: '#8a2a18', emissiveIntensity: 0.35 }),
+    )
+    : new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(walkPoints),
+      new THREE.LineDashedMaterial({ color: '#c8452e', dashSize: 0.03, gapSize: 0.02, toneMapped: false }),
+    );
+  if (walkMark instanceof THREE.Line) walkMark.computeLineDistances();
+  rig.spinG.add(walkMark);
 
-  // 发光探针
+  // 发光探针。软件渲染去掉加法光晕。
   const probe = new THREE.Group();
-  const probeCore = new THREE.Mesh(new THREE.SphereGeometry(0.022, 16, 12), new THREE.MeshBasicMaterial({ color: '#fff6d8', toneMapped: false }));
-  const probeHalo = new THREE.Mesh(
-    new THREE.SphereGeometry(0.05, 16, 12),
-    new THREE.MeshBasicMaterial({ color: '#ffcf5a', transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+  const probeCore = new THREE.Mesh(
+    new THREE.SphereGeometry(0.022, host.software ? 10 : 16, host.software ? 8 : 12),
+    host.software
+      ? new THREE.MeshStandardMaterial({ color: '#fff6d8', emissive: '#ffe7a0', emissiveIntensity: 0.55 })
+      : new THREE.MeshBasicMaterial({ color: '#fff6d8', toneMapped: false }),
   );
-  const probeRing = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.004, 6, 32), new THREE.MeshBasicMaterial({ color: '#c8452e', toneMapped: false }));
-  probe.add(probeCore, probeHalo, probeRing);
+  const probeRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.05, 0.004, 6, host.software ? 16 : 32),
+    host.software
+      ? new THREE.MeshStandardMaterial({ color: '#c8452e', emissive: '#8a2a18', emissiveIntensity: 0.3 })
+      : new THREE.MeshBasicMaterial({ color: '#c8452e', toneMapped: false }),
+  );
+  const probeHalo = host.software
+    ? null
+    : new THREE.Mesh(
+      new THREE.SphereGeometry(0.05, 16, 12),
+      new THREE.MeshBasicMaterial({ color: '#ffcf5a', transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+    );
+  probe.add(probeCore, probeRing);
+  if (probeHalo) probe.add(probeHalo);
   rig.spinG.add(probe);
 
   // 桌面微缩小景
@@ -683,11 +884,16 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
   dioramaRoot.position.copy(DIORAMA_POS);
   scene.add(dioramaRoot);
   let dioramaZone: Zone | null = null;
+  let dioramaFrames = 0;
   const setDiorama = (zoneItem: Zone | null): void => {
     if (dioramaZone === zoneItem) return;
     dioramaZone = zoneItem;
     clearGroup(dioramaRoot);
-    if (zoneItem) dioramaRoot.add(buildDiorama(zoneItem));
+    if (zoneItem) {
+      const diorama = buildDiorama(zoneItem);
+      if (host.software) flattenToBasic(diorama);
+      dioramaRoot.add(diorama);
+    }
   };
 
   // ── 主题 ──
@@ -695,6 +901,16 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
   let frameTick = 0;
   const applyTheme = (dark: boolean): void => {
     themeDark = dark;
+    if (host.software) {
+      lights.hemi.intensity = dark ? 0.5 : 0.95;
+      lights.key.intensity = dark ? 1.05 : 1.65;
+      // Basic 不吃灯光，曝光拉回 1，避免木纹和气候色被 ACES 冲白
+      const exposure = dark ? 0.9 : 1.02;
+      renderer.toneMappingExposure = exposure;
+      for (const material of zoneMats) material.uniforms.uExposure.value = exposure;
+      scene.environmentIntensity = 0;
+      return;
+    }
     lights.hemi.intensity = dark ? 0.1 : 0.5;
     lights.key.intensity = dark ? 2.7 : 3.5;
     lights.fill.intensity = dark ? 0.1 : 0.34;
@@ -771,13 +987,14 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
 
   const definition: World3DDefinition<ZonesState> = {
     scene,
-    exposure: 1,
+    exposure: host.software ? 0.7 : 1,
     style: { bgTop: '#dfe7ea', bgBottom: '#f6f1e6' },
     cam: { fov: 30, near: 0.5, far: 60, dist: [3.2, 14], el: [-78, 78], az: [-180, 180], pan: 0.9 },
 
     clampCam(camPosNow, target) {
       camPos.copy(camPosNow);
       camDir.copy(camPosNow).sub(target).normalize();
+      for (const material of zoneMats) material.uniforms.uCam.value.copy(camPosNow);
     },
 
     poseKey(state) {
@@ -845,16 +1062,15 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
         if (lat !== ringLat) {
           ringLat = lat;
           const r = Math.max(0.05, Math.cos(lat * DEG));
-          latRing.geometry.dispose();
-          latRing.geometry = new THREE.TorusGeometry(r * 1.006, 0.008, 8, 160);
-          latDisc.scale.setScalar(r);
+          latRing.scale.set(r, r, 1);
+          latDisc?.scale.setScalar(r);
           latGroup.position.y = Math.sin(lat * DEG) * 1.006;
         }
       } else {
         lonGroup.rotation.y = sliceVal * DEG;
       }
       bandGroup.visible = state.step === 2;
-      walkLine.visible = state.step === 1 || Boolean(state.play);
+      walkMark.visible = state.step === 1 || Boolean(state.play);
 
       // 探针
       const shown = hoverProbe ?? localProbe;
@@ -863,16 +1079,19 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
       tmp2.copy(tmp).normalize();
       probe.quaternion.setFromUnitVectors(FORWARD, tmp2);
       pulse = (pulse + dt * 2.2) % 1;
-      probeHalo.scale.setScalar(1 + pulse * 0.9);
-      (probeHalo.material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - pulse * 0.7);
+      if (probeHalo) {
+        probeHalo.scale.setScalar(1 + pulse * 0.9);
+        (probeHalo.material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - pulse * 0.7);
+      }
       probe.visible = state.step !== 2 || hoverProbe !== null || Boolean(state.play);
 
-      // 小景（pop 为 true 时把立体小景压平）
-      setDiorama(currentZone(state));
+      // 小景（pop 为 true 时把立体小景压平）。软件渲染等首帧画完书房再摆，避免和首帧着色器编译叠在同一次长任务里。
+      dioramaFrames += 1;
+      if (!host.software || dioramaFrames > 2) setDiorama(currentZone(state));
       dioramaRoot.visible = str(state.houseKey, '') !== '' || str(state.selectedZone, '') !== '' || Boolean(state.play);
       const flatTarget = state.pop === true ? 0.06 : 1;
       dioramaRoot.scale.y += (flatTarget - dioramaRoot.scale.y) * (1 - Math.exp(-dt * 6));
-      atmosMaterial.uniforms.uOpacity.value = dark ? 0.45 : 0.14;
+      if (atmosMaterial) atmosMaterial.uniforms.uOpacity.value = dark ? 0.45 : 0.14;
       void elapsed;
     },
 
@@ -973,6 +1192,7 @@ const factory = (host: WorldHostContext): World3DDefinition<ZonesState> => {
     },
   };
 
+  if (host.software) flattenToBasic(scene);
   return definition;
 };
 

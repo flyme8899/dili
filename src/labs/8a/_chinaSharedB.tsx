@@ -355,9 +355,8 @@ export function ChinaMap({
         <g transform={`translate(${insetX},${insetY})`}>
           <rect className="cb-inset-box" x={0} y={0} width={inset.w} height={inset.h} rx={6} />
           <g clipPath={`url(#${clipId}-scs)`}>
-            <path className="cb-land-soft" d={ringPath(CHINA_MAINLAND, inset)} />
             <path className="cb-land-soft" d={ringPath(CHINA_HAINAN, inset)} />
-            <path className="cb-land-soft" d={ringPath(CHINA_TAIWAN, inset)} />
+            <path d={ringPath(CHINA_MAINLAND, inset)} fill="none" stroke="#6b5a44" strokeWidth={0.8} />
             {SCS_DASHES.map(([a, b], index) => (
               <line
                 key={index}

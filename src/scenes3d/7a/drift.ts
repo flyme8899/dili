@@ -488,14 +488,14 @@ async function buildWorld(host: WorldHostContext): Promise<World3DDefinition<Bas
         case 'atlantic':
         case 'tilt':
         case 'section':
-          return { target, az: -30, el: 8, dist: 5.2 };
+          return { target, az: 70, el: 14, dist: 5.2 };
         case 'southpole':
         case 'south':
           return { target, az: 0, el: -72, dist: 5.4 };
         case 'top':
           return { target, az: 0, el: 80, dist: 5.4 };
         default:
-          return { target, az: 18, el: 20, dist: 5.6 };
+          return { target, az: 70, el: 16, dist: 5.2 };
       }
     },
     update(state, dt) {

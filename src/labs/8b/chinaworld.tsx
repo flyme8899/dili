@@ -88,7 +88,7 @@ const INITIAL_EXTRA: ChinaworldExtra = {
 };
 
 const STEP_DEFAULTS: Record<number, Partial<ChinaworldExtra> & { view?: string }> = {
-  0: { sceneMode: 'earth', view: 'earth', timelineYear: TIMELINE_RANGE.def, globeLayer: 'beidou' },
+  0: { sceneMode: 'earth', view: 'earth', globeLayer: 'beidou', timelineYear: TIMELINE_RANGE.def },
   1: { sceneMode: 'shenzhen', view: 'shenzhen', shenzhenYear: SHENZHEN_RANGE.min, saihanbaYear: SAIHANBA_RANGE.min },
   2: { sceneMode: 'earth', view: 'earth', globeLayer: 'beidou' },
   3: { sceneMode: 'earth', view: 'earth', globeLayer: 'beidou' },

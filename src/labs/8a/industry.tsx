@@ -150,15 +150,24 @@ const SITE_LABEL_DY: Record<string, number> = {
   beijing: -16,
   tianjin: 14,
   tangshan: -14,
-  shanghai: -14,
-  suzhou: 15,
-  hangzhou: 16,
-  ningbo: -13,
+  shanghai: -18,
+  suzhou: 16,
+  hangzhou: 18,
+  ningbo: 16,
+  nanjing: -16,
   guangzhou: -15,
   dongguan: 14,
   shenzhen: -17,
   dalian: -13,
   shenyang: 14,
+};
+
+const SITE_LABEL_DX: Record<string, number> = {
+  shanghai: 40,
+  suzhou: -46,
+  hangzhou: -34,
+  ningbo: 36,
+  nanjing: -30,
 };
 
 const EDW_LABEL_DY: Record<string, number> = {
@@ -429,6 +438,7 @@ export default function IndustryLab() {
               dot={siteColor(site.kind)}
               size={on ? 12 : 10}
               dy={SITE_LABEL_DY[site.key] ?? -7}
+              dx={SITE_LABEL_DX[site.key] ?? 0}
               active={on}
               onClick={() => handlePick(site.lon, site.lat, site.key)}
             />

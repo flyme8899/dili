@@ -175,41 +175,53 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RiversStat
         new THREE.BoxGeometry(0.35, h, 0.3),
         new THREE.MeshStandardMaterial({ color: i % 2 ? '#e8dcc8' : '#d4c4a8', roughness: 0.85 }),
       );
-      house.position.set(-3 + i * 1.1, h / 2, side * 1.35);
-      hangingRoot.add(house);
+      house.position.set(-3 + i * 1.1, h / 2, side * 1.55);
+      const roof = new THREE.Mesh(
+        new THREE.ConeGeometry(0.26, 0.16, 4),
+        new THREE.MeshStandardMaterial({ color: '#5c656e', roughness: 0.7 }),
+      );
+      roof.rotation.y = Math.PI / 4;
+      roof.position.set(house.position.x, h + 0.08, house.position.z);
+      hangingRoot.add(house, roof);
     }
   }
 
-  // 河床（高于两岸）
+  // 河床明显高于两岸屋顶：下游地上河
   const bed = new THREE.Mesh(
-    new THREE.BoxGeometry(9.2, 0.55, 0.9),
+    new THREE.BoxGeometry(9.2, 0.42, 1.15),
     new THREE.MeshStandardMaterial({ color: '#c2a06a', roughness: 0.95 }),
   );
-  bed.position.set(0, 0.45, 0);
+  bed.position.set(0, 1.55, 0);
   hangingRoot.add(bed);
 
   // 堤坝
   const leveeL = new THREE.Mesh(
-    new THREE.BoxGeometry(9.2, 0.7, 0.25),
+    new THREE.BoxGeometry(9.2, 0.55, 0.22),
     new THREE.MeshStandardMaterial({ color: '#8a7a5a', roughness: 0.9 }),
   );
-  leveeL.position.set(0, 0.7, -0.55);
+  leveeL.position.set(0, 1.75, -0.62);
   const leveeR = leveeL.clone();
-  leveeR.position.z = 0.55;
+  leveeR.position.z = 0.62;
   hangingRoot.add(leveeL, leveeR);
 
-  // 含沙水流
+  // 含沙水流，中间一条浅滩
   const water = new THREE.Mesh(
-    new THREE.BoxGeometry(8.8, 0.22, 0.55),
+    new THREE.BoxGeometry(8.8, 0.16, 0.78),
     new THREE.MeshStandardMaterial({
       color: '#c4a04a',
       transparent: true,
-      opacity: 0.85,
-      roughness: 0.3,
+      opacity: 0.9,
+      roughness: 0.28,
     }),
   );
-  water.position.set(0, 0.78, 0);
+  water.position.set(0, 1.82, 0);
   hangingRoot.add(water);
+  const sandbar = new THREE.Mesh(
+    new THREE.BoxGeometry(2.4, 0.06, 0.28),
+    new THREE.MeshStandardMaterial({ color: '#e4d2a0', roughness: 0.9 }),
+  );
+  sandbar.position.set(0.6, 1.9, 0.08);
+  hangingRoot.add(sandbar);
 
   // 冲刷粒子
   const SILT_N = 80;
@@ -323,7 +335,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<RiversStat
       });
       const tags: Array<[string, string, THREE.Vector3]> = [
         ['src-cj', '长江源头', cjPts[0]],
-        ['yx', '宜昌·三峡', pathWorld([[111, 30.7]])[0]],
+        ['yx', '宜昌', pathWorld([[111.3, 30.7]])[0]],
+        ['hk', '湖口', pathWorld([[116.2, 29.75]])[0]],
         ['mouth-cj', '入海口', cjPts[cjPts.length - 1]],
         ['src-hh', '黄河源头', hhPts[0]],
         ['mouth-hh', '黄河口', hhPts[hhPts.length - 1]],

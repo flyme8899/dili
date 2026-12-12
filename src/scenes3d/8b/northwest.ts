@@ -137,6 +137,13 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NorthwestS
     shaft.position.set(-2.8 + i * 0.85, 0.75, 0.2);
     karezRoot.add(shaft);
     shafts.push(shaft);
+    const rim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.14, 0.03, 6, 14),
+      new THREE.MeshStandardMaterial({ color: '#e4d8c4', roughness: 0.85 }),
+    );
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(shaft.position.x, 1.48, shaft.position.z);
+    karezRoot.add(rim);
   }
 
   const channel = new THREE.Mesh(

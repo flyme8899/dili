@@ -8,6 +8,7 @@ import { createEarthTexture, lonLatToVec3 } from '@/components/three/globeUtils'
 import {
   DEFAULT_CAM,
   addWorldLights,
+  boolOf,
   disposeObject3D,
   isDarkTheme,
   lerp,
@@ -26,6 +27,8 @@ export interface ChinaworldState extends BaseLab3DState {
 }
 
 const EARTH_R = 1.55;
+/** 让东经 105°（中国）朝向 +Z 相机。 */
+const CHINA_YAW = (195 * Math.PI) / 180;
 
 const BEIDOU_ORBITS = [
   { inc: 0.12, raan: 0.4, count: 8 },
@@ -241,7 +244,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<ChinaworldS
       if (mode === 'saihanba') {
         return { target: new THREE.Vector3(0, 0.3, 0), az: -25, el: 42, dist: 14 };
       }
-      return { target: new THREE.Vector3(0, 0, 0), az: -30, el: 28, dist: 5.5 };
+      return { target: new THREE.Vector3(0, 0.1, 0), az: 0, el: 18, dist: 7.6 };
     },
     update(state, dt, elapsed) {
       const dark = isDarkTheme();
@@ -260,7 +263,9 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<ChinaworldS
       routeGroup.visible = layer === 'shipping' || layer === 'all';
       peaceGroup.visible = layer === 'peacekeeping' || layer === 'all';
 
-      earth.rotation.y = elapsed * 0.08;
+      const spinning = boolOf(state, 'play', false);
+      earth.rotation.y = CHINA_YAW + (spinning ? elapsed * 0.12 : 0);
+      earth.updateMatrixWorld();
       orbitGroup.rotation.y = elapsed * 0.04;
       for (const sat of satMeshes) {
         const o = sat.userData.orbit as { phase: number; speed: number };
@@ -310,6 +315,7 @@ function buildWorld(host: WorldHostContext): ThemedWorld3DDefinition<ChinaworldS
       }
       helper.hand('cw', '中国力量 · 北斗 · 远洋航线 · 维和', helper.VW * 0.5, helper.VH * 0.06, { color: '#90b8e8', size: 0.9, op: alpha });
       lonLatToVec3(105, 35, chinaLabelPos, EARTH_R * 1.05);
+      chinaLabelPos.applyMatrix4(earth.matrixWorld);
       const scr = helper.scr(chinaLabelPos);
       if (scr) helper.tag('china', '中国', scr.x, scr.y, { key: '#e04040', op: alpha, size: 0.85 });
     },

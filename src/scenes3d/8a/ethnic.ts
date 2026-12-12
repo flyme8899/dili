@@ -344,22 +344,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<EthnicStat
   const china = buildChinaBaseMesh(0.24, '#cbb892');
   mapRoot.add(china);
 
-  // 浅海底板
-  const ocean = new THREE.Mesh(
-    new THREE.CircleGeometry(18, 64),
-    new THREE.MeshStandardMaterial({
-      color: '#7aa0b4',
-      transparent: true,
-      opacity: 0.28,
-      roughness: 0.55,
-      metalness: 0.05,
-    }),
-  );
-  ocean.rotation.x = -Math.PI / 2;
-  ocean.position.y = -0.06;
-  ocean.receiveShadow = true;
-  mapRoot.add(ocean);
-
   const markers = new THREE.Group();
   mapRoot.add(markers);
 
@@ -381,21 +365,19 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<EthnicStat
     root.userData.houseKey = ethnic.house;
 
     const blob = new THREE.Mesh(
-      new THREE.CircleGeometry(0.85, 28),
+      new THREE.SphereGeometry(0.16, 10, 8),
       new THREE.MeshStandardMaterial({
         color: ethnic.color,
-        transparent: true,
-        opacity: 0.38,
-        roughness: 0.85,
-        depthWrite: false,
+        emissive: ethnic.color,
+        emissiveIntensity: 0.35,
+        roughness: 0.55,
       }),
     );
-    blob.rotation.x = -Math.PI / 2;
-    blob.position.y = 0.02;
+    blob.position.y = 0.2;
     root.add(blob);
 
     const cone = new THREE.Mesh(
-      new THREE.ConeGeometry(0.18, 0.42, 10),
+      new THREE.ConeGeometry(0.1, 0.16, 8),
       new THREE.MeshStandardMaterial({
         color: ethnic.color,
         emissive: ethnic.color,
@@ -461,7 +443,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<EthnicStat
     hemi.intensity = dark ? 0.45 : 0.72;
     sun.intensity = dark ? 0.85 : 1.15;
     fill.intensity = dark ? 0.22 : 0.35;
-    (ocean.material as THREE.MeshStandardMaterial).opacity = dark ? 0.18 : 0.28;
     (china.material as THREE.MeshStandardMaterial).color.set(dark ? '#8a7a58' : '#cbb892');
   };
   applyTheme(themeDark);
@@ -514,7 +495,8 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<EthnicStat
         entry.glow.scale.setScalar(active ? 1.35 * pulse : pulse);
         (entry.glow.material as THREE.MeshStandardMaterial).emissiveIntensity = active ? 1.2 : 0.7;
         (entry.cone.material as THREE.MeshStandardMaterial).emissiveIntensity = active ? 0.75 : 0.4;
-        (entry.blob.material as THREE.MeshStandardMaterial).opacity = active ? 0.55 : 0.32;
+        (entry.blob.material as THREE.MeshStandardMaterial).emissiveIntensity = active ? 0.8 : 0.35;
+        entry.blob.scale.setScalar(active ? 1.45 : 1);
         entry.root.position.y = entry.baseY + (active ? 0.06 : 0);
         entry.root.scale.setScalar(active ? 1.15 : 1);
       }

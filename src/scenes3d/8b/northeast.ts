@@ -36,18 +36,31 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NortheastS
   const rims = new THREE.Group();
   scene.add(rims);
 
-  const mountains: ReadonlyArray<readonly [string, number, number]> = [
-    ['大兴安岭', 122, 48],
-    ['小兴安岭', 127, 47],
-    ['长白山', 128, 42],
+  const rockMat = new THREE.MeshStandardMaterial({ color: '#8a7560', roughness: 0.9 });
+  const peakSnow = new THREE.MeshBasicMaterial({ color: '#f7f8fb' });
+  const ranges: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
+    [[120.6, 52.4], [121.3, 50.2], [122.2, 47.6], [123.2, 45.2], [124.1, 43.2]],
+    [[126.2, 49.5], [127.8, 48.8], [129.4, 48.2], [131.2, 47.5]],
+    [[126.6, 43.5], [127.6, 42.6], [128.4, 41.8], [128.2, 41.1]],
   ];
-  const mGeo = new THREE.ConeGeometry(0.55, 1.6, 6);
-  const mMat = new THREE.MeshStandardMaterial({ color: '#5a7a4a', roughness: 0.9 });
-  for (const [, lon, lat] of mountains) {
-    const m = new THREE.Mesh(mGeo, mMat);
-    const { x, z } = lonLatToXZ(lon, lat);
-    m.position.set(x, terrain.sampleY(lon, lat) + 0.8, z);
-    rims.add(m);
+  for (const path of ranges) {
+    const samples = 10;
+    for (let i = 0; i < samples; i += 1) {
+      const t = i / (samples - 1);
+      const f = t * (path.length - 1);
+      const i0 = Math.min(path.length - 2, Math.floor(f));
+      const u = f - i0;
+      const lon = path[i0][0] * (1 - u) + path[i0 + 1][0] * u;
+      const lat = path[i0][1] * (1 - u) + path[i0 + 1][1] * u;
+      const { x, z } = lonLatToXZ(lon, lat);
+      const h = 0.42 + (i % 3) * 0.16;
+      const peak = new THREE.Mesh(new THREE.ConeGeometry(0.18 + (i % 2) * 0.05, h, 6), rockMat);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.07, h * 0.32, 5), peakSnow);
+      cap.position.y = h * 0.4;
+      peak.add(cap);
+      peak.position.set(x, terrain.sampleY(lon, lat) + h * 0.35, z);
+      rims.add(peak);
+    }
   }
 
   const rivers: ReadonlyArray<readonly [string, ReadonlyArray<readonly [number, number]>]> = [
@@ -179,7 +192,11 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NortheastS
         if (p) helper.tag('soil', `黑土层剖面 · 腐殖质 ${(sd * 60 + 20).toFixed(0)} cm`, p.x, p.y, { key: '#2a2018', size: 0.88, op: alpha });
       }
       tagLonLat(helper, 'dxal', '大兴安岭', 122, 48, terrain.sampleY, { size: 0.82, op: alpha });
+      tagLonLat(helper, 'xxal', '小兴安岭', 128, 48.5, terrain.sampleY, { size: 0.82, op: alpha });
       tagLonLat(helper, 'cbs', '长白山', 128, 42, terrain.sampleY, { size: 0.82, op: alpha });
+      tagLonLat(helper, 'sj', '三江平原', 132, 47.2, terrain.sampleY, { size: 0.78, op: alpha });
+      tagLonLat(helper, 'sn', '松嫩平原', 125, 46.2, terrain.sampleY, { size: 0.78, op: alpha });
+      tagLonLat(helper, 'lh', '辽河平原', 123, 42.2, terrain.sampleY, { size: 0.78, op: alpha });
       if (boolOf(state, 'showWetland', true)) {
         tagLonLat(helper, 'zl', '扎龙湿地', 124.2, 47.2, terrain.sampleY, { key: '#6a9890', size: 0.8, op: alpha });
       }
@@ -195,8 +212,6 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<NortheastS
 
     dispose() {
       terrain.dispose();
-      mGeo.dispose();
-      mMat.dispose();
       snowGeo.dispose();
       snowMat.dispose();
       snowCap.geometry.dispose();

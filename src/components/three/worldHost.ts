@@ -37,6 +37,8 @@ interface SharedRenderer {
   canvas: HTMLCanvasElement;
   renderer: THREE.WebGLRenderer;
   envTexture: THREE.Texture;
+  /** 软件光栅器上不做 PMREM / 阴影，否则首帧编译是分钟级 */
+  software: boolean;
   /** 当前占用共享渲染器的场景（切换时调用其 teardown 释放旧资源） */
   owner: { teardown: () => void } | null;
   /** WebGL 上下文丢失期间为 true。Three.js 会在 restored 时重建 GL 缓存，这里不能 dispose 场景。 */
@@ -45,25 +47,65 @@ interface SharedRenderer {
 
 let shared: SharedRenderer | null = null;
 
+/**
+ * 软件渲染没有环境贴图。补一盏半球光，不替换材质，避免丢掉 onBeforeCompile。
+ * 自己已经按软件渲染减过灯的场景（五带）不再加第二盏，否则每个标准材质都要多编一套灯光。
+ */
+function relieveSoftwareScene(scene: THREE.Scene): void {
+  if (scene.userData.softwareLit === true) return;
+  const hemi = new THREE.HemisphereLight('#f7f4ee', '#c9d3de', 1.15);
+  hemi.name = 'softwareHemi';
+  scene.add(hemi);
+}
+
+function glIsSoftware(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  const raw = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  return /swiftshader|llvmpipe|softpipe|software/i.test(String(raw ?? ''));
+}
+
 function getSharedRenderer(): SharedRenderer {
   if (shared) return shared;
-  const canvas = document.createElement('canvas');
+  // 先不开抗锯齿。SwiftShader 上 MSAA 上下文的创建是分钟级；认出软件渲染后就保持关闭。
+  let canvas = document.createElement('canvas');
   canvas.className = 'th-gl';
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  let renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'low-power' });
+  const software = glIsSoftware(renderer.getContext());
+  if (!software) {
+    renderer.dispose();
+    canvas = document.createElement('canvas');
+    canvas.className = 'th-gl';
+    renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: true,
+      powerPreference: 'high-performance',
+    });
+  }
   renderer.setClearColor(0, 0);
   renderer.setPixelRatio(1);
   renderer.setSize(64, 64, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const room = new RoomEnvironment();
-  const envRT = pmrem.fromScene(room, 0.04);
-  room.dispose();
-  pmrem.dispose();
-  // 共享环境贴图不得被任何世界的 teardown 释放
-  envRT.texture.userData.shared = true;
+  if (!software) {
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  }
+  let envTexture: THREE.Texture;
+  if (software) {
+    // SwiftShader 上 PMREM 的立方体模糊是分钟级，环境贴图还会让每个标准材质多编一份采样器。
+    // 软件渲染不挂环境贴图、也不开阴影。书房和书仍由场景自己摆。
+    envTexture = new THREE.Texture();
+    envTexture.userData.shared = true;
+  } else {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    const envRT = pmrem.fromScene(room, 0.04);
+    room.dispose();
+    pmrem.dispose();
+    envRT.texture.userData.shared = true;
+    envTexture = envRT.texture;
+  }
   canvas.addEventListener('webglcontextlost', (event) => {
     event.preventDefault();
     if (shared?.canvas === canvas) shared.lost = true;
@@ -74,7 +116,7 @@ function getSharedRenderer(): SharedRenderer {
     current.lost = false;
     current.renderer.shadowMap.needsUpdate = true;
   });
-  shared = { canvas, renderer, envTexture: envRT.texture, owner: null, lost: false };
+  shared = { canvas, renderer, envTexture, software, owner: null, lost: false };
   return shared;
 }
 
@@ -117,6 +159,8 @@ export interface WorldHostContext {
   envTexture: THREE.Texture;
   /** 是否为触控设备（移动端 LOD） */
   coarse: boolean;
+  /** 软件光栅器。场景可据此降低贴图和网格，不改变真实显卡的画质。 */
+  software: boolean;
 }
 
 /**
@@ -189,7 +233,7 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
 
   const prepare = async (): Promise<PreparedWorld<TState>> => {
     const { renderer, envTexture } = getSharedRenderer();
-    const host: WorldHostContext = { renderer, envTexture, coarse: isCoarse() };
+    const host: WorldHostContext = { renderer, envTexture, coarse: isCoarse(), software: getSharedRenderer().software };
     await yieldFrame();
     const world = await factory(host);
     await yieldFrame();
@@ -208,7 +252,8 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
       // 预热：同步编译着色器（避免 Three.js r176 compileAsync 在快速退场 dispose 时触发 isReady 竞态）
       const camera = new THREE.PerspectiveCamera(world.cam.fov, 1, world.cam.near, world.cam.far);
       try {
-        renderer.compile(world.scene, camera);
+        // 软件渲染上同步 compile 会把打开实验卡在主线程上数分钟，挂载后首帧再编即可。
+        if (!getSharedRenderer().software) renderer.compile(world.scene, camera);
       } catch {
         /* 预热失败不阻塞正式挂载 */
       }
@@ -267,7 +312,8 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
       const lightTop = style.bgTop ?? style.sky ?? '#dfe7ea';
       const lightBottom = style.bgBottom ?? '#f6f1e6';
       // ── 灯光：PMREM 柔光（先挂环境贴图，再由 applyTheme 按明暗主题决定强度与曝光） ──
-      world.scene.environment = world.scene.environment ?? host.envTexture;
+      if (!sharedRenderer.software) world.scene.environment = world.scene.environment ?? host.envTexture;
+      else relieveSoftwareScene(world.scene);
       const baseEnv = world.scene.environmentIntensity || 0.3;
       const applyTheme = (): void => {
         const dark = isDarkTheme();
@@ -276,7 +322,8 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
           const bottom = dark ? (darkSpec?.bgBottom ?? shadeHex(lightBottom, 0.7)) : lightBottom;
           bg.style.background = `linear-gradient(180deg, ${top} 0%, ${bottom} 100%)`;
         }
-        renderer.toneMappingExposure = dark ? (darkSpec?.exposure ?? world.exposure * 0.9) : world.exposure;
+        const exposure = dark ? (darkSpec?.exposure ?? world.exposure * 0.9) : world.exposure;
+        renderer.toneMappingExposure = sharedRenderer.software ? exposure * 1.45 : exposure;
         world.scene.environmentIntensity = dark ? (darkSpec?.envIntensity ?? baseEnv * 0.9) : baseEnv;
       };
       applyTheme();
@@ -289,7 +336,9 @@ export function createWorldSceneModule<TState extends BaseLab3DState>(factory: W
       const resize = (): void => {
         const nextW = ctx.win.clientWidth || window.innerWidth;
         const nextH = ctx.win.clientHeight || window.innerHeight;
-        const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+        // coastAa：仅四大区域。软件渲染开不了 MSAA，用 2× 缓冲代替，其它场景仍是 1×。
+        const coastScale = world.scene.userData.coastAa === true ? 2 : 1;
+        const nextDpr = Math.min((window.devicePixelRatio || 1) * coastScale, 2);
         if (!nextW || !nextH) return;
         vw = nextW;
         vh = nextH;

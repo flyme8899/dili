@@ -1787,7 +1787,10 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
 
   const frame = (now: number): void => {
     raf = requestAnimationFrame(frame);
-    if (document.visibilityState === 'hidden' || globeGlLost) {
+    const pageHidden = document.visibilityState === 'hidden' || globeGlLost;
+    // 入场/退场仍要推进，否则隐藏标签页时剧场关不掉；稳态才整帧停住
+    const transitioning = transition?.kind === 'enter' || transition?.kind === 'exit';
+    if (pageHidden && !transitioning) {
       lastFrame = now;
       return;
     }
@@ -2224,9 +2227,10 @@ async function mountScene(ctx: Scene3DMountContext<BaseLab3DState>): Promise<Sce
       lastLabelsKey = labelsKey;
       paintLabels(view);
     }
-    if (vw > 0 && vh > 0) {
+    if (!pageHidden && vw > 0 && vh > 0) {
       renderer.render(scene, camera);
     }
+    if (pageHidden) return;
     labelCenter = [center[0], center[1], Math.max(40, radius)];
     drawLabels({ Rs: radius, cx: center[0], cy: center[1], fs }, now);
     void el;

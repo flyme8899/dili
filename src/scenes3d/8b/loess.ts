@@ -14,6 +14,7 @@ import {
   isDarkTheme,
   lerp,
   lonLatToXZ,
+  xzToLonLat,
   numOf,
   poseAt,
   smoothstep,
@@ -40,6 +41,19 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<LoessState
   const lights = addWorldLights(scene, '#f0e8d8');
   const terrain = buildChinaTerrain({ tint: 'natural' });
   scene.add(terrain.root);
+  // 黄土高原：在陕北一带刻出沟壑，而不是平滑坡上的圆柱
+  const loessPos = terrain.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < loessPos.count; i += 1) {
+    const x = loessPos.getX(i);
+    const z = loessPos.getZ(i);
+    const { lon, lat } = xzToLonLat(x, z);
+    if (lon < 105.5 || lon > 111.5 || lat < 34.2 || lat > 39.2) continue;
+    const ridge = Math.abs(Math.sin((lon - 106) * 11) * Math.cos((lat - 34) * 9));
+    const gully = (1 - ridge) ** 2 * 0.7;
+    loessPos.setY(i, Math.max(0.04, loessPos.getY(i) * (0.72 + 0.28 * ridge) - gully * 0.35));
+  }
+  loessPos.needsUpdate = true;
+  terrain.mesh.geometry.computeVertexNormals();
 
   const plateauRoot = new THREE.Group();
   const basinRoot = new THREE.Group();
@@ -55,7 +69,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<LoessState
   const lfMeshes: Array<{ mesh: THREE.Mesh; key: string }> = [];
   for (const lf of landforms) {
     const mesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.35, 0.45, lf.h, 8),
+      new THREE.CylinderGeometry(0.08, 0.1, 0.12, 6),
       new THREE.MeshStandardMaterial({ color: '#c8a870', roughness: 0.92 }),
     );
     const { x, z } = lonLatToXZ(lf.lon, lf.lat);

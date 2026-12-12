@@ -99,6 +99,15 @@ const LEGENDS: Record<number, LegendItem[]> = {
   ],
 };
 
+const RESOURCE_LABEL_NUDGE: Record<string, { dx: number; dy: number }> = {
+  'sx-coal': { dx: 14, dy: -22 },
+  'nm-coal': { dx: -78, dy: -4 },
+  'nmg-rare': { dx: 10, dy: -14 },
+  'sl-oil': { dx: 12, dy: 14 },
+  'changlu': { dx: -58, dy: -4 },
+  'bohai': { dx: 10, dy: -16 },
+};
+
 function readExtra(state: LabEngineState): ResourcesExtra {
   return {
     layer: typeof state.layer === 'string' ? state.layer : 'all',
@@ -367,17 +376,19 @@ export default function ResourcesLab() {
                   strokeDasharray="8 5"
                 />
               ) : null}
-              {visible.map((site) => (
+              {visible.map((site) => {
+                const nudge = RESOURCE_LABEL_NUDGE[site.id] ?? { dx: 8, dy: -6 };
+                return (
                 <g key={site.id}>
                   <SiteMarker site={site} x={p.x(site.lon)} y={p.y(site.lat)} />
-                  <text className="cb-city-label" x={p.x(site.lon) + 8} y={p.y(site.lat) - 6}>
+                  <text className="cb-city-label" x={p.x(site.lon) + nudge.dx} y={p.y(site.lat) + nudge.dy}>
                     {site.name}
                   </text>
                   {focus?.id === site.id ? (
                     <circle cx={p.x(site.lon)} cy={p.y(site.lat) - 7} r={14} fill="none" stroke="#b23a38" strokeWidth={1.6} />
                   ) : null}
                 </g>
-              ))}
+              );})}
               {state.step === 2
                 ? DEPLETION_CITIES.map((city) => (
                     <g key={city.name}>

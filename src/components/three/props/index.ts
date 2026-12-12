@@ -347,20 +347,21 @@ export const PROPS: Record<string, PropBuilder> = {
   tree(p) {
     const g = new THREE.Group();
     const h = (p.h as number) ?? 2.2;
-    g.add(cyl(0.09, 0.13, h * 0.5, '#6b4a2c'));
-    g.add(ball(h * 0.34, p.c ?? '#4c8b42', 0, h * 0.42, 0, 0.9));
-    g.add(ball(h * 0.22, p.c2 ?? '#3f7a3a', h * 0.16, h * 0.62, h * 0.08, 0.9));
+    g.add(cyl(0.06, 0.1, h * 0.48, '#6b4a2c'));
+    g.add(cyl(0.02, h * 0.32, h * 0.36, p.c ?? '#2f6e38', 0, h * 0.4, 0, 8));
+    g.add(cyl(0.02, h * 0.22, h * 0.3, p.c2 ?? '#3d8a44', 0, h * 0.62, 0, 8));
+    g.add(cyl(0.01, h * 0.12, h * 0.22, '#57a84e', 0, h * 0.82, 0, 7));
     return g;
   },
   willow(p) {
     const g = new THREE.Group();
     const h = (p.h as number) ?? 2.4;
-    g.add(cyl(0.1, 0.15, h * 0.55, '#5b4630'));
-    const crown = ball(h * 0.4, p.c ?? '#7fae5a', 0, h * 0.5, 0, 0.7);
-    g.add(crown);
-    for (let i = 0; i < 7; i += 1) {
-      const a = (i / 7) * Math.PI * 2;
-      const strand = cyl(0.02, 0.05, h * 0.45, '#8fbf66', Math.cos(a) * h * 0.3, h * 0.18, Math.sin(a) * h * 0.3, 5);
+    g.add(cyl(0.07, 0.12, h * 0.7, '#5b4630'));
+    for (let i = 0; i < 9; i += 1) {
+      const a = (i / 9) * Math.PI * 2;
+      const strand = cyl(0.012, 0.028, h * 0.55, '#7fbf62', Math.cos(a) * h * 0.22, h * 0.42, Math.sin(a) * h * 0.22, 5);
+      strand.rotation.z = Math.cos(a) * 0.35;
+      strand.rotation.x = Math.sin(a) * 0.35;
       g.add(strand);
     }
     return g;

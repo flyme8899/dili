@@ -7,7 +7,7 @@ import { geoEquirectangular, geoPath } from 'd3-geo';
 import { feature } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
 import land110m from 'world-atlas/land-110m.json';
-import { fbm, valueNoise } from '@/components/three/terrainUtils';
+import { fbm, relaxCliffs, valueNoise } from '@/components/three/terrainUtils';
 import type { World3DPose } from '@/contracts/scene3d';
 
 export const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
@@ -185,7 +185,7 @@ export function applySandboxTheme(
 export function createBasePlate(y = -0.12): THREE.Mesh {
   const mesh = new THREE.Mesh(
     new THREE.BoxGeometry(ASIA_W + 1.4, 0.16, ASIA_D + 1.4),
-    new THREE.MeshStandardMaterial({ color: '#c4a57a', roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ color: '#3e6d84', roughness: 0.9 }),
   );
   mesh.position.y = y;
   mesh.receiveShadow = true;
@@ -248,6 +248,7 @@ export function createAsiaTerrain(seg = 72, tint = '#c8d4b0'): AsiaTerrainBundle
     colors[i * 3 + 2] = col.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  relaxCliffs(geo, seg + 1, 0.38, 6);
   geo.computeVertexNormals();
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,

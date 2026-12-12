@@ -9,7 +9,7 @@ import land110m from 'world-atlas/land-110m.json';
 import type { World3DPose, World3DLabelHelper } from '@/contracts/scene3d';
 import type { WorldHostContext } from '@/components/three/worldHost';
 import { createEarthTexture, lonLatToVec3 } from '@/components/three/globeUtils';
-import { buildGenericHeightfield, fbm, valueNoise, smoothstep, clamp, lerp } from '@/components/three/terrainUtils';
+import { buildGenericHeightfield, fbm, relaxCliffs, valueNoise, smoothstep, clamp, lerp } from '@/components/three/terrainUtils';
 
 export {
   clamp,
@@ -237,6 +237,7 @@ export function buildRegionTerrain(
     }
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  relaxCliffs(geometry, seg + 1, 0.34, 7);
   geometry.computeVertexNormals();
 
   const material = new THREE.MeshStandardMaterial({
@@ -564,9 +565,11 @@ export function africaHeight(lon: number, lat: number): number {
     smoothstep(-2, 0, lat) *
     smoothstep(8, 6, lat) *
     1800;
-  const rift = Math.exp(-Math.pow((lon - 36) / 4.5, 2)) * smoothstep(-8, 2, lat) * smoothstep(12, 4, lat);
-  h += rift * 2200;
-  h -= rift * smoothstep(0.2, 0.8, Math.abs((lon - 36) % 3)) * 1800;
+  // 东非大裂谷：两侧台地抬高，中间一条窄谷。不要用取模台阶，否则会立成一堵锯齿墙。
+  const riftBand = Math.exp(-Math.pow((lon - 36) / 3.2, 2)) * smoothstep(-12, -4, lat) * smoothstep(14, 6, lat);
+  const riftFloor = Math.exp(-Math.pow((lon - 35.6) / 0.55, 2)) * smoothstep(-10, -2, lat) * smoothstep(10, 4, lat);
+  h += riftBand * 900;
+  h -= riftFloor * 1100;
   h += smoothstep(10, 18, lon) * smoothstep(-5, 5, lat) * 900;
   h += (fbm(lon * 0.2, lat * 0.22) - 0.4) * 500;
   return lerp(-40, h, clamp(land * 1.15, 0, 1));

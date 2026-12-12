@@ -673,4 +673,44 @@ export function buildGenericHeightfield(options: HeightfieldOptions): {
   return { geometry, heights, gradients };
 }
 
+/**
+ * 把过陡的相邻高差收成斜坡。海岸和山脊不再立成竖直墙或单片三角坡。
+ * cols 是网格的列数（segU + 1）。
+ */
+export function relaxCliffs(geometry: THREE.BufferGeometry, cols: number, maxSlope = 0.42, passes = 6): void {
+  const pos = geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+  if (!pos || cols < 2) return;
+  const count = pos.count;
+  const rows = Math.round(count / cols);
+  if (rows * cols !== count) return;
+  const y = new Float32Array(count);
+  const next = new Float32Array(count);
+  for (let i = 0; i < count; i += 1) y[i] = pos.getY(i);
+  for (let pass = 0; pass < passes; pass += 1) {
+    next.set(y);
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        const i = r * cols + c;
+        let yi = y[i];
+        const xi = pos.getX(i);
+        const zi = pos.getZ(i);
+        for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const cc = c + dc;
+          const rr = r + dr;
+          if (cc < 0 || rr < 0 || cc >= cols || rr >= rows) continue;
+          const j = rr * cols + cc;
+          const dist = Math.max(0.05, Math.hypot(pos.getX(j) - xi, pos.getZ(j) - zi));
+          const cap = y[j] + maxSlope * dist;
+          if (yi > cap) yi = cap;
+        }
+        next[i] = yi;
+      }
+    }
+    y.set(next);
+  }
+  for (let i = 0; i < count; i += 1) pos.setY(i, y[i]);
+  pos.needsUpdate = true;
+  geometry.computeVertexNormals();
+}
+
 export { ISLAND_PEAK, ISLAND_PEAK2, islandHeight, islandGrid, ISLAND_GRID, ISLAND_SCALE_METERS };

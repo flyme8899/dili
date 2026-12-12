@@ -57,8 +57,11 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IsothermSt
   scene.fog = new THREE.FogExp2(0xe8eef2, 0.012);
   const sun = addSandboxLights(scene);
   const hemi = scene.getObjectByName('hemi') as THREE.HemisphereLight;
-  scene.add(createBasePlate(-0.35));
-  scene.add(createOceanPlane(-0.22));
+  scene.add(createBasePlate(-1.1));
+  const ocean = createOceanPlane(-0.16);
+  (ocean.material as THREE.MeshStandardMaterial).color.set('#3e86ae');
+  (ocean.material as THREE.MeshStandardMaterial).opacity = 1;
+  scene.add(ocean);
 
   const terrain = createTempHeightTerrain(1, 92);
   scene.add(terrain.mesh);
@@ -86,7 +89,7 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IsothermSt
   const qhPts = QINLING_HUAIHE.map(([lon, lat]) => lonLatToWorld(lon, lat, 0));
   for (const p of qhPts) p.y = terrain.tempToY(0) + 0.02;
   const qhCurve = new THREE.CatmullRomCurve3(qhPts);
-  const qhGeo = new THREE.TubeGeometry(qhCurve, 48, 0.035, 6, false);
+  const qhGeo = new THREE.TubeGeometry(qhCurve, 64, 0.2, 8, false);
   const qhMat = new THREE.MeshStandardMaterial({
     color: '#2b67a3',
     emissive: '#2b67a3',
@@ -95,6 +98,23 @@ function buildWorld(_host: WorldHostContext): ThemedWorld3DDefinition<IsothermSt
   });
   const qhLine = new THREE.Mesh(qhGeo, qhMat);
   scene.add(qhLine);
+  const zeroTagCanvas = document.createElement('canvas');
+  zeroTagCanvas.width = 512;
+  zeroTagCanvas.height = 128;
+  const zeroCtx = zeroTagCanvas.getContext('2d');
+  if (zeroCtx) {
+    zeroCtx.fillStyle = '#f4f8fc';
+    zeroCtx.fillRect(0, 0, 512, 128);
+    zeroCtx.fillStyle = '#1d4e89';
+    zeroCtx.font = 'bold 42px sans-serif';
+    zeroCtx.fillText('1月 0°C · 秦岭—淮河', 24, 78);
+  }
+  const zeroTag = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 0.8),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(zeroTagCanvas), toneMapped: false, side: THREE.DoubleSide }),
+  );
+  zeroTag.position.set(lonToX(112), terrain.tempToY(0) + 0.85, latToZ(33.6));
+  scene.add(zeroTag);
 
   // 温度计探针
   const probeGroup = new THREE.Group();

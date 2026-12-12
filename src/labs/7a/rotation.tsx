@@ -259,10 +259,11 @@ function EarthSvg({
           const distance = Math.hypot(point[0] - cx, point[1] - cy);
           if (distance > radius - 2) return null;
           const day = isDay(extra.hourUtc, city);
+          const nameY = point[1] - 8;
           return (
             <g key={city.name}>
               <circle cx={point[0]} cy={point[1]} r="4" fill={day ? '#e5b45a' : '#3b5f9c'} stroke="#fff8e8" strokeWidth="1" />
-              <text x={point[0]} y={point[1] - 8} textAnchor="middle" fontSize={step === 0 ? 8 : 9} fill="#2f261e">
+              <text x={point[0]} y={nameY} textAnchor="middle" fontSize={step === 0 ? 8 : 9} fill="#2f261e">
                 {city.name}
               </text>
               {step >= 1 ? (

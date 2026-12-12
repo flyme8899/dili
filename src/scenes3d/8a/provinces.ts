@@ -25,12 +25,14 @@ import {
   type ProvinceDef,
   type ProvGroup,
   bool,
+  buildChinaBaseMesh,
   disposeObject,
-  extrudeLonLatRing,
   isDarkTheme,
   lonLatToSand,
   str,
+  type LonLat,
 } from './_helpersA';
+import { PROVINCE_PARTS, type ProvincePart } from '@/data/geo/provinceRings';
 
 type FilterGroup =
   | 'all'
@@ -121,6 +123,33 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+function extrudePart(part: ProvincePart): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  const plot = (ring: readonly LonLat[], path: THREE.Shape | THREE.Path): void => {
+    ring.forEach(([lon, lat], index) => {
+      const [x, z] = lonLatToSand(lon, lat);
+      if (index === 0) path.moveTo(x, -z);
+      else path.lineTo(x, -z);
+    });
+  };
+  plot(part.outer, shape);
+  for (const hole of part.holes) {
+    const path = new THREE.Path();
+    plot(hole, path);
+    shape.holes.push(path);
+  }
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: TILE_DEPTH,
+    bevelEnabled: true,
+    bevelThickness: 0.008,
+    bevelSize: 0.006,
+    bevelSegments: 1,
+    curveSegments: 1,
+  });
+  geo.rotateX(-Math.PI / 2);
+  return geo;
+}
+
 function makeStampTexture(abbr: string, name: string): THREE.CanvasTexture {
   const size = 256;
   const canvas = document.createElement('canvas');
@@ -174,7 +203,7 @@ interface ProvTile {
 
 function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> {
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0xe8dfd0, 0.012);
+  scene.fog = new THREE.FogExp2(0xe8dfd0, 0.006);
 
   const hemi = new THREE.HemisphereLight(0xfff6e8, 0x6a7a68, 0.85);
   scene.add(hemi);
@@ -219,13 +248,17 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
 
   const root = new THREE.Group();
   scene.add(root);
+  const chinaBase = buildChinaBaseMesh(0.08, '#d9c7a4');
+  chinaBase.position.y = -0.16;
+  root.add(chinaBase);
 
   const tiles: ProvTile[] = [];
   const pickables: THREE.Object3D[] = [];
   const byId = new Map<string, ProvTile>();
 
   for (const def of PROVINCES) {
-    const geo = extrudeLonLatRing(def.ring, TILE_DEPTH, 0.025);
+    const parts = PROVINCE_PARTS[def.id] ?? [{ outer: def.ring, holes: [] }];
+    const geo = extrudePart(parts[0]);
     const material = new THREE.MeshStandardMaterial({
       color: def.color,
       roughness: 0.78,
@@ -237,6 +270,12 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.userData.provId = def.id;
+    for (const extra of parts.slice(1)) {
+      const island = new THREE.Mesh(extrudePart(extra), material);
+      island.castShadow = true;
+      island.receiveShadow = true;
+      mesh.add(island);
+    }
 
     const [cx, cz] = lonLatToSand(def.lon, def.lat);
     const stampMap = makeStampTexture(def.abbr, def.name);
@@ -253,6 +292,10 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
     stamp.rotation.x = Math.PI / 2;
     stamp.position.set(cx, -0.02, cz);
     stamp.visible = false;
+    const face = stamp.clone();
+    face.position.set(cx, TILE_DEPTH + 0.03, cz);
+    face.visible = true;
+    mesh.add(face);
     mesh.add(stamp);
 
     // group 置于质心，mesh 反向偏移 → 绕质心翻转
@@ -288,7 +331,7 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
     themeDark = dark;
     if (scene.fog instanceof THREE.FogExp2) {
       scene.fog.color.set(dark ? 0x12161c : 0xe8dfd0);
-      scene.fog.density = dark ? 0.018 : 0.012;
+      scene.fog.density = dark ? 0.01 : 0.006;
     }
     hemi.intensity = dark ? 0.55 : 0.85;
     sun.intensity = dark ? 0.75 : 1.15;
@@ -401,7 +444,7 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
 
       helper.hand(
         'prov-count',
-        `已放入 ${placed.size} / 34`,
+        placed.size > 0 ? `已放入 ${placed.size} / 34` : '34 个省级行政区 · 简称与省会',
         helper.VW * 0.5,
         helper.VH - helper.fs * 4.6,
         { color: '#8a6a3a', size: 0.78, op: alpha * 0.85 },
@@ -437,15 +480,24 @@ function buildWorld(_host: WorldHostContext): World3DDefinition<ProvincesState> 
             { key: sel.def.color, op: alpha },
           );
         }
-      } else if (filter !== 'all') {
+      } else {
         for (const tile of tiles) {
           if (!matchesFilter(tile.def, filter)) continue;
-          const at = helper.scr(scratch.set(tile.cx, 0.35, tile.cz));
+          const labelAt: Record<string, [number, number]> = {
+            HE: [114.1, 37.4],
+            SD: [120.2, 36.7],
+            HB: [112.2, 31.05],
+          };
+          const shifted = labelAt[tile.def.id];
+          const anchor = shifted ? lonLatToSand(shifted[0], shifted[1]) : [tile.cx, tile.cz];
+          const at = helper.scr(scratch.set(anchor[0], 0.48, anchor[1]));
           if (!at) continue;
-          helper.tag(`f-${tile.def.id}`, tile.def.abbr, at.x, at.y, {
-            op: alpha * 0.8,
-            size: 0.72,
+          helper.tag(`f-${tile.def.id}`, `${tile.def.abbr}·${tile.def.capital}`, at.x, at.y, {
+            op: alpha * 0.94,
+            size: 0.64,
             dot: tile.def.color,
+            fill: 'rgba(255,250,236,.94)',
+            color: '#2c241c',
           });
         }
       }
